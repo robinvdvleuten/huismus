@@ -1,0 +1,31 @@
+[tools]
+elixir = '1.20.4-otp-29'
+erlang = '29.1.2'
+vale = '3.25.1'
+
+# Broker credentials, see README.md.
+[env]
+_.file = '.env'
+
+# Points git at the tracked hooks in .githooks and fetches the Vale packages
+# they use.
+[tasks.setup]
+description = "Install dependencies, git hooks and Vale packages"
+run = [
+  "mix deps.get",
+  "git config core.hooksPath .githooks",
+  "vale sync",
+]
+
+[tasks.check]
+description = "Format check, compile without warnings and tests"
+run = [
+  "mix format --check-formatted",
+  "mix compile --warnings-as-errors",
+  "mix test",
+]
+
+# Keeps a copy of the log, so real messages can become test data.
+[tasks.start]
+description = "Run the broker and log every message to captures/itho.log"
+run = "mkdir -p captures && mix run --no-halt | tee -a captures/itho.log"

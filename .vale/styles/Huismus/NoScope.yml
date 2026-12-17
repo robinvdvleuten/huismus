@@ -1,0 +1,8 @@
+extends: existence
+# Conventional Commits makes the scope optional; this project leaves it out.
+message: "Leave out the scope '%s': write 'feat: ...', not 'feat(scope): ...'."
+level: error
+scope: subject
+nonword: true
+raw:
+  - '(?<=^\w+)\([^()]*\)(?=!?:)'
