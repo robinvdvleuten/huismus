@@ -1,0 +1,64 @@
+defmodule Huismus.Broker do
+  @moduledoc """
+  The MQTT broker the Itho add-on connects to. Logs every message it receives.
+  """
+
+  use MqttX.Server
+
+  alias MqttX.Topic
+
+  require Logger
+
+  @bad_username_or_password 0x86
+
+  @impl true
+  def init(credentials), do: %{credentials: credentials, client_id: nil}
+
+  @impl true
+  def handle_connect(client_id, credentials, state) do
+    if valid?(credentials, state.credentials) do
+      Logger.info("connected: #{inspect(client_id)}")
+      {:ok, %{state | client_id: client_id}}
+    else
+      Logger.warning("refused, wrong username or password: #{inspect(client_id)}")
+      {:error, @bad_username_or_password, state}
+    end
+  end
+
+  @impl true
+  def handle_publish(topic, payload, _opts, state) do
+    Logger.info("#{Topic.flatten(topic)} #{printable(payload)}")
+    {:ok, state}
+  end
+
+  @impl true
+  def handle_subscribe(topics, state) do
+    Logger.info("subscribed: #{Enum.map_join(topics, ", ", &Topic.flatten(&1.topic))}")
+    {:ok, Enum.map(topics, & &1.qos), state}
+  end
+
+  @impl true
+  def handle_unsubscribe(_topics, state), do: {:ok, state}
+
+  @impl true
+  def handle_disconnect(reason, state) do
+    Logger.info("disconnected: #{inspect(state.client_id)} #{inspect(reason)}")
+    :ok
+  end
+
+  # Hashing first gives both sides the same length, which hash_equals/2 needs.
+  defp valid?(given, expected) do
+    :crypto.hash_equals(digest(given), digest(expected))
+  end
+
+  defp digest(credentials) do
+    :crypto.hash(
+      :sha256,
+      :erlang.term_to_binary({credentials[:username], credentials[:password]})
+    )
+  end
+
+  defp printable(payload) do
+    if String.printable?(payload), do: payload, else: inspect(payload)
+  end
+end
