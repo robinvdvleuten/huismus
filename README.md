@@ -1,40 +1,42 @@
 # Huismus
 
-Een lichte kern voor je huis, gebouwd in Elixir. Versie 0.1 leest en bedient een
-Itho Daalderop-ventilatie via de NRG.Watch-add-on. Zie [PLAN.md](PLAN.md).
+A lightweight core for your home, built in Elixir. Version 0.1 reads and controls an
+Itho Daalderop ventilation unit through the NRG.Watch add-on. See [PLAN.md](PLAN.md).
 
-Nu werkt stap 1: een MQTT-broker die elk bericht van de add-on logt.
+Step 1 works now: an MQTT broker that logs every message from the add-on.
 
-## Starten
+## Running
 
-Installeer [mise](https://mise.jdx.dev) en zet een gebruikersnaam en wachtwoord in `.env`:
+Install [mise](https://mise.jdx.dev) and put a username and password in `.env`:
 
 ```sh
 MQTT_USERNAME=itho
-MQTT_PASSWORD=kies-een-wachtwoord
+MQTT_PASSWORD=choose-a-password
 ```
 
-Daarna:
+Then:
 
 ```sh
 mise run setup
 mise run start
 ```
 
-De broker luistert op poort 1883; `MQTT_PORT` verandert dat. Alle berichten komen ook in
-`captures/itho.log`. Dat bestand en `.env` blijven buiten git.
+The broker listens on port 1883; `MQTT_PORT` changes that. Every message also goes to
+`captures/itho.log`. That file and `.env` stay out of git.
 
-De verbinding is niet versleuteld. Gebruik de broker alleen op je thuisnetwerk.
+The connection is not encrypted. Use the broker on your home network only.
 
-## De add-on verbinden
+## Connecting the add-on
 
-1. Noteer de huidige MQTT-instellingen van de add-on, zodat je terug kunt.
-2. Vul het IP-adres van deze computer in, poort 1883 en de gegevens uit `.env`.
-3. Laat het basistopic op `itho` staan.
+1. Write down the add-on's current MQTT settings, so you can switch back.
+2. Enter this computer's IP address, port 1883 and the credentials from `.env`.
+3. Leave the base topic at `itho`.
 
-## Ontwikkelen
+## Development
 
-`mise run check` controleert de opmaak, compileert zonder waarschuwingen en draait de tests.
+`mise run check` checks formatting, compiles without warnings and runs the tests.
 
-Commits volgen [Conventional Commits](https://www.conventionalcommits.org) zonder scope:
-`feat: ...`, niet `feat(mqtt): ...`. De `commit-msg`-hook controleert dat met Vale.
+All code, comments, documentation and commit messages are in English.
+
+Commits follow [Conventional Commits](https://www.conventionalcommits.org) without a scope:
+`feat: ...`, not `feat(mqtt): ...`. The `commit-msg` hook checks this with Vale.

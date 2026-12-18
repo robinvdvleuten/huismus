@@ -1,87 +1,87 @@
-# Plan versie 0.1: de Itho uitlezen en bedienen
+# Plan for version 0.1: read and control the Itho
 
-## Doel
+## Goal
 
-Eén Elixir-app waar de NRG.Watch-add-on rechtstreeks via MQTT mee verbindt. Op een webpagina zie je live meetwaarden en grafieken, en zet je de ventilatie harder of zachter.
+One Elixir app that the NRG.Watch add-on connects to directly over MQTT. A web page shows live readings and charts, and turns the ventilation up or down.
 
-**0.1 is klaar als:**
+**0.1 is done when:**
 
-1. De add-on met onze broker verbindt, ook vanzelf opnieuw na een herstart van de app.
-2. De pagina de actuele waarden toont, plus een grafiek per gekozen meetwaarde.
-3. Laag, middel en hoog werken, en de pagina pas "gelukt" meldt als de Itho de verandering zelf terugmeldt.
-4. De pagina duidelijk laat zien wanneer de add-on offline is.
-5. Alles als container draait en we het geheugengebruik hebben gemeten.
+1. The add-on connects to our broker, and reconnects by itself after the app restarts.
+2. The page shows the current readings, plus a chart for each chosen reading.
+3. Low, medium and high work, and the page only reports success once the Itho itself reports the change.
+4. The page clearly shows when the add-on is offline.
+5. Everything runs as a container and we have measured its memory use.
 
-## Opzet
+## Design
 
 ```
-Itho ── add-on ──MQTT──▶ broker (MqttX) ──▶ Itho-proces ──▶ webpagina (LiveView)
-                  ◀── itho/cmd ────────────── commando's ◀──┘
+Itho ── add-on ──MQTT──▶ broker (MqttX) ──▶ Itho process ──▶ web page (LiveView)
+                  ◀── itho/cmd ────────────── commands ◀──┘
 ```
 
-| Onderdeel | Keuze | Waarom |
+| Part | Choice | Why |
 |---|---|---|
-| Broker | MqttX 0.13, ingebouwd | Actief onderhouden, Apache 2.0. Nipper valt af: één release en de broncode is niet meer te vinden. |
-| Toestand | Eén proces met laatste waarden en 24 uur historie in het geheugen | Geen database nodig om het idee te bewijzen. Historie is weg na een herstart. |
-| Scherm | Phoenix LiveView, grafiek als eenvoudige SVG | Live updates zonder grafiekbibliotheek. |
+| Broker | MqttX 0.13, embedded | Actively maintained, Apache 2.0. Nipper is out: one release and its source is gone. |
+| State | One process with the latest readings and 24 hours of history in memory | No database needed to prove the idea. History is lost on restart. |
+| Screen | Phoenix LiveView, charts as plain SVG | Live updates without a chart library. |
 
-## Wat de add-on spreekt
+## What the add-on speaks
 
-Standaard begint elk topic met `itho`. De statusinterval staat standaard op 10 seconden.
+Every topic starts with `itho` by default. Status is sent every 10 seconds by default.
 
-| Topic | Richting | Inhoud |
+| Topic | Direction | Content |
 |---|---|---|
-| `itho/ithostatus` | van de Itho | JSON met meetwaarden; de velden verschillen per model |
-| `itho/state` | van de Itho | Snelheid 0-255, alleen CVE en HRU ECO 200 |
-| `itho/lastcmd` | van de Itho | Laatste commando en waar het vandaan kwam |
-| `itho/remotesinfo` | van de Itho | Afstandsbedieningen, soms met CO2 |
-| `itho/deviceinfo` | van de Itho | Model en firmware |
-| `itho/lwt` | van de Itho | `online` of `offline` |
-| `itho/cmd` | naar de Itho | Commando als JSON |
+| `itho/ithostatus` | from the Itho | JSON with readings; the fields differ per model |
+| `itho/state` | from the Itho | Speed 0-255, CVE and HRU ECO 200 only |
+| `itho/lastcmd` | from the Itho | Last command and where it came from |
+| `itho/remotesinfo` | from the Itho | Remotes, sometimes with CO2 |
+| `itho/deviceinfo` | from the Itho | Model and firmware |
+| `itho/lwt` | from the Itho | `online` or `offline` |
+| `itho/cmd` | to the Itho | Command as JSON |
 
-Commando's:
+Commands:
 
-- `{"vremote":"low"}`, `medium` of `high`: voor modellen die afstandsbedieningen ondersteunen. De virtuele afstandsbediening moet eerst aan de Itho gekoppeld zijn.
-- `{"speed":150,"timer":15}`: traploos, alleen CVE en HRU ECO 200, en alleen als de Itho op medium of auto staat.
+- `{"vremote":"low"}`, `medium` or `high`: for models that support remotes. The virtual remote must first be joined to the Itho.
+- `{"speed":150,"timer":15}`: stepless, CVE and HRU ECO 200 only, and only while the Itho is in medium or auto mode.
 
-## Stappen
+## Steps
 
-### 1. Verbinden en meekijken
-App met broker die elk bericht logt. Verbinden kan alleen met gebruikersnaam en wachtwoord.
-**Klaar als:** we echte berichten van jouw Itho zien en een voorbeeld hebben opgeslagen als testdata.
-**Beslismoment:** hieruit blijkt het model, welke meetwaarden er zijn en welke commando's kunnen.
+### 1. Connect and watch
+App with a broker that logs every message. Connecting requires a username and password.
+**Done when:** we see real messages from your Itho and have saved a sample as test data.
+**Decision point:** this shows the model, which readings exist and which commands work.
 
-### 2. Commando's sturen
-Eerst laag, middel en hoog vanaf de opdrachtregel. Een traploze snelheid alleen als jouw model dat kan.
-**Klaar als:** de ventilatie hoorbaar verandert en de terugmelding klopt.
+### 2. Send commands
+First low, medium and high from the command line. Stepless speed only if your model supports it.
+**Done when:** the ventilation audibly changes and the reported state matches.
 
-### 3. Waarden bewaren
-Berichten omzetten naar meetwaarden en 24 uur bewaren. Onbekende velden en kapotte JSON mogen de app niet laten crashen.
-**Klaar als:** tests slagen met de opgeslagen berichten en een nagebootste add-on.
+### 3. Keep readings
+Turn messages into readings and keep 24 hours of them. Unknown fields and broken JSON must not crash the app.
+**Done when:** tests pass against the saved messages and a simulated add-on.
 
-### 4. Webpagina
-Actuele waarden, grafieken, knoppen en online/offline.
-**Klaar als:** een wijziging via de gewone afstandsbediening ook vanzelf op de pagina verschijnt.
+### 4. Web page
+Current readings, charts, buttons and online/offline.
+**Done when:** a change made with the regular remote also shows up on the page by itself.
 
 ### 5. Container
-Image bouwen, herstart testen en geheugen meten.
-**Klaar als:** de app een dag stabiel draait en we weten of hij op de NAS past.
+Build an image, test restarts and measure memory.
+**Done when:** the app runs stably for a day and we know whether it fits on the NAS.
 
-## Risico's
+## Risks
 
-- **Homebridge kan tijdelijk stoppen.** Loopt jouw huidige plugin via MQTT, dan raakt hij de Itho kwijt zodra de add-on naar onze broker wijst. Noteer vooraf de MQTT-instellingen van de add-on, zodat terugzetten een kwestie van minuten is.
-- **Commando's kunnen genegeerd worden** als de virtuele afstandsbediening niet gekoppeld is. Daarom controleren we altijd de terugmelding.
-- **Geen versleuteling in 0.1.** Alleen gebruiken op het thuisnetwerk en geen poorten openzetten naar internet.
-- **MqttX is nog geen 1.0.** De versie vastzetten en niet ongemerkt bijwerken.
+- **Homebridge may stop working for a while.** If your current plugin uses MQTT, it loses the Itho as soon as the add-on points at our broker. Write down the add-on's MQTT settings first, so switching back takes minutes.
+- **Commands can be ignored** when the virtual remote is not joined. That is why we always check the reported state.
+- **No encryption in 0.1.** Use it on the home network only and open no ports to the internet.
+- **MqttX is not 1.0 yet.** Pin the version and never upgrade it unnoticed.
 
-## Niet in 0.1
+## Not in 0.1
 
-- **0.2:** één automatisering, op basis van de meetwaarden die stap 1 oplevert.
-- **0.3:** Matter via MatterEx, zodat de Itho in Apple Home verschijnt.
-- **Later:** Aqara, Tado, historie op schijf, meerdere apparaten.
+- **0.2:** one automation, based on the readings step 1 reveals.
+- **0.3:** Matter through MatterEx, so the Itho shows up in Apple Home.
+- **Later:** Aqara, Tado, history on disk, multiple devices.
 
-## Bronnen
+## Sources
 
 - Add-on: https://github.com/arjenhiemstra/ithowifi/wiki/MQTT-integration
-- Snelheidsregeling: https://github.com/arjenhiemstra/ithowifi/wiki/Controlling-the-speed-of-a-fan
+- Speed control: https://github.com/arjenhiemstra/ithowifi/wiki/Controlling-the-speed-of-a-fan
 - MqttX: https://github.com/cignosystems/mqttx
