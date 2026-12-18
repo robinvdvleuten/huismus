@@ -5,17 +5,29 @@ defmodule HuismusWeb.IthoLive do
   use HuismusWeb, :live_view
 
   alias Huismus.Itho
+  alias Huismus.Matter.Sensors
 
   @presets [{"Low", 64}, {"Medium", 128}, {"High", 192}, {"Max", 255}]
 
   @impl true
   def mount(_params, _session, socket) do
-    if connected?(socket), do: Itho.subscribe()
-    {:ok, assign(socket, itho: Itho.get(), presets: @presets, command: "")}
+    if connected?(socket) do
+      Itho.subscribe()
+      Sensors.subscribe()
+    end
+
+    {:ok,
+     assign(socket,
+       itho: Itho.get(),
+       sensors: Sensors.readings(),
+       presets: @presets,
+       command: ""
+     )}
   end
 
   @impl true
   def handle_info({:itho, itho}, socket), do: {:noreply, assign(socket, itho: itho)}
+  def handle_info({:sensors, sensors}, socket), do: {:noreply, assign(socket, sensors: sensors)}
 
   @impl true
   def handle_event("speed", %{"speed" => speed}, socket) do
@@ -114,6 +126,21 @@ defmodule HuismusWeb.IthoLive do
       </section>
 
       <section class="pt-6">
+        <h2 class="font-semibold">Humidity</h2>
+        <p :if={@sensors == %{}} class="text-sm text-base-content/70">
+          No Matter sensors connected.
+        </p>
+        <.list>
+          <:item
+            :for={{endpoint, sensor} <- Enum.sort(@sensors)}
+            title={sensor.name || "Endpoint #{endpoint}"}
+          >
+            <span id={"humidity-#{endpoint}"}>{format_humidity(sensor.humidity)}</span>
+          </:item>
+        </.list>
+      </section>
+
+      <section class="pt-6">
         <h2 class="font-semibold">Messages</h2>
         <.table id="messages" rows={@itho.log}>
           <:col :let={message} label="Time">
@@ -135,6 +162,9 @@ defmodule HuismusWeb.IthoLive do
     |> Enum.reject(fn {_name, value} -> value == "not available" end)
     |> Enum.sort()
   end
+
+  defp format_humidity(nil), do: "–"
+  defp format_humidity(humidity), do: "#{:erlang.float_to_binary(humidity, decimals: 1)} %"
 
   defp online_label(true), do: "Online"
   defp online_label(false), do: "Offline"

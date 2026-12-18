@@ -60,8 +60,8 @@ defmodule Huismus.Matter.Channel do
   Sends `payload` as `opcode` of `protocol` (`:secure_channel` or
   `:interaction_model`) and waits for the device's answer on that exchange.
 
-  Returns `{:ok, channel, message}`, where `message` has `:opcode`, `:payload`
-  and `:needs_ack`.
+  Returns `{:ok, channel, message}`, where `message` has `:opcode`,
+  `:payload`, `:exchange_id` and `:initiator`.
   """
   def request(%__MODULE__{} = channel, exchange_id, protocol, opcode, payload) do
     proto = %ProtoHeader{
@@ -79,12 +79,51 @@ defmodule Huismus.Matter.Channel do
     send_and_receive(channel, frame, counter, exchange_id, 1)
   end
 
-  @doc "Acknowledges the device's last message on `exchange_id`, when it asked for that."
-  def acknowledge(%__MODULE__{ack: nil} = channel, _exchange_id), do: channel
-
-  def acknowledge(%__MODULE__{} = channel, exchange_id) do
+  @doc """
+  Answers `message` on its exchange without waiting for anything back, for
+  exchanges that end with our answer, such as a subscription report.
+  """
+  def respond(%__MODULE__{} = channel, message, protocol, opcode, payload) do
     proto = %ProtoHeader{
-      initiator: true,
+      initiator: not message.initiator,
+      needs_ack: true,
+      ack_counter: channel.ack,
+      opcode: ProtocolID.opcode(protocol, opcode),
+      exchange_id: message.exchange_id,
+      protocol_id: ProtocolID.protocol_id(protocol),
+      payload: payload
+    }
+
+    {frame, _counter, channel} = seal(%{channel | ack: nil}, proto)
+    :ok = send_frame(channel, frame)
+    channel
+  end
+
+  @doc """
+  Takes a frame that arrived outside `request/5`, for a socket in active mode.
+  Returns `{:ok, channel, message}`, or `:skip` for what is not a message for
+  us: bare acknowledgements, resends and frames that do not decrypt.
+  """
+  def receive_frame(%__MODULE__{} = channel, data) do
+    with {:ok, channel, %{proto: proto} = frame} <- open_frame(channel, data),
+         opcode when opcode != :standalone_ack <- opcode(proto) do
+      take(channel, frame)
+    else
+      _ -> :skip
+    end
+  end
+
+  @doc "Lets the next frame arrive as a `{:udp, ...}` message to the owner."
+  def receive_once(%__MODULE__{socket: socket}), do: :inet.setopts(socket, active: :once)
+
+  @doc "Acknowledges the device's last message on `exchange_id`, when it asked for that."
+  def acknowledge(channel, exchange_id, initiator \\ true)
+
+  def acknowledge(%__MODULE__{ack: nil} = channel, _exchange_id, _initiator), do: channel
+
+  def acknowledge(%__MODULE__{} = channel, exchange_id, initiator) do
+    proto = %ProtoHeader{
+      initiator: initiator,
       ack_counter: channel.ack,
       opcode: ProtocolID.opcode(:secure_channel, :standalone_ack),
       exchange_id: exchange_id,
@@ -136,24 +175,33 @@ defmodule Huismus.Matter.Channel do
     end
   end
 
-  defp reply(channel, message, counter, exchange_id) do
-    %{header: header, proto: proto} = message
-    opcode = ProtocolID.opcode_name(proto.protocol_id, proto.opcode)
-
+  defp reply(channel, %{proto: proto} = frame, counter, exchange_id) do
     cond do
-      opcode == :standalone_ack and proto.ack_counter == counter ->
+      opcode(proto) == :standalone_ack and proto.ack_counter == counter ->
         receive_reply(channel, counter, exchange_id, @response_timeout)
 
-      opcode == :standalone_ack ->
+      opcode(proto) == :standalone_ack ->
         receive_reply(channel, counter, exchange_id, channel.attempt_timeout)
 
       true ->
-        ack = if proto.needs_ack, do: header.message_counter
-
-        {:ok, %{channel | ack: ack, last_received: header.message_counter},
-         %{opcode: opcode, payload: proto.payload, needs_ack: proto.needs_ack}}
+        take(channel, frame)
     end
   end
+
+  # Remembers the message, to acknowledge it and to recognise resends.
+  defp take(channel, %{header: header, proto: proto}) do
+    ack = if proto.needs_ack, do: header.message_counter
+
+    {:ok, %{channel | ack: ack, last_received: header.message_counter},
+     %{
+       opcode: opcode(proto),
+       payload: proto.payload,
+       exchange_id: proto.exchange_id,
+       initiator: proto.initiator
+     }}
+  end
+
+  defp opcode(proto), do: ProtocolID.opcode_name(proto.protocol_id, proto.opcode)
 
   defp send_frame(channel, frame) do
     {address, port} = channel.peer

@@ -57,32 +57,89 @@ defmodule Huismus.Matter.Interaction do
     exchange_id = Channel.new_exchange_id()
 
     with {:ok, channel, reply} <-
-           Channel.request(channel, exchange_id, :interaction_model, :read_request, request) do
-      collect(channel, exchange_id, reply, %{})
+           Channel.request(channel, exchange_id, :interaction_model, :read_request, request),
+         {:ok, channel, values, nil} <- collect(channel, exchange_id, :read, reply, %{}) do
+      {:ok, channel, values}
     end
   end
 
-  # A large answer comes in chunks; each one but the last wants a status back.
-  defp collect(channel, exchange_id, %{opcode: :report_data, payload: payload}, values) do
+  @doc """
+  Subscribes to attributes, given as for `read/2`. The device reports their
+  values now, then whenever they change, and at least every `max_interval`
+  seconds so we know it is still there.
+
+  Returns `{:ok, channel, values, %{subscription_id: id, max_interval: s}}`.
+  Later reports arrive on exchanges the device starts; see `report/2`.
+  """
+  def subscribe(%Channel{} = channel, paths, min_interval, max_interval) do
+    request =
+      IM.encode(%IM.SubscribeRequest{
+        attribute_paths: paths,
+        min_interval: min_interval,
+        max_interval: max_interval,
+        # Ends earlier subscriptions of ours, such as one from before a reconnect.
+        keep_subscriptions: false
+      })
+
+    exchange_id = Channel.new_exchange_id()
+
+    with {:ok, channel, reply} <-
+           Channel.request(channel, exchange_id, :interaction_model, :subscribe_request, request) do
+      collect(channel, exchange_id, :subscribe, reply, %{})
+    end
+  end
+
+  @doc """
+  Answers a report the device sent for a subscription, on an exchange it
+  started. Returns `{:ok, channel, subscription_id, values}`.
+  """
+  def report(%Channel{} = channel, %{opcode: :report_data, payload: payload} = message) do
+    case IM.decode(:report_data, payload) do
+      {:ok, %IM.ReportData{} = report} ->
+        values = Enum.reduce(report.attribute_reports, %{}, &put_value/2)
+
+        channel =
+          if report.suppress_response,
+            do: Channel.acknowledge(channel, message.exchange_id, false),
+            else: Channel.respond(channel, message, :interaction_model, :status_response, ok())
+
+        {:ok, channel, report.subscription_id, values}
+
+      _ ->
+        {:error, :unexpected_response}
+    end
+  end
+
+  def report(%Channel{}, _message), do: {:error, :unexpected_message}
+
+  # The device answers in ReportData chunks; each but the last wants a status
+  # back. A subscription also wants one after the last, and then confirms.
+  defp collect(channel, exchange_id, mode, %{opcode: :report_data, payload: payload}, values) do
     case IM.decode(:report_data, payload) do
       {:ok, %IM.ReportData{} = report} ->
         values = Enum.reduce(report.attribute_reports, values, &put_value/2)
 
-        if report.more_chunked_messages do
-          status = IM.encode(%IM.StatusResponse{status: 0})
+        cond do
+          report.more_chunked_messages or mode == :subscribe ->
+            with {:ok, channel, reply} <-
+                   Channel.request(
+                     channel,
+                     exchange_id,
+                     :interaction_model,
+                     :status_response,
+                     ok()
+                   ) do
+              collect(channel, exchange_id, mode, reply, values)
+            end
 
-          with {:ok, channel, reply} <-
-                 Channel.request(
-                   channel,
-                   exchange_id,
-                   :interaction_model,
-                   :status_response,
-                   status
-                 ) do
-            collect(channel, exchange_id, reply, values)
-          end
-        else
-          {:ok, Channel.acknowledge(channel, exchange_id), values}
+          report.suppress_response ->
+            {:ok, Channel.acknowledge(channel, exchange_id), values, nil}
+
+          true ->
+            ours = %{exchange_id: exchange_id, initiator: false}
+
+            {:ok, Channel.respond(channel, ours, :interaction_model, :status_response, ok()),
+             values, nil}
         end
 
       _ ->
@@ -90,14 +147,28 @@ defmodule Huismus.Matter.Interaction do
     end
   end
 
-  defp collect(_channel, _exchange_id, %{opcode: :status_response, payload: payload}, _values) do
-    case IM.decode(:status_response, payload) do
+  defp collect(channel, exchange_id, :subscribe, %{opcode: :subscribe_response} = reply, values) do
+    case IM.decode(:subscribe_response, reply.payload) do
+      {:ok, %IM.SubscribeResponse{subscription_id: id, max_interval: max_interval}} ->
+        {:ok, Channel.acknowledge(channel, exchange_id), values,
+         %{subscription_id: id, max_interval: max_interval}}
+
+      _ ->
+        {:error, :unexpected_response}
+    end
+  end
+
+  defp collect(_channel, _exchange_id, _mode, %{opcode: :status_response} = reply, _values) do
+    case IM.decode(:status_response, reply.payload) do
       {:ok, %IM.StatusResponse{status: status}} -> {:error, {:status, status}}
       _ -> {:error, :unexpected_response}
     end
   end
 
-  defp collect(_channel, _exchange_id, _reply, _values), do: {:error, :unexpected_response}
+  defp collect(_channel, _exchange_id, _mode, _reply, _values),
+    do: {:error, :unexpected_response}
+
+  defp ok, do: IM.encode(%IM.StatusResponse{status: 0})
 
   # A list split over chunks arrives as the list, then one item at a time.
   # shortcut: that cannot tell an appended item from a new value that is

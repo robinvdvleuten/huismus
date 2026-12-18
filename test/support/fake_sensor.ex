@@ -18,15 +18,17 @@ defmodule Huismus.Matter.FakeSensor do
 
     # No :mdns option, so it does not announce itself on the network.
     node =
-      ExUnit.Callbacks.start_supervised!(
-        {MatterEx.Node,
-         device: __MODULE__,
-         port: 0,
-         tcp: false,
-         passcode: passcode,
-         salt: :crypto.strong_rand_bytes(32),
-         iterations: 1000}
-      )
+      ExUnit.Callbacks.start_supervised!({
+        MatterEx.Node,
+        # Sends a change held back by a subscription's min interval soon after.
+        device: __MODULE__,
+        port: 0,
+        tcp: false,
+        passcode: passcode,
+        salt: :crypto.strong_rand_bytes(32),
+        iterations: 1000,
+        sub_check_interval: 200
+      })
 
     MatterEx.Node.port(node)
   end
