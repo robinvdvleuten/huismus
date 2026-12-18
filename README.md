@@ -1,7 +1,7 @@
 # Huismus
 
 A lightweight core for your home, built in Elixir. Version 0.1 reads and controls an
-Itho Daalderop ventilation unit through the NRG.Watch add-on. See [PLAN.md](PLAN.md).
+Itho Daalderop ventilation unit through the NRG.Watch add-on.
 
 Step 1 works now: an MQTT broker that logs every message from the add-on.
 
