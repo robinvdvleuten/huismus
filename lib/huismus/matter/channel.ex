@@ -1,0 +1,201 @@
+defmodule Huismus.Matter.Channel do
+  @moduledoc """
+  Messages to one Matter device over UDP, with the reliability Matter adds on
+  top (MRP): every request asks for an acknowledgement and is sent again when
+  none comes.
+
+  Without a session the messages are plaintext, as PASE needs. Once a session
+  is set, they are encrypted with its keys.
+  """
+
+  import Bitwise
+
+  alias MatterEx.Protocol.{MessageCodec, ProtocolID}
+  alias MatterEx.Protocol.MessageCodec.{Header, ProtoHeader}
+  alias MatterEx.SecureChannel
+
+  defstruct [
+    :socket,
+    :peer,
+    :node_id,
+    :counter,
+    :session,
+    :last_received,
+    ack: nil,
+    attempt_timeout: 1_000
+  ]
+
+  # Matter allows a message 5 transmissions in all.
+  @attempts 5
+  # How long a device may take to answer once it acknowledged the request,
+  # for slow commands such as generating a key.
+  @response_timeout 30_000
+
+  @doc "Opens a UDP socket for the device at `address` (an IP tuple) and `port`."
+  def open(address, port, opts \\ []) do
+    family = if tuple_size(address) == 8, do: :inet6, else: :inet
+
+    with {:ok, socket} <- :gen_udp.open(0, [:binary, family, active: false]) do
+      {:ok,
+       %__MODULE__{
+         socket: socket,
+         peer: {address, port},
+         # Without an operational identity yet, the unsecured session uses
+         # a random node id.
+         node_id: random(64),
+         counter: random(28),
+         attempt_timeout: Keyword.get(opts, :attempt_timeout, 1_000)
+       }}
+    end
+  end
+
+  def close(%__MODULE__{socket: socket}), do: :gen_udp.close(socket)
+
+  def put_session(%__MODULE__{} = channel, session),
+    do: %{channel | session: session, ack: nil, last_received: nil}
+
+  def new_exchange_id, do: random(16)
+
+  @doc """
+  Sends `payload` as `opcode` of `protocol` (`:secure_channel` or
+  `:interaction_model`) and waits for the device's answer on that exchange.
+
+  Returns `{:ok, channel, message}`, where `message` has `:opcode`, `:payload`
+  and `:needs_ack`.
+  """
+  def request(%__MODULE__{} = channel, exchange_id, protocol, opcode, payload) do
+    proto = %ProtoHeader{
+      initiator: true,
+      needs_ack: true,
+      ack_counter: channel.ack,
+      opcode: ProtocolID.opcode(protocol, opcode),
+      exchange_id: exchange_id,
+      protocol_id: ProtocolID.protocol_id(protocol),
+      payload: payload
+    }
+
+    # The request carries the acknowledgement of the device's last message.
+    {frame, counter, channel} = seal(%{channel | ack: nil}, proto)
+    send_and_receive(channel, frame, counter, exchange_id, 1)
+  end
+
+  @doc "Acknowledges the device's last message on `exchange_id`, when it asked for that."
+  def acknowledge(%__MODULE__{ack: nil} = channel, _exchange_id), do: channel
+
+  def acknowledge(%__MODULE__{} = channel, exchange_id) do
+    proto = %ProtoHeader{
+      initiator: true,
+      ack_counter: channel.ack,
+      opcode: ProtocolID.opcode(:secure_channel, :standalone_ack),
+      exchange_id: exchange_id,
+      protocol_id: ProtocolID.protocol_id(:secure_channel)
+    }
+
+    {frame, _counter, channel} = seal(channel, proto)
+    :ok = send_frame(channel, frame)
+    %{channel | ack: nil}
+  end
+
+  defp send_and_receive(_channel, _frame, _counter, _exchange_id, attempt)
+       when attempt > @attempts,
+       do: {:error, :timeout}
+
+  defp send_and_receive(channel, frame, counter, exchange_id, attempt) do
+    :ok = send_frame(channel, frame)
+
+    case receive_reply(channel, counter, exchange_id, channel.attempt_timeout) do
+      {:ok, channel, message} -> {:ok, channel, message}
+      :timeout -> send_and_receive(channel, frame, counter, exchange_id, attempt + 1)
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  # Waits for the next message on our exchange. Once the device acknowledged
+  # the request, it waits longer and stops sending it again.
+  defp receive_reply(channel, counter, exchange_id, timeout) do
+    {address, port} = channel.peer
+
+    case :gen_udp.recv(channel.socket, 0, timeout) do
+      {:ok, {^address, ^port, data}} ->
+        case open_frame(channel, data) do
+          {:ok, channel, %{proto: %{exchange_id: ^exchange_id, initiator: false}} = message} ->
+            reply(channel, message, counter, exchange_id)
+
+          _not_ours ->
+            receive_reply(channel, counter, exchange_id, timeout)
+        end
+
+      {:ok, _from_elsewhere} ->
+        receive_reply(channel, counter, exchange_id, timeout)
+
+      {:error, :timeout} ->
+        :timeout
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
+  defp reply(channel, message, counter, exchange_id) do
+    %{header: header, proto: proto} = message
+    opcode = ProtocolID.opcode_name(proto.protocol_id, proto.opcode)
+
+    cond do
+      opcode == :standalone_ack and proto.ack_counter == counter ->
+        receive_reply(channel, counter, exchange_id, @response_timeout)
+
+      opcode == :standalone_ack ->
+        receive_reply(channel, counter, exchange_id, channel.attempt_timeout)
+
+      true ->
+        ack = if proto.needs_ack, do: header.message_counter
+
+        {:ok, %{channel | ack: ack, last_received: header.message_counter},
+         %{opcode: opcode, payload: proto.payload, needs_ack: proto.needs_ack}}
+    end
+  end
+
+  defp send_frame(channel, frame) do
+    {address, port} = channel.peer
+    :gen_udp.send(channel.socket, address, port, frame)
+  end
+
+  defp seal(%__MODULE__{session: nil} = channel, proto) do
+    header = %Header{
+      session_id: 0,
+      message_counter: channel.counter,
+      source_node_id: channel.node_id
+    }
+
+    frame = IO.iodata_to_binary(MessageCodec.encode(header, proto))
+    {frame, channel.counter, %{channel | counter: channel.counter + 1}}
+  end
+
+  defp seal(%__MODULE__{session: session} = channel, proto) do
+    {frame, session, counter} = SecureChannel.seal_with_counter(session, proto)
+    {frame, counter, %{channel | session: session}}
+  end
+
+  # Drops resends of the message we just took, which unsecured sessions
+  # cannot tell apart otherwise; SecureChannel.open/2 refuses them itself.
+  defp open_frame(%__MODULE__{session: nil} = channel, data) do
+    case MessageCodec.decode(data) do
+      {:ok, %{header: %{session_id: 0, message_counter: counter}} = message}
+      when counter != channel.last_received ->
+        {:ok, channel, message}
+
+      _ ->
+        :skip
+    end
+  end
+
+  defp open_frame(%__MODULE__{session: session} = channel, data) do
+    case SecureChannel.open(session, data) do
+      {:ok, message, session} -> {:ok, %{channel | session: session}, message}
+      {:error, _reason} -> :skip
+    end
+  end
+
+  defp random(bits),
+    do: :crypto.strong_rand_bytes(8) |> :binary.decode_unsigned() |> band((1 <<< bits) - 1)
+end

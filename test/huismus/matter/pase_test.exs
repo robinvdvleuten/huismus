@@ -1,31 +1,18 @@
 defmodule Huismus.Matter.PASETest do
-  use ExUnit.Case, async: true
+  # The fake sensor has global names.
+  use ExUnit.Case, async: false
 
   alias Huismus.Matter.{FakeSensor, PASE}
 
   @passcode 20_202_021
 
   setup do
-    start_supervised!(FakeSensor)
-
-    # No :mdns option, so the fake device does not announce itself on the network.
-    node =
-      start_supervised!(
-        {MatterEx.Node,
-         device: FakeSensor,
-         port: 0,
-         tcp: false,
-         passcode: @passcode,
-         salt: :crypto.strong_rand_bytes(32),
-         iterations: 1000}
-      )
-
-    %{port: MatterEx.Node.port(node)}
+    %{port: FakeSensor.serve(@passcode)}
   end
 
   test "opens a session with the right passcode", %{port: port} do
-    assert {:ok, connection} = PASE.establish({127, 0, 0, 1}, port, @passcode)
-    assert connection.session.auth_mode == :pase
+    assert {:ok, channel} = PASE.establish({127, 0, 0, 1}, port, @passcode)
+    assert channel.session.auth_mode == :pase
   end
 
   test "fails with a wrong passcode", %{port: port} do
