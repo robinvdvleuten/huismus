@@ -1,6 +1,7 @@
 defmodule Huismus.Broker do
   @moduledoc """
-  The MQTT broker the Itho add-on connects to. Logs every message it receives.
+  The MQTT broker the Itho add-on connects to. Logs every message it receives
+  and hands it to `Huismus.Itho`.
   """
 
   use MqttX.Server
@@ -27,7 +28,9 @@ defmodule Huismus.Broker do
 
   @impl true
   def handle_publish(topic, payload, _opts, state) do
-    Logger.info("#{Topic.flatten(topic)} #{printable(payload)}")
+    topic = Topic.flatten(topic)
+    Logger.info("#{topic} #{printable(payload)}")
+    Huismus.Itho.record(topic, payload)
     {:ok, state}
   end
 

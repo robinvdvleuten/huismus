@@ -3,7 +3,8 @@
 A lightweight core for your home, built in Elixir. Version 0.1 reads and controls an
 Itho Daalderop ventilation unit through the NRG.Watch add-on.
 
-Step 1 works now: an MQTT broker that logs every message from the add-on.
+Works now: an MQTT broker the add-on connects to, and a web page that shows what the
+add-on reports and sends it commands: a speed from 0 to 255, or any JSON command.
 
 ## Running
 
@@ -21,10 +22,12 @@ mise run setup
 mise run start
 ```
 
-The broker listens on port 1883; `MQTT_PORT` changes that. Every message also goes to
-`captures/itho.log`. That file and `.env` stay out of git.
+The page is at <http://localhost:4000>; `PORT` changes that. The broker listens on
+port 1883; `MQTT_PORT` changes that. Every message also goes to `captures/itho.log`.
+That file and `.env` stay out of git.
 
-The connection is not encrypted. Use the broker on your home network only.
+The connection is not encrypted. Use the broker on your home network only. The page has
+no login, so it only listens on this computer.
 
 ## Connecting the add-on
 
