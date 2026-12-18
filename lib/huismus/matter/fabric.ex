@@ -20,7 +20,10 @@ defmodule Huismus.Matter.Fabric do
     :ipk,
     :node_id,
     :private_key,
-    :noc
+    :noc,
+    # The device Huismus commissioned: %{node_id, fabric_index}, or nil.
+    # shortcut: one device, the hub; make this a map once Huismus pairs more.
+    :device
   ]
 
   # shortcut: Huismus has no vendor id of its own, so it uses the first test

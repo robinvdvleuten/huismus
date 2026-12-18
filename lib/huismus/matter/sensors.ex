@@ -11,7 +11,7 @@ defmodule Huismus.Matter.Sensors do
 
   require Logger
 
-  alias Huismus.Matter.{CASE, Channel, Interaction}
+  alias Huismus.Matter.{CASE, Channel, Discovery, Interaction}
 
   @pubsub_topic "sensors"
 
@@ -33,8 +33,8 @@ defmodule Huismus.Matter.Sensors do
   @max_retry_ms 60_000
 
   @doc """
-  Starts the subscription. Takes `:fabric`, `:address`, `:port` and
-  `:node_id`, plus the options of `Channel.open/3`.
+  Starts the subscription to node `:node_id` of `:fabric`. It finds the
+  node's address with mDNS on every connect, so it follows a new address.
   """
   def start_link(opts), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
 
@@ -103,8 +103,8 @@ defmodule Huismus.Matter.Sensors do
   defp connect(state) do
     opts = state.opts
 
-    with {:ok, channel} <-
-           CASE.establish(opts[:address], opts[:port], opts[:fabric], opts[:node_id], opts),
+    with {:ok, address, port} <- Discovery.operational(opts[:fabric], opts[:node_id]),
+         {:ok, channel} <- CASE.establish(address, port, opts[:fabric], opts[:node_id]),
          {:ok, channel, values, subscription} <-
            subscribe_or_close(channel) do
       Logger.info("subscribed to Matter node #{opts[:node_id]}")

@@ -20,6 +20,7 @@ defmodule Huismus.Matter.Commissioner do
   @operational_credentials 0x003E
   @csr_request 0x04
   @add_noc 0x06
+  @remove_fabric 0x0A
   @add_trusted_root_certificate 0x0B
 
   # Until commissioning completes, the device undoes all of it once this runs out.
@@ -40,6 +41,24 @@ defmodule Huismus.Matter.Commissioner do
          {:ok, channel} <- CASE.establish(address, port, fabric, device.node_id, opts),
          :ok <- close_after(channel, &complete/1) do
       {:ok, device}
+    end
+  end
+
+  @doc """
+  Removes Huismus's fabric from `device` at `address` and `port`. The device
+  then forgets Huismus; other fabrics on it stay.
+  """
+  def remove(address, port, %Fabric{} = fabric, device, opts \\ []) do
+    with {:ok, channel} <- CASE.establish(address, port, fabric, device.node_id, opts) do
+      close_after(channel, fn channel ->
+        case invoke(channel, @operational_credentials, @remove_fabric, %{
+               0 => {:uint, device.fabric_index}
+             }) do
+          {:ok, _channel, %{0 => 0}} -> :ok
+          {:ok, _channel, response} -> {:error, {:refused, response}}
+          {:error, reason} -> {:error, reason}
+        end
+      end)
     end
   end
 

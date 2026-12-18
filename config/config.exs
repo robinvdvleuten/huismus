@@ -53,6 +53,9 @@ config :logger, :default_formatter,
   format: "$time $metadata[$level] $message\n",
   metadata: [:request_id]
 
+# Keep Matter setup codes out of the logs, and so out of captures/.
+config :phoenix, :filter_parameters, ["password", "setup_code"]
+
 # Use Jason for JSON parsing in Phoenix
 config :phoenix, :json_library, Jason
 

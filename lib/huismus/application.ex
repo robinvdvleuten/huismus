@@ -13,6 +13,8 @@ defmodule Huismus.Application do
       {Phoenix.PubSub, name: Huismus.PubSub},
       Huismus.Itho,
       broker(),
+      {DynamicSupervisor, name: Huismus.Matter.Supervisor},
+      Huismus.Matter,
       # Start to serve requests, typically the last entry
       HuismusWeb.Endpoint
     ]

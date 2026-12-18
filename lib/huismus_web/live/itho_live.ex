@@ -5,6 +5,7 @@ defmodule HuismusWeb.IthoLive do
   use HuismusWeb, :live_view
 
   alias Huismus.Itho
+  alias Huismus.Matter
   alias Huismus.Matter.Sensors
 
   @presets [{"Low", 64}, {"Medium", 128}, {"High", 192}, {"Max", 255}]
@@ -20,6 +21,9 @@ defmodule HuismusWeb.IthoLive do
      assign(socket,
        itho: Itho.get(),
        sensors: Sensors.readings(),
+       device: Matter.device(),
+       matter_busy: false,
+       unpair_failed: false,
        presets: @presets,
        command: ""
      )}
@@ -49,6 +53,64 @@ defmodule HuismusWeb.IthoLive do
          |> put_flash(:error, ~s|Enter a JSON object, such as {"speed": 120}.|)}
     end
   end
+
+  def handle_event("pair", %{"setup_code" => code}, socket) do
+    {:noreply,
+     socket
+     |> assign(matter_busy: true)
+     |> start_async(:pair, fn -> Matter.pair(String.replace(code, ~r/[\s-]/, "")) end)}
+  end
+
+  def handle_event("unpair", params, socket) do
+    force = params["force"] == "true"
+
+    {:noreply,
+     socket
+     |> assign(matter_busy: true)
+     |> start_async(:unpair, fn -> Matter.unpair(force: force) end)}
+  end
+
+  @impl true
+  def handle_async(:pair, result, socket) do
+    socket = assign(socket, matter_busy: false, device: Matter.device())
+
+    case result do
+      {:ok, :ok} ->
+        {:noreply, put_flash(socket, :info, "Paired.")}
+
+      {:ok, {:error, reason}} ->
+        {:noreply, put_flash(socket, :error, pair_error(reason))}
+
+      {:exit, reason} ->
+        {:noreply, put_flash(socket, :error, "Pairing failed: #{inspect(reason)}")}
+    end
+  end
+
+  def handle_async(:unpair, result, socket) do
+    socket = assign(socket, matter_busy: false, device: Matter.device())
+
+    case result do
+      {:ok, :ok} ->
+        {:noreply,
+         socket
+         |> assign(unpair_failed: false, sensors: Sensors.readings())
+         |> put_flash(:info, "Unpaired.")}
+
+      failed ->
+        reason = with {:ok, {:error, reason}} <- failed, do: reason
+
+        {:noreply,
+         socket
+         |> assign(unpair_failed: true)
+         |> put_flash(:error, "Could not reach the device to unpair: #{inspect(reason)}")}
+    end
+  end
+
+  defp pair_error(:invalid_setup_code), do: "That is not a valid 11-digit setup code."
+  defp pair_error(:not_found), do: "No device in pairing mode found for that code."
+  defp pair_error(:confirmation_failed), do: "The device refused the code."
+  defp pair_error(:already_paired), do: "Huismus already has a paired device."
+  defp pair_error(reason), do: "Pairing failed: #{inspect(reason)}"
 
   defp send_command(socket, command) do
     case Itho.command(command) do
@@ -138,6 +200,38 @@ defmodule HuismusWeb.IthoLive do
             <span id={"humidity-#{endpoint}"}>{format_humidity(sensor.humidity)}</span>
           </:item>
         </.list>
+      </section>
+
+      <section id="matter" class="space-y-3 pt-6">
+        <h2 class="font-semibold">Matter</h2>
+        <form :if={!@device} id="pair-form" phx-submit="pair" class="flex gap-2">
+          <input
+            type="text"
+            name="setup_code"
+            inputmode="numeric"
+            autocomplete="off"
+            placeholder="1234-567-8901"
+            aria-label="Setup code"
+            class="input flex-1"
+            required
+          />
+          <.button variant="primary" disabled={@matter_busy}>
+            {if @matter_busy, do: "Pairing…", else: "Pair"}
+          </.button>
+        </form>
+        <div :if={@device} class="flex items-center gap-2">
+          <span class="flex-1 text-sm">Paired as node {@device.node_id}.</span>
+          <.button
+            :if={@unpair_failed}
+            phx-click="unpair"
+            phx-value-force="true"
+            data-confirm="Forget the device without telling it? Remove Huismus in the device's own app afterwards."
+            disabled={@matter_busy}
+          >
+            Forget
+          </.button>
+          <.button id="unpair" phx-click="unpair" disabled={@matter_busy}>Unpair</.button>
+        </div>
       </section>
 
       <section class="pt-6">

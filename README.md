@@ -5,6 +5,8 @@ Itho Daalderop ventilation unit through the NRG.Watch add-on.
 
 Works now: an MQTT broker the add-on connects to, and a web page that shows what the
 add-on reports and sends it commands: a speed from 0 to 255, or any JSON command.
+Huismus is also a Matter controller: it pairs with a hub such as the Aqara Hub M3 and
+shows the humidity of the sensors behind it as it changes.
 
 ## Running
 
@@ -34,6 +36,25 @@ no login, so it only listens on this computer.
 1. Write down the add-on's current MQTT settings, so you can switch back.
 2. Enter this computer's IP address, port 1883 and the credentials from `.env`.
 3. Leave the base topic at `itho`.
+
+## Pairing a Matter hub
+
+Huismus joins the hub as one more controller. The hub's own app keeps working, and
+nothing on the hub needs a reset.
+
+1. In the hub's app, turn on pairing with another Matter controller. For the Aqara app
+   that gives an 11-digit setup code.
+2. Enter that code under Matter on the page and press Pair. Huismus finds the hub with
+   mDNS, so this computer must be on the hub's network or get its mDNS through.
+
+Huismus keeps its Matter identity in one file, `fabric`, in its data dir:
+`~/Library/Application Support/huismus` on macOS, or `HUISMUS_DATA_DIR`. The file holds
+private keys and is readable by its owner only. Back it up: Huismus on another machine
+with the same file is the same controller, and needs no new pairing. Without the file,
+Huismus cannot reach the hub any more; remove Huismus in the hub's app and pair again.
+
+Unpair removes Huismus from the hub. If the hub cannot be reached, Forget clears Huismus's
+side only; remove Huismus in the hub's app afterwards.
 
 ## Development
 

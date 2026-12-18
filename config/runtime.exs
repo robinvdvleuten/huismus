@@ -30,6 +30,18 @@ else
     mqtt_password: System.fetch_env!("MQTT_PASSWORD")
 end
 
+# Where Huismus keeps its Matter fabric. It holds private keys, so it lives
+# outside the repository; back it up, see README.md.
+if config_env() == :test do
+  config :huismus,
+    data_dir: Path.join(System.tmp_dir!(), "huismus-test-#{System.unique_integer([:positive])}"),
+    # The fake responder of the tests; see test/support/fake_mdns.ex.
+    mdns: {{127, 0, 0, 1}, 15_353}
+else
+  config :huismus,
+    data_dir: System.get_env("HUISMUS_DATA_DIR", :filename.basedir(:user_data, "huismus"))
+end
+
 config :huismus, HuismusWeb.Endpoint,
   http: [port: String.to_integer(System.get_env("PORT", "4000"))]
 

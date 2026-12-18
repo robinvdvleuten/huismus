@@ -1,0 +1,57 @@
+defmodule Huismus.MatterTest do
+  # The fake sensor, the fake responder and Huismus.Matter have global names.
+  use HuismusWeb.ConnCase, async: false
+
+  import Phoenix.LiveViewTest
+
+  alias Huismus.Matter
+  alias Huismus.Matter.{FakeMDNS, FakeSensor, Sensors}
+
+  @passcode 20_202_021
+
+  setup do
+    FakeSensor.serve(@passcode) |> FakeMDNS.serve()
+    code = MatterEx.SetupPayload.manual_pairing_code(passcode: @passcode, discriminator: 3840)
+    # Leaves the shared controller as it found it, should a test fail halfway.
+    on_exit(fn -> if Matter.device(), do: Matter.unpair(force: true) end)
+    %{code: code}
+  end
+
+  test "pairs from the page, follows the humidity and unpairs", %{conn: conn, code: code} do
+    Sensors.subscribe()
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    view |> form("#pair-form", setup_code: code) |> render_submit()
+    assert render_async(view, 10_000) =~ "Paired as node"
+
+    assert_receive {:sensors, readings}, 5_000
+    [{endpoint, %{humidity: 50.0}}] = Map.to_list(readings)
+    assert has_element?(view, "#humidity-#{endpoint}", "50.0 %")
+
+    FakeSensor.update_attribute(endpoint, :relative_humidity_measurement, :measured_value, 6180)
+    assert_receive {:sensors, %{^endpoint => %{humidity: 61.8}}}, 5_000
+    assert has_element?(view, "#humidity-#{endpoint}", "61.8 %")
+
+    # After a restart only the file in the data dir is left, and it is enough.
+    DynamicSupervisor.terminate_child(Huismus.Matter.Supervisor, GenServer.whereis(Sensors))
+    :ok = Supervisor.terminate_child(Huismus.Supervisor, Matter)
+    {:ok, _pid} = Supervisor.restart_child(Huismus.Supervisor, Matter)
+    assert_receive {:sensors, %{^endpoint => %{humidity: 61.8}}}, 5_000
+
+    view |> element("#unpair") |> render_click()
+    assert render_async(view, 10_000) =~ "Unpaired."
+    assert Matter.device() == nil
+    assert Sensors.readings() == %{}
+
+    # The device dropped Huismus's fabric.
+    assert FakeSensor.read_attribute(0, :operational_credentials, :commissioned_fabrics) ==
+             {:ok, 0}
+  end
+
+  test "refuses a setup code that is not valid", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/")
+    view |> form("#pair-form", setup_code: "1234-567-8901") |> render_submit()
+    assert render_async(view, 1_000) =~ "not a valid 11-digit setup code"
+    assert Matter.device() == nil
+  end
+end
