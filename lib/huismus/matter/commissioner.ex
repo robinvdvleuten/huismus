@@ -2,17 +2,20 @@ defmodule Huismus.Matter.Commissioner do
   @moduledoc """
   Commissions a device into Huismus's fabric: over a PASE session, the device
   gets Huismus's root certificate and its own operational certificate (NOC).
+  Then Huismus connects with CASE, as it will from now on, and tells the
+  device commissioning is complete.
 
   Huismus joins as one more fabric on the device. Fabrics of other
   controllers on it stay as they are.
   """
 
-  alias Huismus.Matter.{Channel, Fabric, Interaction, PASE}
+  alias Huismus.Matter.{CASE, Channel, Fabric, Interaction, PASE}
   alias MatterEx.Crypto.Certificate
   alias MatterEx.TLV
 
   @general_commissioning 0x0030
   @arm_fail_safe 0x00
+  @commissioning_complete 0x04
 
   @operational_credentials 0x003E
   @csr_request 0x04
@@ -32,10 +35,26 @@ defmodule Huismus.Matter.Commissioner do
   # shortcut: no regulatory configuration, which only matters for devices that
   # still need a Wi-Fi or Thread network.
   def commission(address, port, passcode, %Fabric{} = fabric, opts \\ []) do
-    with {:ok, channel} <- PASE.establish(address, port, passcode, opts) do
-      result = add_to_fabric(channel, fabric)
-      Channel.close(channel)
-      result
+    with {:ok, channel} <- PASE.establish(address, port, passcode, opts),
+         {:ok, device} <- close_after(channel, &add_to_fabric(&1, fabric)),
+         {:ok, channel} <- CASE.establish(address, port, fabric, device.node_id, opts),
+         :ok <- close_after(channel, &complete/1) do
+      {:ok, device}
+    end
+  end
+
+  defp close_after(channel, fun) do
+    result = fun.(channel)
+    Channel.close(channel)
+    result
+  end
+
+  # Disarms the fail-safe, so the device keeps what it got.
+  defp complete(channel) do
+    case invoke(channel, @general_commissioning, @commissioning_complete, %{}) do
+      {:ok, _channel, %{0 => 0}} -> :ok
+      {:ok, _channel, response} -> {:error, {:refused, response}}
+      {:error, reason} -> {:error, reason}
     end
   end
 
