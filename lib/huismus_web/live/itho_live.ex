@@ -57,6 +57,7 @@ defmodule HuismusWeb.IthoLive do
   def handle_event("pair", %{"setup_code" => code}, socket) do
     {:noreply,
      socket
+     |> clear_flash()
      |> assign(matter_busy: true)
      |> start_async(:pair, fn -> Matter.pair(String.replace(code, ~r/[\s-]/, "")) end)}
   end
@@ -66,6 +67,7 @@ defmodule HuismusWeb.IthoLive do
 
     {:noreply,
      socket
+     |> clear_flash()
      |> assign(matter_busy: true)
      |> start_async(:unpair, fn -> Matter.unpair(force: force) end)}
   end

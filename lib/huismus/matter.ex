@@ -31,8 +31,12 @@ defmodule Huismus.Matter do
          {:ok, device} <- Commissioner.commission(address, port, setup.passcode, fabric) do
       GenServer.call(__MODULE__, {:paired, device})
     else
-      %Fabric{} -> {:error, :already_paired}
-      error -> error
+      %Fabric{} ->
+        {:error, :already_paired}
+
+      error ->
+        Logger.warning("pairing failed: #{inspect(error)}")
+        error
     end
   end
 
