@@ -98,7 +98,7 @@ defmodule Huismus.Matter do
   defp start_sensors(fabric) do
     DynamicSupervisor.start_child(
       @supervisor,
-      {Sensors, fabric: fabric, node_id: fabric.device.node_id}
+      {Sensors, fabric}
     )
   end
 end

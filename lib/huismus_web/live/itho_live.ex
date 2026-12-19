@@ -59,7 +59,7 @@ defmodule HuismusWeb.IthoLive do
      socket
      |> clear_flash()
      |> assign(matter_busy: true)
-     |> start_async(:pair, fn -> Matter.pair(String.replace(code, ~r/[\s-]/, "")) end)}
+     |> start_async(:pair, fn -> Matter.pair(code) end)}
   end
 
   def handle_event("unpair", _params, socket), do: {:noreply, unpair(socket, &Matter.unpair/0)}
@@ -116,10 +116,17 @@ defmodule HuismusWeb.IthoLive do
 
   defp send_command(socket, command) do
     case Itho.command(command) do
-      :ok -> put_flash(socket, :info, "Sent #{JSON.encode!(command)}")
-      {:error, :offline} -> put_flash(socket, :error, "The add-on is not connected.")
-      {:error, :too_long} -> put_flash(socket, :error, "The add-on takes at most 1023 bytes.")
-      {:error, reason} -> put_flash(socket, :error, "Not sent: #{inspect(reason)}")
+      :ok ->
+        put_flash(socket, :info, "Sent #{JSON.encode!(command)}")
+
+      {:error, :offline} ->
+        put_flash(socket, :error, "The add-on is not connected.")
+
+      {:error, {:too_long, max}} ->
+        put_flash(socket, :error, "The add-on takes at most #{max} bytes.")
+
+      {:error, reason} ->
+        put_flash(socket, :error, "Not sent: #{inspect(reason)}")
     end
   end
 
@@ -250,7 +257,7 @@ defmodule HuismusWeb.IthoLive do
           </:col>
           <:col :let={message} label="Topic">{message.topic}</:col>
           <:col :let={message} label="Payload">
-            <span class="font-mono text-xs break-all">{printable(message.payload)}</span>
+            <span class="font-mono text-xs break-all">{Itho.printable(message.payload)}</span>
           </:col>
         </.table>
       </section>
@@ -293,7 +300,4 @@ defmodule HuismusWeb.IthoLive do
   defp online_class(true), do: "badge-success"
   defp online_class(false), do: "badge-error"
   defp online_class(nil), do: "badge-ghost"
-
-  defp printable(payload),
-    do: if(String.printable?(payload), do: payload, else: inspect(payload))
 end

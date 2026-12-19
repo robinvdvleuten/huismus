@@ -29,7 +29,7 @@ defmodule Huismus.Broker do
   @impl true
   def handle_publish(topic, payload, _opts, state) do
     topic = Topic.flatten(topic)
-    Logger.info("#{topic} #{printable(payload)}")
+    Logger.info("#{topic} #{Huismus.Itho.printable(payload)}")
     Huismus.Itho.record(topic, payload)
     {:ok, state}
   end
@@ -59,9 +59,5 @@ defmodule Huismus.Broker do
       :sha256,
       :erlang.term_to_binary({credentials[:username], credentials[:password]})
     )
-  end
-
-  defp printable(payload) do
-    if String.printable?(payload), do: payload, else: inspect(payload)
   end
 end

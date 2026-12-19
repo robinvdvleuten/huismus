@@ -37,7 +37,8 @@ defmodule Huismus.Itho do
   @doc """
   Sends `command`, such as `%{"speed" => 120}`, to the add-on.
 
-  Returns `{:error, :offline}` when the add-on is not connected.
+  Returns `{:error, :offline}` when the add-on is not connected, and
+  `{:error, {:too_long, max_bytes}}` for a command the add-on would cut off.
   """
   def command(command) when is_map(command) do
     payload = JSON.encode!(command)
@@ -52,8 +53,11 @@ defmodule Huismus.Itho do
     end
   end
 
+  @doc "A payload as text to show, or inspected when it is not printable."
+  def printable(payload), do: if(String.printable?(payload), do: payload, else: inspect(payload))
+
   defp check_size(payload) when byte_size(payload) <= @max_command_bytes, do: :ok
-  defp check_size(_payload), do: {:error, :too_long}
+  defp check_size(_payload), do: {:error, {:too_long, @max_command_bytes}}
 
   defp handle(itho, "itho/lwt", payload), do: %{itho | online: payload == "online"}
 

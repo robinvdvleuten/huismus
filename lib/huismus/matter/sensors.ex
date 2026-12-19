@@ -20,13 +20,14 @@ defmodule Huismus.Matter.Sensors do
   @max_interval 60
   # How long past the promised interval to wait before connecting again.
   @grace_ms 30_000
+  @first_retry_ms 1_000
   @max_retry_ms 60_000
 
   @doc """
-  Starts the subscription to node `:node_id` of `:fabric`. It finds the
-  node's address with mDNS on every connect, so it follows a new address.
+  Starts the subscription to the device `fabric` paired. It finds the
+  device's address with mDNS on every connect, so it follows a new address.
   """
-  def start_link(opts), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
+  def start_link(fabric), do: GenServer.start_link(__MODULE__, fabric, name: __MODULE__)
 
   def subscribe, do: Phoenix.PubSub.subscribe(Huismus.PubSub, @pubsub_topic)
 
@@ -39,15 +40,15 @@ defmodule Huismus.Matter.Sensors do
   end
 
   @impl true
-  def init(opts) do
+  def init(fabric) do
     state = %{
-      opts: opts,
+      fabric: fabric,
       channel: nil,
       subscription_id: nil,
       values: %{},
       max_interval: @max_interval,
       quiet_timer: nil,
-      retry_ms: 1_000
+      retry_ms: @first_retry_ms
     }
 
     {:ok, state, {:continue, :connect}}
@@ -90,13 +91,14 @@ defmodule Huismus.Matter.Sensors do
   def handle_info(_message, state), do: {:noreply, state}
 
   defp connect(state) do
-    opts = state.opts
+    fabric = state.fabric
+    node_id = fabric.device.node_id
 
-    with {:ok, address, port} <- Discovery.operational(opts[:fabric], opts[:node_id]),
-         {:ok, channel} <- CASE.establish(address, port, opts[:fabric], opts[:node_id]),
+    with {:ok, address, port} <- Discovery.operational(fabric, node_id),
+         {:ok, channel} <- CASE.establish(address, port, fabric, node_id),
          {:ok, channel, values, subscription} <-
            subscribe_or_close(channel) do
-      Logger.info("subscribed to Matter node #{opts[:node_id]}")
+      Logger.info("subscribed to Matter node #{node_id}")
       Channel.receive_once(channel)
 
       %{
@@ -104,7 +106,7 @@ defmodule Huismus.Matter.Sensors do
         | channel: channel,
           subscription_id: subscription.subscription_id,
           max_interval: subscription.max_interval,
-          retry_ms: 1_000
+          retry_ms: @first_retry_ms
       }
       |> put_values(values)
       |> watch()
