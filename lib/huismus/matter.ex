@@ -66,7 +66,7 @@ defmodule Huismus.Matter do
     path = Path.join(Application.fetch_env!(:huismus, :data_dir), "fabric")
 
     with {:ok, fabric} <- Fabric.load_or_create(path) do
-      if fabric.device, do: start_sensors(fabric)
+      run_sensors(fabric)
       {:ok, %{path: path, fabric: fabric}}
     end
   end
@@ -75,18 +75,14 @@ defmodule Huismus.Matter do
   def handle_call(:fabric, _from, state), do: {:reply, state.fabric, state}
 
   def handle_call({:paired, device}, _from, state), do: save(state, device)
-
-  def handle_call(:unpaired, _from, state) do
-    if pid = GenServer.whereis(Sensors), do: DynamicSupervisor.terminate_child(@supervisor, pid)
-    save(state, nil)
-  end
+  def handle_call(:unpaired, _from, state), do: save(state, nil)
 
   defp save(state, device) do
     fabric = %{state.fabric | device: device}
 
     case Fabric.save(fabric, state.path) do
       :ok ->
-        if device, do: start_sensors(fabric)
+        run_sensors(fabric)
         {:reply, :ok, %{state | fabric: fabric}}
 
       {:error, reason} ->
@@ -95,10 +91,10 @@ defmodule Huismus.Matter do
     end
   end
 
-  defp start_sensors(fabric) do
-    DynamicSupervisor.start_child(
-      @supervisor,
-      {Sensors, fabric}
-    )
+  # The subscription runs exactly while the fabric has a device.
+  defp run_sensors(%Fabric{device: nil}) do
+    if pid = GenServer.whereis(Sensors), do: DynamicSupervisor.terminate_child(@supervisor, pid)
   end
+
+  defp run_sensors(fabric), do: DynamicSupervisor.start_child(@supervisor, {Sensors, fabric})
 end
