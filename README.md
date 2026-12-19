@@ -1,12 +1,21 @@
 # Huismus
 
-A lightweight core for your home, built in Elixir. Version 0.1 reads and controls an
-Itho Daalderop ventilation unit through the NRG.Watch add-on.
+A lightweight core for your home, built in Elixir. It brings devices from different
+protocols together on one page, as devices with capabilities such as a temperature, a
+fan speed or a curtain's position.
 
-Works now: an MQTT broker the add-on connects to, and a web page that shows what the
-add-on reports and sends it commands: a speed from 0 to 255, or any JSON command.
-Huismus is also a Matter controller: it pairs with a hub such as the Aqara Hub M3 and
-shows the humidity of the sensors behind it as it changes.
+Works now, through two integrations:
+
+- **Matter**: Huismus is a Matter controller. It pairs with a hub such as the Aqara Hub
+  M3 and shows the devices behind it: temperature and humidity sensors, smoke alarms
+  (smoke, problem, battery) and curtain motors (position, read only for now).
+- **Itho**: an Itho Daalderop ventilation unit with the NRG.Watch add-on, which connects
+  to Huismus's own MQTT broker. Huismus shows its fan speed, temperature, humidity, fan
+  rpm and filter state, and sets the fan speed with a slider. The Itho section also
+  takes any JSON command the add-on knows and shows its latest messages.
+
+[docs/device-model.md](docs/device-model.md) describes the device model and the contract
+between the core and an integration.
 
 ## Running
 
@@ -57,6 +66,11 @@ Unpair removes Huismus from the hub. If the hub cannot be reached, Forget clears
 side only; remove Huismus in the hub's app afterwards.
 
 ## Development
+
+The core is `Huismus.Home`; it knows no protocol. An integration announces devices,
+reports their values and takes commands through it, and has a manifest with its own
+kinds and its own section of the page (`Huismus.Integration`). See
+[docs/device-model.md](docs/device-model.md).
 
 `mise run check` checks formatting, compiles without warnings and runs the tests.
 
