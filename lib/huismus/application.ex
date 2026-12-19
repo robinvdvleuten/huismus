@@ -9,7 +9,6 @@ defmodule Huismus.Application do
   def start(_type, _args) do
     children = [
       HuismusWeb.Telemetry,
-      {DNSCluster, query: Application.get_env(:huismus, :dns_cluster_query) || :ignore},
       {Phoenix.PubSub, name: Huismus.PubSub},
       Huismus.Itho,
       broker(),
