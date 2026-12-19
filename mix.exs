@@ -21,7 +21,7 @@ defmodule Huismus.MixProject do
   def application do
     [
       mod: {Huismus.Application, []},
-      extra_applications: [:logger, :runtime_tools, :inets]
+      extra_applications: [:logger, :runtime_tools]
     ]
   end
 
