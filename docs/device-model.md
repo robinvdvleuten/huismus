@@ -267,9 +267,9 @@ Huismus's MQTT broker.
 
 `fan_speed` is the speed the add-on last set, by whoever set it; the add-on
 publishes it retained on `itho/state` when it changes, which can be before
-the first `itho/deviceinfo`. Until one comes, as after Huismus restarts, it
-is read from a `speed:` command in `itho/lastcmd`, sent every 10 seconds. A capability
-without a value shows as an empty slider. The unit can run otherwise: a CVE in auto
+the first `itho/deviceinfo`. Huismus keeps no retained messages over a
+restart, so after one the speed is unknown until it next changes; a
+capability without a value shows as an empty slider. The unit can run otherwise: a CVE in auto
 mode keeps its minimum, which `ventilation_setpoint` shows. A `fan_speed`
 command is sent as `{"speed": 0–255}` to `itho/cmd`.
 

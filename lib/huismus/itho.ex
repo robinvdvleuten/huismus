@@ -151,18 +151,6 @@ defmodule Huismus.Itho do
     end
   end
 
-  # After Huismus restarts nothing changed, so no itho/state comes. The last
-  # command, sent every 10 seconds, then tells the speed if it set one. Only
-  # then: a timer command's speed ends without a new last command.
-  defp remember(%{speed: nil} = itho, "itho/lastcmd", payload) do
-    with %{"command" => "speed:" <> rest} <- decode(payload),
-         {speed, _timer} when speed in 0..@speed_steps <- Integer.parse(rest) do
-      %{itho | speed: speed}
-    else
-      _ -> itho
-    end
-  end
-
   defp remember(itho, _topic, _payload), do: itho
 
   # Announced on every deviceinfo, every 10 seconds, so the core has the
@@ -196,8 +184,7 @@ defmodule Huismus.Itho do
     Home.report(@entry, itho.uid, values)
   end
 
-  defp tell_home(itho, topic, _payload) when topic in ["itho/state", "itho/lastcmd"],
-    do: report_speed(itho)
+  defp tell_home(itho, "itho/state", _payload), do: report_speed(itho)
 
   defp tell_home(itho, "itho/lwt", _payload), do: Home.available(@entry, itho.uid, itho.online)
   defp tell_home(_itho, _topic, _payload), do: :ok

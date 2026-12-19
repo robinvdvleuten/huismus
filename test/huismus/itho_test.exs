@@ -49,26 +49,6 @@ defmodule Huismus.IthoTest do
            }
   end
 
-  test "takes the speed from the last command when no state came" do
-    {:ok, addon} = connect()
-    disconnect_on_exit(addon)
-
-    :ok = MqttX.Client.publish(addon, "itho/deviceinfo", @deviceinfo)
-    assert_receive {:device_updated, _id}
-    %{id: id} = itho()
-
-    # Not 84 as elsewhere: Home keeps a value after an earlier test.
-    lastcmd = ~s|{"source":"MQTT API","command":"speed:61","timestamp":1797704463}|
-    :ok = MqttX.Client.publish(addon, "itho/lastcmd", lastcmd)
-    assert_receive {:state_changed, %{device_id: ^id, key: "fan_speed", new: 0.2392}}
-
-    # A later state wins; a later last command does not override it.
-    :ok = MqttX.Client.publish(addon, "itho/state", "120")
-    assert_receive {:state_changed, %{device_id: ^id, key: "fan_speed", new: 0.4706}}
-    :ok = MqttX.Client.publish(addon, "itho/lastcmd", lastcmd)
-    refute_receive {:state_changed, %{device_id: ^id, key: "fan_speed"}}, 100
-  end
-
   test "survives a payload that is not text" do
     {:ok, addon} = connect()
     disconnect_on_exit(addon)
