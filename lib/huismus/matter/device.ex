@@ -18,9 +18,7 @@ defmodule Huismus.Matter.Device do
   @node_label 0x0005
   @reachable 0x0011
 
-  # Each capability: the kind, the cluster and attribute it is read from,
-  # and how the reported value becomes the kind's canonical value. A new
-  # kind of measurement is one row here plus its kind in Huismus.Home.Kind.
+  # A new kind of measurement is one row here plus its kind in Huismus.Home.Kind.
   @capabilities [
     {"temperature", 0x0402, 0x0000, :hundredths},
     {"humidity", 0x0405, 0x0000, :ten_thousandths},

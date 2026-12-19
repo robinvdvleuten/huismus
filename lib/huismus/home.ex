@@ -258,7 +258,6 @@ defmodule Huismus.Home do
         put_state(device, key, %{value: value, last_changed: at, last_reported: at})
         broadcast_change(device, key, nil, value, at)
 
-      # An older measurement never replaces a newer one.
       DateTime.compare(at, old.last_reported) == :lt ->
         :ok
 

@@ -5,7 +5,6 @@ import Config
 # system starts, so it is typically used to load production configuration
 # and secrets from environment variables or elsewhere. Do not define
 # any compile-time configuration in here, as it won't be applied.
-# The block below contains prod specific runtime configuration.
 
 # ## Using releases
 #
@@ -50,9 +49,7 @@ if config_env() == :dev do
     live_reload: [
       web_console_logger: true,
       patterns: [
-        # Static assets, except user uploads
         ~r"priv/static/(?!uploads/).*\.(js|css|png|jpeg|jpg|gif|svg)$",
-        # Router, Controllers, LiveViews and LiveComponents
         ~r"lib/huismus_web/router\.ex$",
         ~r"lib/huismus_web/(controllers|live|components)/.*\.(ex|heex)$"
       ]

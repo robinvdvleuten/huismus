@@ -41,8 +41,6 @@ defmodule Huismus.Itho do
     }
   ]
 
-  # Each capability, the ithostatus field it is read from, and how that field
-  # becomes the kind's value.
   @capabilities [
     {%{key: "fan_speed", kind: "fan_speed", step: 1 / @speed_steps}, "Speed status", :percent},
     {%{key: "temperature", kind: "temperature"}, "Temperature", :as_is},

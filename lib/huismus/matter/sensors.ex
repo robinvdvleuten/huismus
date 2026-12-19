@@ -119,8 +119,7 @@ defmodule Huismus.Matter.Sensors do
     end
   end
 
-  # Every report restarts the countdown; the device promised one at least
-  # every max_interval seconds.
+  # The device promised a report at least every max_interval seconds.
   defp watch(state) do
     with {_id, timer} <- state.quiet_timer, do: Process.cancel_timer(timer)
     id = make_ref()
