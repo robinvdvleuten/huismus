@@ -40,7 +40,7 @@ config :logger, :default_formatter,
   format: "$time $metadata[$level] $message\n",
   metadata: [:request_id]
 
-# Keep Matter setup codes out of the logs, and so out of captures/.
+# Keep Matter setup codes out of the logs.
 config :phoenix, :filter_parameters, ["password", "setup_code"]
 
 config :phoenix, :json_library, Jason

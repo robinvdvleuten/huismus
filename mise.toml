@@ -6,26 +6,3 @@ vale = '3.25.1'
 # Broker credentials, see README.md.
 [env]
 _.file = '.env'
-
-# Points git at the tracked hooks in .githooks and fetches the Vale packages
-# they use.
-[tasks.setup]
-description = "Install dependencies, assets, git hooks and Vale packages"
-run = [
-  "mix setup",
-  "git config core.hooksPath .githooks",
-  "vale sync",
-]
-
-[tasks.check]
-description = "Format check, compile without warnings and tests"
-run = [
-  "mix format --check-formatted",
-  "mix compile --warnings-as-errors",
-  "mix test",
-]
-
-# Keeps a copy of the log, so real messages can become test data.
-[tasks.start]
-description = "Run the broker and the web page, and log every message to captures/itho.log"
-run = "mkdir -p captures && mix phx.server | tee -a captures/itho.log"

@@ -21,7 +21,10 @@ between the core and an integration.
 
 ## Running
 
-Install [mise](https://mise.jdx.dev) and put a username and password in `.env`:
+Install [mise](https://mise.jdx.dev) and run `mise install` for the Elixir, Erlang and
+Vale versions in `mise.toml`. With mise activated in your shell, it also loads `.env`;
+without it, prefix the commands below with `mise exec --`. Put a username and password in
+`.env`:
 
 ```sh
 MQTT_USERNAME=itho
@@ -31,13 +34,12 @@ MQTT_PASSWORD=choose-a-password
 Then:
 
 ```sh
-mise run setup
-mise run start
+mix setup
+mix phx.server
 ```
 
 The page is at <http://localhost:4000>; `PORT` changes that. The broker listens on
-port 1883; `MQTT_PORT` changes that. Every message also goes to `captures/itho.log`.
-That file and `.env` stay out of git.
+port 1883; `MQTT_PORT` changes that. `.env` stays out of git.
 
 The connection is not encrypted. Use the broker on your home network only. The page has
 no login, so it only listens on this computer.
@@ -75,7 +77,7 @@ a manifest with its own kinds and its own section of the Integrations page
 (`Huismus.Integration`). See
 [docs/device-model.md](docs/device-model.md).
 
-`mise run check` checks formatting, compiles without warnings and runs the tests.
+`mix precommit` compiles without warnings, formats the code and runs the tests.
 
 All code, comments, documentation and commit messages are in English.
 
