@@ -14,8 +14,6 @@ defmodule Huismus.Matter.Sensors do
   alias Huismus.Home
   alias Huismus.Matter.{CASE, Channel, Device, Discovery, Fabric, Interaction}
 
-  @entry "matter"
-
   @min_interval 1
   @max_interval 60
   # How long past the promised interval to wait before connecting again.
@@ -134,24 +132,24 @@ defmodule Huismus.Matter.Sensors do
 
   defp put_values(state, values) do
     all = Map.merge(state.values, values)
-    devices = Device.devices(all, state.node_uid)
+    devices = Device.devices(all, state.node_uid, Map.keys(values))
 
     announced =
       Map.new(devices, fn device ->
         description = Map.take(device, [:uid, :name, :via, :capabilities])
 
         if state.announced[device.uid] != description,
-          do: Home.announce(@entry, description)
+          do: Home.announce(entry(), description)
 
         {device.uid, description}
       end)
 
     if Map.keys(announced) != Map.keys(state.announced),
-      do: Home.synced(@entry, Map.keys(announced))
+      do: Home.synced(entry(), Map.keys(announced))
 
-    for device <- Device.devices(all, state.node_uid, Map.keys(values)) do
-      if device.values != %{}, do: Home.report(@entry, device.uid, device.values)
-      if is_boolean(device.reachable), do: Home.available(@entry, device.uid, device.reachable)
+    for device <- devices do
+      if device.values != %{}, do: Home.report(entry(), device.uid, device.values)
+      if is_boolean(device.reachable), do: Home.available(entry(), device.uid, device.reachable)
     end
 
     %{state | values: all, announced: announced}
@@ -159,14 +157,16 @@ defmodule Huismus.Matter.Sensors do
 
   # Only the node: the core counts the devices behind it unavailable with it.
   defp available(state) do
-    Home.available(@entry, Device.node_uid(state.values, state.node_uid), true)
+    Home.available(entry(), Device.node_uid(state.values, state.node_uid), true)
     state
   end
 
   defp unavailable(state) do
     if state.announced != %{},
-      do: Home.available(@entry, Device.node_uid(state.values, state.node_uid), false)
+      do: Home.available(entry(), Device.node_uid(state.values, state.node_uid), false)
 
     state
   end
+
+  defp entry, do: Huismus.Matter.manifest().id
 end

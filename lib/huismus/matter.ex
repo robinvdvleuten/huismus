@@ -16,6 +16,7 @@ defmodule Huismus.Matter do
   alias Huismus.Home
   alias Huismus.Matter.{Commissioner, Discovery, Fabric, Sensors, SetupCode}
 
+  @entry "matter"
   @supervisor Huismus.Matter.Supervisor
 
   @doc "Starts the controller and the supervisor its subscription runs under."
@@ -37,7 +38,7 @@ defmodule Huismus.Matter do
 
   @impl Huismus.Integration
   def manifest,
-    do: %{id: "matter", name: "Matter", contract: 1, kinds: [], section: HuismusWeb.MatterLive}
+    do: %{id: @entry, name: "Matter", contract: 1, kinds: [], section: HuismusWeb.MatterLive}
 
   @impl Huismus.Integration
   def command(_uid, _values), do: {:error, :not_settable}
@@ -118,7 +119,7 @@ defmodule Huismus.Matter do
 
   defp run_sensors(%Fabric{device: nil}) do
     if pid = GenServer.whereis(Sensors), do: DynamicSupervisor.terminate_child(@supervisor, pid)
-    Home.remove_entry("matter")
+    Home.remove_entry(@entry)
   end
 
   defp run_sensors(fabric), do: DynamicSupervisor.start_child(@supervisor, {Sensors, fabric})
