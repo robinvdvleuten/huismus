@@ -16,7 +16,7 @@ defmodule Huismus.BrokerTest do
     on_exit(fn -> Home.remove_entry("itho") end)
   end
 
-  defp itho, do: Enum.find(Home.devices(), &(&1.entry == "itho"))
+  defp itho, do: Enum.find(Home.devices(), &(&1.uid == "58:2A:BD:00:00:01"))
 
   defp values(device),
     do: for(c <- device.capabilities, c.state, into: %{}, do: {c.key, c.state.value})
@@ -26,7 +26,8 @@ defmodule Huismus.BrokerTest do
     disconnect_on_exit(addon)
 
     :ok = MqttX.Client.publish(addon, "itho/deviceinfo", @deviceinfo)
-    assert_receive {:device_updated, id}
+    assert_receive {:device_updated, _id}
+    %{id: id} = itho()
 
     :ok = MqttX.Client.publish(addon, "itho/ithostatus", @status)
     assert_receive {:state_changed, %{device_id: ^id, key: "temperature", new: 21.4}}

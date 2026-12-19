@@ -80,6 +80,64 @@ defmodule Huismus.Matter.Certificate do
     {to_tlv(cert, Crypto.der_signature_to_raw(signature)), der}
   end
 
+  @doc """
+  Reads a certificate in TLV form. Returns `{:ok, cert, raw_signature}`, or
+  `{:error, :invalid_certificate}` for anything `to_tlv/2` would not write,
+  such as attributes or extensions it does not know.
+  """
+  def from_tlv(tlv) do
+    %{
+      1 => serial,
+      3 => issuer,
+      4 => not_before,
+      5 => not_after,
+      6 => subject,
+      9 => public_key,
+      10 => extensions,
+      11 => signature
+    } = TLV.decode(tlv)
+
+    [] = Map.keys(extensions) -- [1, 2, 3, 4, 5]
+
+    cert = %__MODULE__{
+      serial: serial,
+      issuer: dn_from_tlv(issuer),
+      subject: dn_from_tlv(subject),
+      not_before: from_matter_time(not_before),
+      not_after: from_matter_time(not_after),
+      public_key: public_key,
+      ca: get_in(extensions, [1, 1]) || false,
+      key_usage: for({usage, bit} <- @key_usages, band(extensions[2], 1 <<< bit) != 0, do: usage),
+      ext_key_usage: Enum.map(extensions[3] || [], &ext_key_usage_from_id!/1),
+      subject_key_id: extensions[4],
+      authority_key_id: extensions[5]
+    }
+
+    {:ok, cert, signature}
+  rescue
+    _ -> {:error, :invalid_certificate}
+  end
+
+  @doc """
+  Checks that `tlv` is an operational certificate for `node_id` in fabric
+  `fabric_id`, signed by the root with `root_public_key`. Devices in a
+  fabric whose root signs node certificates directly carry no ICAC.
+  """
+  def verify_noc(tlv, root_public_key, fabric_id, node_id) do
+    with {:ok, cert, signature} <- from_tlv(tlv) do
+      cond do
+        cert.ca or Enum.sort(cert.subject) != Enum.sort(node_id: node_id, fabric_id: fabric_id) ->
+          {:error, :wrong_peer}
+
+        not Crypto.verify_raw(tbs(cert), signature, root_public_key) ->
+          {:error, :untrusted_certificate}
+
+        true ->
+          :ok
+      end
+    end
+  end
+
   @doc "The DER TBSCertificate, which the signature covers."
   def tbs(%__MODULE__{} = cert) do
     seq([
@@ -150,6 +208,16 @@ defmodule Huismus.Matter.Certificate do
     )
   end
 
+  defp dn_from_tlv(dn) do
+    for {tag, value} <- dn do
+      {attribute, _tag_and_arc} = Enum.find(@dn_attributes, fn {_, {t, _}} -> t == tag end)
+      {attribute, value}
+    end
+  end
+
+  defp from_matter_time(0), do: nil
+  defp from_matter_time(seconds), do: DateTime.add(@matter_epoch, seconds)
+
   # 0 means "no well-defined expiration".
   defp matter_time(nil), do: 0
   defp matter_time(%DateTime{} = time), do: DateTime.diff(time, @matter_epoch)
@@ -202,6 +270,11 @@ defmodule Huismus.Matter.Certificate do
   end
 
   defp ext_key_usage_id(usage), do: elem(@ext_key_usages[usage], 0)
+
+  defp ext_key_usage_from_id!(id) do
+    {usage, _id_and_oid} = Enum.find(@ext_key_usages, fn {_, {usage_id, _}} -> usage_id == id end)
+    usage
+  end
 
   defp seq(items), do: der(0x30, items)
   defp oid(id), do: der(0x06, id)

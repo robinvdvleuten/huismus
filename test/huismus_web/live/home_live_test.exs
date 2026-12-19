@@ -16,10 +16,16 @@ defmodule HuismusWeb.HomeLiveTest do
     {:ok, [0]} = MqttX.Client.subscribe(addon, "itho/cmd", qos: 0)
     disconnect_on_exit(addon)
 
+    # As the add-on does on connecting; Huismus.Itho may still hold another
+    # test's "offline".
+    :ok = MqttX.Client.publish(addon, "itho/lwt", "online")
+
     :ok =
       MqttX.Client.publish(addon, "itho/deviceinfo", ~s|{"add-on_hwid":"58:2A:BD:00:00:02"}|)
 
-    assert_receive {:device_updated, id}
+    assert_receive {:device_updated, _id}
+    # Another test's device may have been announced too.
+    %{id: id} = Enum.find(Home.devices(), &(&1.uid == "58:2A:BD:00:00:02"))
     %{id: id}
   end
 

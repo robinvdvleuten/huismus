@@ -1,7 +1,7 @@
 defmodule Huismus.Matter.CertificateTest do
   use ExUnit.Case, async: true
 
-  alias Huismus.Matter.Certificate
+  alias Huismus.Matter.{Certificate, Fabric}
 
   # Test vectors from the Matter reference implementation, connectedhomeip
   # (src/credentials/tests/CHIPCert_test_vectors.cpp, Apache-2.0).
@@ -163,5 +163,46 @@ defmodule Huismus.Matter.CertificateTest do
 
     assert :public_key.pkix_verify(der, {{:ECPoint, public_key}, {:namedCurve, :secp256r1}})
     assert %{9 => ^public_key} = MatterEx.TLV.decode(tlv)
+  end
+
+  test "reads the reference certificates back from their TLV form" do
+    assert Certificate.from_tlv(@root_tlv) == {:ok, root_cert(), raw_signature(@root_tlv)}
+    assert Certificate.from_tlv(@node_tlv) == {:ok, node_cert(), raw_signature(@node_tlv)}
+    assert Certificate.from_tlv(<<1, 2, 3>>) == {:error, :invalid_certificate}
+  end
+
+  describe "verify_noc/4" do
+    setup do
+      fabric = Fabric.new()
+      {public_key, _private_key} = :crypto.generate_key(:ecdh, :prime256v1)
+      %{fabric: fabric, noc: Fabric.issue_noc(fabric, public_key, 42)}
+    end
+
+    test "accepts a certificate our root signed for the node", %{fabric: fabric, noc: noc} do
+      assert Certificate.verify_noc(noc, fabric.root_public_key, fabric.fabric_id, 42) == :ok
+    end
+
+    test "refuses a certificate another root signed", %{fabric: fabric, noc: noc} do
+      other = Fabric.new()
+
+      assert Certificate.verify_noc(noc, other.root_public_key, fabric.fabric_id, 42) ==
+               {:error, :untrusted_certificate}
+    end
+
+    test "refuses a certificate for another node or fabric", %{fabric: fabric, noc: noc} do
+      root = fabric.root_public_key
+      assert Certificate.verify_noc(noc, root, fabric.fabric_id, 43) == {:error, :wrong_peer}
+      assert Certificate.verify_noc(noc, root, fabric.fabric_id + 1, 42) == {:error, :wrong_peer}
+    end
+
+    test "refuses the root certificate itself", %{fabric: fabric} do
+      assert {:error, _reason} =
+               Certificate.verify_noc(
+                 fabric.root_cert,
+                 fabric.root_public_key,
+                 fabric.fabric_id,
+                 42
+               )
+    end
   end
 end
