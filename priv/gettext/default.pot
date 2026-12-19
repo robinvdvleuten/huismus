@@ -11,78 +11,78 @@
 msgid ""
 msgstr ""
 
-#: lib/huismus/home/kind.ex:47
+#: lib/huismus/home/kind.ex:46
 #, elixir-autogen, elixir-format
 msgid "Battery"
 msgstr ""
 
 #: lib/huismus_web/components/layouts.ex:35
-#: lib/huismus_web/live/home_live.ex:50
+#: lib/huismus_web/live/home_live.ex:39
 #, elixir-autogen, elixir-format
 msgid "Devices"
 msgstr ""
 
-#: lib/huismus/home/kind.ex:37
+#: lib/huismus/home/kind.ex:36
 #, elixir-autogen, elixir-format
 msgid "Humidity"
 msgstr ""
 
-#: lib/huismus_web/live/home_live.ex:60
+#: lib/huismus_web/live/home_live.ex:49
 #, elixir-autogen, elixir-format
 msgid "Missing"
 msgstr ""
 
-#: lib/huismus_web/live/home_live.ex:52
+#: lib/huismus_web/live/home_live.ex:41
 #, elixir-autogen, elixir-format
 msgid "No devices yet."
 msgstr ""
 
-#: lib/huismus/home/kind.ex:58
+#: lib/huismus/home/kind.ex:57
 #, elixir-autogen, elixir-format
 msgid "Open"
 msgstr ""
 
-#: lib/huismus/home/kind.ex:81
+#: lib/huismus/home/kind.ex:80
 #, elixir-autogen, elixir-format
 msgid "Problem"
 msgstr ""
 
-#: lib/huismus/home/kind.ex:78
+#: lib/huismus/home/kind.ex:77
 #, elixir-autogen, elixir-format
 msgid "Smoke"
 msgstr ""
 
-#: lib/huismus/home/kind.ex:29
+#: lib/huismus/home/kind.ex:28
 #, elixir-autogen, elixir-format
 msgid "Temperature"
 msgstr ""
 
-#: lib/huismus_web/live/home_live.ex:56
+#: lib/huismus_web/live/home_live.ex:45
 #, elixir-autogen, elixir-format
 msgid "Unnamed device"
 msgstr ""
 
-#: lib/huismus_web/live/home_live.ex:63
+#: lib/huismus_web/live/home_live.ex:52
 #, elixir-autogen, elixir-format
 msgid "Unreachable"
 msgstr ""
 
-#: lib/huismus_web/live/home_live.ex:109
+#: lib/huismus_web/live/home_live.ex:99
 #, elixir-autogen, elixir-format
 msgid "no"
 msgstr ""
 
-#: lib/huismus_web/live/home_live.ex:108
+#: lib/huismus_web/live/home_live.ex:98
 #, elixir-autogen, elixir-format
 msgid "yes"
 msgstr ""
 
-#: lib/huismus_web/live/home_live.ex:36
+#: lib/huismus_web/live/home_live.ex:26
 #, elixir-autogen, elixir-format
 msgid "Enter a number."
 msgstr ""
 
-#: lib/huismus/home/kind.ex:69
+#: lib/huismus/home/kind.ex:68
 #: lib/huismus/itho.ex:28
 #, elixir-autogen, elixir-format
 msgid "Fan speed"
@@ -93,23 +93,22 @@ msgstr ""
 msgid "Filter dirty"
 msgstr ""
 
-#: lib/huismus_web/live/home_live.ex:43
+#: lib/huismus_web/live/home_live.ex:32
 #, elixir-autogen, elixir-format
 msgid "Not set: %{reason}"
 msgstr ""
 
-#: lib/huismus_web/live/home_live.ex:42
+#: lib/huismus_web/live/home_live.ex:31
 #, elixir-autogen, elixir-format
 msgid "That value is out of range."
 msgstr ""
 
-#: lib/huismus_web/live/home_live.ex:40
-#: lib/huismus_web/live/home_live.ex:41
+#: lib/huismus_web/live/home_live.ex:30
 #, elixir-autogen, elixir-format
 msgid "The device cannot be reached."
 msgstr ""
 
-#: lib/huismus_web/live/home_live.ex:53
+#: lib/huismus_web/live/home_live.ex:42
 #, elixir-autogen, elixir-format
 msgid "Add one under Integrations."
 msgstr ""

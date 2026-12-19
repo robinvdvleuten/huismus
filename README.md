@@ -70,8 +70,9 @@ side only; remove Huismus in the hub's app afterwards.
 ## Development
 
 The core is `Huismus.Home`; it knows no protocol. An integration announces devices,
-reports their values and takes commands through it, and has a manifest with its own
-kinds and its own section of the Integrations page (`Huismus.Integration`). See
+reports their values and takes commands through it, starts its own processes, and has
+a manifest with its own kinds and its own section of the Integrations page
+(`Huismus.Integration`). See
 [docs/device-model.md](docs/device-model.md).
 
 `mise run check` checks formatting, compiles without warnings and runs the tests.
