@@ -117,6 +117,33 @@ defmodule Huismus.Itho do
     Phoenix.PubSub.broadcast(Huismus.PubSub, @pubsub_topic, {:itho, itho})
   end
 
+  @doc """
+  Asks the add-on that connected as `client_id` for the speed it set, when
+  Huismus does not know it: itho/state comes only when the speed changes.
+  """
+  def connected(client_id) do
+    if Application.get_env(:huismus, :itho_ask_speed, true) and get().speed == nil,
+      do: Task.start(fn -> ask_speed(client_id) end)
+
+    :ok
+  end
+
+  # shortcut: assumes the add-on's MQTT client id is its host name, as the
+  # add-on sets it, and that its API needs no password; add settings for
+  # either once an add-on differs.
+  defp ask_speed(client_id) do
+    url = ~c"http://#{client_id}.local/api.html?get=currentspeed"
+
+    with {:ok, {{_, 200, _}, _headers, body}} <-
+           :httpc.request(:get, {url, []}, [timeout: 5_000], []),
+         {_speed, ""} <- Integer.parse(to_string(body)) do
+      # The same value itho/state carries.
+      record("itho/state", to_string(body))
+    else
+      other -> Logger.warning("could not ask the Itho add-on for its speed: #{inspect(other)}")
+    end
+  end
+
   defp send_command(command) do
     payload = JSON.encode!(command)
 

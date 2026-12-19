@@ -7,6 +7,9 @@ config :huismus, HuismusWeb.Endpoint,
   secret_key_base: "cepBxlfwHZimDuE/uFYZHJM78RMwibSlKxG5KcKOlcdIzURwOmyTo9dSE55cyrq/",
   server: false
 
+# Tests have no add-on to ask for its speed.
+config :huismus, :itho_ask_speed, false
+
 # Print only warnings and errors during test
 config :logger, level: :warning
 

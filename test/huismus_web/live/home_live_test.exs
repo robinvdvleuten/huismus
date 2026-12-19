@@ -19,6 +19,7 @@ defmodule HuismusWeb.HomeLiveTest do
     # As the add-on does on connecting; Huismus.Itho may still hold another
     # test's "offline".
     :ok = MqttX.Client.publish(addon, "itho/lwt", "online")
+    Agent.update(Huismus.Itho, &%{&1 | speed: nil})
 
     :ok =
       MqttX.Client.publish(addon, "itho/deviceinfo", ~s|{"add-on_hwid":"58:2A:BD:00:00:02"}|)
@@ -34,6 +35,17 @@ defmodule HuismusWeb.HomeLiveTest do
 
     view |> form("##{id}-fan_speed-form", value: "0.5") |> render_change()
     assert_receive {:mqtt, "itho/cmd", ~s|{"speed":128}|}
+  end
+
+  test "shows an unknown speed as an empty slider until one comes", %{conn: conn, id: id} do
+    {:ok, view, _html} = live(conn, ~p"/")
+    slider = "##{id}-fan_speed-form_value"
+
+    assert has_element?(view, "#{slider}[aria-valuetext=Unknown]")
+
+    Huismus.Itho.record("itho/state", "84")
+    assert has_element?(view, "##{id}-fan_speed", "33 %")
+    refute has_element?(view, "#{slider}[aria-valuetext]")
   end
 
   test "shows what the unit reports", %{conn: conn, id: id} do

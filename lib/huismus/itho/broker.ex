@@ -36,6 +36,7 @@ defmodule Huismus.Itho.Broker do
   def handle_connect(client_id, credentials, state) do
     if valid?(credentials, state.credentials) do
       Logger.info("connected: #{inspect(client_id)}")
+      Huismus.Itho.connected(client_id)
       {:ok, %{state | client_id: client_id}}
     else
       Logger.warning("refused, wrong username or password: #{inspect(client_id)}")

@@ -27,6 +27,8 @@ defmodule HuismusWeb.HomeLive do
     end
   end
 
+  defp unknown?(capability), do: is_nil(capability.state && capability.state.value)
+
   defp slider_form(device, capability) do
     value = capability.state && capability.state.value
 
@@ -86,8 +88,16 @@ defmodule HuismusWeb.HomeLive do
                   max={capability.kind.max}
                   step={capability.kind.step || 0.01}
                   phx-debounce="300"
-                  class="range w-full"
+                  class={
+                    [
+                      "range w-full",
+                      # Unknown: an empty track, not a thumb halfway that reads as 50 %.
+                      unknown?(capability) &&
+                        "[--range-fill:0] [&::-moz-range-thumb]:opacity-0 [&::-webkit-slider-thumb]:opacity-0"
+                    ]
+                  }
                   aria-label={Gettext.gettext(HuismusWeb.Gettext, capability.kind.name)}
+                  aria-valuetext={unknown?(capability) && gettext("Unknown")}
                 />
               </.form>
             </div>
