@@ -1,6 +1,4 @@
 defmodule Huismus.Application do
-  # See https://elixir.hexdocs.pm/Application.html
-  # for more information on OTP Applications
   @moduledoc false
 
   use Application
@@ -18,8 +16,6 @@ defmodule Huismus.Application do
       HuismusWeb.Endpoint
     ]
 
-    # See https://elixir.hexdocs.pm/Supervisor.html
-    # for other strategies and supported options
     opts = [strategy: :one_for_one, name: Huismus.Supervisor]
     Supervisor.start_link(children, opts)
   end
@@ -41,8 +37,6 @@ defmodule Huismus.Application do
     }
   end
 
-  # Tell Phoenix to update the endpoint configuration
-  # whenever the application is updated.
   @impl true
   def config_change(changed, _new, removed) do
     HuismusWeb.Endpoint.config_change(changed, removed)

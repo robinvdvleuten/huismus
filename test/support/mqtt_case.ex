@@ -3,7 +3,6 @@ defmodule Huismus.MqttCase do
   Connects a test client to the broker, the way the add-on does.
   """
 
-  # Hands every message the client receives to the test process.
   defmodule Handler do
     @moduledoc false
     def handle_mqtt_event(:message, {topic, payload, _packet}, pid) do

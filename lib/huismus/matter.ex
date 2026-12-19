@@ -91,7 +91,6 @@ defmodule Huismus.Matter do
     end
   end
 
-  # The subscription runs exactly while the fabric has a device.
   defp run_sensors(%Fabric{device: nil}) do
     if pid = GenServer.whereis(Sensors), do: DynamicSupervisor.terminate_child(@supervisor, pid)
   end

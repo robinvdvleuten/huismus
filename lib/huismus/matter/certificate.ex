@@ -129,8 +129,6 @@ defmodule Huismus.Matter.Certificate do
     })
   end
 
-  # ── Distinguished names ─────────────────────────────────────────
-
   # TLV lists are encoded in tag order, so DER uses that order too.
   defp sorted_dn(dn), do: Enum.sort_by(dn, fn {attribute, _} -> @dn_attributes[attribute] end)
 
@@ -152,8 +150,6 @@ defmodule Huismus.Matter.Certificate do
     )
   end
 
-  # ── Validity ────────────────────────────────────────────────────
-
   # 0 means "no well-defined expiration".
   defp matter_time(nil), do: 0
   defp matter_time(%DateTime{} = time), do: DateTime.diff(time, @matter_epoch)
@@ -163,8 +159,6 @@ defmodule Huismus.Matter.Certificate do
   defp time(%DateTime{} = t), do: der(0x18, strftime(t, "%Y"))
 
   defp strftime(time, year), do: Calendar.strftime(time, year <> "%m%d%H%M%SZ")
-
-  # ── Extensions ──────────────────────────────────────────────────
 
   defp extensions(cert) do
     basic_constraints = if cert.ca, do: seq([<<0x01, 0x01, 0xFF>>]), else: seq([])
@@ -208,8 +202,6 @@ defmodule Huismus.Matter.Certificate do
   end
 
   defp ext_key_usage_id(usage), do: elem(@ext_key_usages[usage], 0)
-
-  # ── DER ─────────────────────────────────────────────────────────
 
   defp seq(items), do: der(0x30, items)
   defp oid(id), do: der(0x06, id)

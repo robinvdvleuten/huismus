@@ -84,7 +84,6 @@ defmodule Huismus.Matter.Discovery do
   # DNS names compare without case.
   defp named?(record, name), do: String.downcase(record.name) == String.downcase(name)
 
-  # Sends one query and gathers records until one answers it, or time runs out.
   defp query(name, types) do
     message =
       DNS.encode_message(%{

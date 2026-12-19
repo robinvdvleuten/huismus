@@ -25,7 +25,6 @@ defmodule Huismus.Matter.SetupCode do
       passcode = (chunk3 &&& 0x1FFF) <<< 14 ||| (chunk2 &&& 0x3FFF)
       flow = digit1 >>> 2
 
-      # Encoding again is the simplest way to check the Verhoeff check digit.
       expected =
         MatterEx.SetupPayload.manual_pairing_code(
           discriminator: short_discriminator <<< 8,

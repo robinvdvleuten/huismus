@@ -19,7 +19,6 @@ config :huismus, HuismusWeb.Endpoint,
     ]
   ]
 
-# Do not print debug messages in production
 config :logger, level: :info
 
 # Runtime production configuration, including reading

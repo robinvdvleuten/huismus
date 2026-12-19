@@ -1,16 +1,8 @@
-# This file is responsible for configuring your application
-# and its dependencies with the aid of the Config module.
-#
-# This configuration file is loaded before any dependency and
-# is restricted to this project.
-
-# General application configuration
 import Config
 
 config :huismus,
   generators: [timestamp_type: :utc_datetime]
 
-# Configure the endpoint
 config :huismus, HuismusWeb.Endpoint,
   url: [host: "localhost"],
   adapter: Bandit.PhoenixAdapter,
@@ -21,12 +13,11 @@ config :huismus, HuismusWeb.Endpoint,
   pubsub_server: Huismus.PubSub,
   live_view: [signing_salt: "P6ahLBsB"]
 
-# Configure LiveView
 config :phoenix_live_view,
   # the attribute set on all root tags. Used for Phoenix.LiveView.ColocatedCSS.
   root_tag_attribute: "phx-r"
 
-# Configure esbuild (the version is required)
+# The version is required.
 config :esbuild,
   version: "0.25.4",
   huismus: [
@@ -36,7 +27,7 @@ config :esbuild,
     env: %{"NODE_PATH" => [Path.expand("../deps", __DIR__), Mix.Project.build_path()]}
   ]
 
-# Configure tailwind (the version is required)
+# The version is required.
 config :tailwind,
   version: "4.3.3",
   huismus: [
@@ -48,7 +39,6 @@ config :tailwind,
     env: %{"NODE_PATH" => [Path.expand("../deps", __DIR__), Mix.Project.build_path()]}
   ]
 
-# Configure Elixir's Logger
 config :logger, :default_formatter,
   format: "$time $metadata[$level] $message\n",
   metadata: [:request_id]
@@ -56,7 +46,6 @@ config :logger, :default_formatter,
 # Keep Matter setup codes out of the logs, and so out of captures/.
 config :phoenix, :filter_parameters, ["password", "setup_code"]
 
-# Use Jason for JSON parsing in Phoenix
 config :phoenix, :json_library, Jason
 
 # Import environment specific config. This must remain at the bottom

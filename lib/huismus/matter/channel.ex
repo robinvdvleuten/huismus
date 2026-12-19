@@ -188,8 +188,6 @@ defmodule Huismus.Matter.Channel do
     end
   end
 
-  # Waits for the next message on our exchange. Once the device acknowledged
-  # the request, it waits longer and stops sending it again.
   defp receive_reply(channel, counter, exchange_id, timeout) do
     {address, port} = channel.peer
 
@@ -227,7 +225,6 @@ defmodule Huismus.Matter.Channel do
     end
   end
 
-  # Remembers the message, to acknowledge it and to recognise resends.
   defp take(channel, %{header: header, proto: proto}) do
     ack = if proto.needs_ack, do: header.message_counter
 
