@@ -1,7 +1,8 @@
 defmodule Huismus.Matter.Sensors do
   @moduledoc """
-  Keeps a subscription to the humidity sensors of one commissioned device,
-  such as the sensors behind an Aqara hub, with their latest readings.
+  Keeps a subscription to the sensors of one commissioned device, such as
+  the sensors, smoke alarms and curtains behind an Aqara hub, with their
+  latest readings.
 
   Every change is broadcast on `Huismus.PubSub` as `{:sensors, readings}`.
   When the device stays quiet for longer than the subscription allows, for
@@ -11,20 +12,9 @@ defmodule Huismus.Matter.Sensors do
 
   require Logger
 
-  alias Huismus.Matter.{CASE, Channel, Discovery, Interaction}
+  alias Huismus.Matter.{CASE, Channel, Device, Discovery, Interaction}
 
   @pubsub_topic "sensors"
-
-  @relative_humidity 0x0405
-  @measured_value 0x0000
-  # Bridges name the devices behind them here.
-  @bridged_device_basic_information 0x0039
-  @node_label 0x0005
-
-  @paths [
-    %{cluster: @relative_humidity, attribute: @measured_value},
-    %{cluster: @bridged_device_basic_information, attribute: @node_label}
-  ]
 
   @min_interval 1
   @max_interval 60
@@ -41,8 +31,8 @@ defmodule Huismus.Matter.Sensors do
   def subscribe, do: Phoenix.PubSub.subscribe(Huismus.PubSub, @pubsub_topic)
 
   @doc """
-  The latest readings, `%{endpoint => %{name: "Badkamer", humidity: 61.8}}`;
-  empty when no device is connected.
+  The latest readings per device, as `Huismus.Matter.Device.readings/1`
+  gives them; empty when no device is connected.
   """
   def readings do
     if GenServer.whereis(__MODULE__), do: GenServer.call(__MODULE__, :readings), else: %{}
@@ -54,8 +44,7 @@ defmodule Huismus.Matter.Sensors do
       opts: opts,
       channel: nil,
       subscription_id: nil,
-      humidity: %{},
-      names: %{},
+      values: %{},
       max_interval: @max_interval,
       quiet_timer: nil,
       retry_ms: 1_000
@@ -128,7 +117,7 @@ defmodule Huismus.Matter.Sensors do
   end
 
   defp subscribe_or_close(channel) do
-    case Interaction.subscribe(channel, @paths, @min_interval, @max_interval) do
+    case Interaction.subscribe(channel, Device.reading_paths(), @min_interval, @max_interval) do
       {:ok, _channel, _values, _subscription} = ok ->
         ok
 
@@ -150,26 +139,10 @@ defmodule Huismus.Matter.Sensors do
   defp put_values(state, values) when values == %{}, do: state
 
   defp put_values(state, values) do
-    state =
-      Enum.reduce(values, state, fn
-        {{endpoint, @relative_humidity, @measured_value}, value}, state ->
-          # The device reports hundredths of a percent; nil before a first reading.
-          put_in(state, [:humidity, endpoint], value && value / 100)
-
-        {{endpoint, @bridged_device_basic_information, @node_label}, name}, state ->
-          put_in(state, [:names, endpoint], name)
-
-        _other, state ->
-          state
-      end)
-
+    state = %{state | values: Map.merge(state.values, values)}
     Phoenix.PubSub.broadcast(Huismus.PubSub, @pubsub_topic, {:sensors, readings(state)})
     state
   end
 
-  defp readings(state) do
-    Map.new(state.humidity, fn {endpoint, humidity} ->
-      {endpoint, %{name: state.names[endpoint], humidity: humidity}}
-    end)
-  end
+  defp readings(state), do: Device.readings(state.values)
 end

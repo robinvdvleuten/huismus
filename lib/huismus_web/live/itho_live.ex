@@ -190,16 +190,23 @@ defmodule HuismusWeb.IthoLive do
       </section>
 
       <section class="pt-6">
-        <h2 class="font-semibold">Humidity</h2>
+        <h2 class="font-semibold">Devices</h2>
         <p :if={@sensors == %{}} class="text-sm text-base-content/70">
-          No Matter sensors connected.
+          No Matter devices connected.
         </p>
         <.list>
           <:item
-            :for={{endpoint, sensor} <- Enum.sort(@sensors)}
-            title={sensor.name || "Endpoint #{endpoint}"}
+            :for={{endpoint, device} <- Enum.sort(@sensors)}
+            title={"#{device.name || "Endpoint"} (#{endpoint})"}
           >
-            <span id={"humidity-#{endpoint}"}>{format_humidity(sensor.humidity)}</span>
+            <span class="flex flex-wrap gap-x-3">
+              <span
+                :for={{key, value} <- device_readings(device)}
+                id={"#{key}-#{endpoint}"}
+              >
+                {format_reading(key, value)}
+              </span>
+            </span>
           </:item>
         </.list>
       </section>
@@ -259,8 +266,28 @@ defmodule HuismusWeb.IthoLive do
     |> Enum.sort()
   end
 
-  defp format_humidity(nil), do: "–"
-  defp format_humidity(humidity), do: "#{:erlang.float_to_binary(humidity, decimals: 1)} %"
+  @reading_order [:temperature, :humidity, :smoke, :position, :battery]
+
+  defp device_readings(device),
+    do: for(key <- @reading_order, Map.has_key?(device, key), do: {key, device[key]})
+
+  defp format_reading(_key, nil), do: "–"
+  defp format_reading(:temperature, celsius), do: "#{decimal(celsius)} °C"
+  defp format_reading(:humidity, percent), do: "#{decimal(percent)} %"
+  defp format_reading(:position, percent), do: "#{round(percent)} % closed"
+  defp format_reading(:battery, percent), do: "Battery #{percent} %"
+  defp format_reading(:smoke, :normal), do: "No smoke"
+  defp format_reading(:smoke, :smoke), do: "Smoke!"
+  defp format_reading(:smoke, :co), do: "Carbon monoxide!"
+  defp format_reading(:smoke, :smoke_elsewhere), do: "Smoke at another alarm!"
+  defp format_reading(:smoke, :co_elsewhere), do: "Carbon monoxide at another alarm!"
+  defp format_reading(:smoke, :battery_low), do: "Battery low"
+  defp format_reading(:smoke, :testing), do: "Testing"
+  defp format_reading(:smoke, :hardware_fault), do: "Hardware fault"
+  defp format_reading(:smoke, :end_of_service), do: "Replace the alarm"
+  defp format_reading(:smoke, :unknown), do: "Unknown state"
+
+  defp decimal(number), do: :erlang.float_to_binary(number, decimals: 1)
 
   defp online_label(true), do: "Online"
   defp online_label(false), do: "Offline"
