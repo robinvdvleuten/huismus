@@ -11,6 +11,8 @@ defmodule Huismus.Matter.Fabric do
 
   alias Huismus.Matter.Certificate
 
+  # Keeps the keys out of logs and crash reports.
+  @derive {Inspect, except: [:root_private_key, :private_key, :ipk]}
   defstruct [
     :fabric_id,
     :rcac_id,
@@ -96,7 +98,9 @@ defmodule Huismus.Matter.Fabric do
   def load_or_create(path) do
     case File.read(path) do
       {:ok, binary} ->
-        {:ok, :erlang.binary_to_term(binary, [:safe])}
+        # Not :safe: that refuses atoms no loaded module has made yet, such as
+        # :fabric_index at boot. The file is our own and readable by us only.
+        {:ok, :erlang.binary_to_term(binary)}
 
       {:error, :enoent} ->
         fabric = new()

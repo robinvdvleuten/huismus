@@ -26,4 +26,13 @@ defmodule Huismus.Matter.FabricTest do
     assert Bitwise.band(File.stat!(path).mode, 0o777) == 0o600
     refute File.exists?(path <> ".tmp")
   end
+
+  test "keeps its keys out of logs" do
+    fabric = Fabric.new()
+    shown = inspect(fabric, limit: :infinity)
+
+    for key <- [fabric.root_private_key, fabric.private_key, fabric.ipk] do
+      refute shown =~ inspect(key, limit: :infinity)
+    end
+  end
 end
