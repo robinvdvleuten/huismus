@@ -44,16 +44,6 @@ end
 config :huismus, HuismusWeb.Endpoint,
   http: [port: String.to_integer(System.get_env("PORT", "4000"))]
 
-# The page has no login, so in development it listens on this computer
-# only, unless LISTEN_ADDRESS names another address, such as 0.0.0.0 for the
-# home network; see README.md.
-if address = System.get_env("LISTEN_ADDRESS") do
-  case :inet.parse_address(String.to_charlist(address)) do
-    {:ok, ip} -> config :huismus, HuismusWeb.Endpoint, http: [ip: ip]
-    {:error, :einval} -> raise "LISTEN_ADDRESS is not an IP address: #{inspect(address)}"
-  end
-end
-
 if config_env() == :dev do
   config :huismus, HuismusWeb.Endpoint,
     live_reload: [

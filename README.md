@@ -42,16 +42,6 @@ That file and `.env` stay out of git.
 The connection is not encrypted. Use the broker on your home network only. The page has
 no login, so it only listens on this computer.
 
-## Using the page on your phone
-
-Put `LISTEN_ADDRESS=0.0.0.0` in `.env` and start Huismus again. The page then listens on
-every network this computer is on; macOS asks once whether Huismus may accept incoming
-connections. On your phone, open `http://<this computer's IP address>:4000`.
-
-Anyone on that network can then use the page: control your devices and unpair the Matter
-hub. Only do this on your home network, and take the line out of `.env` before you join
-another one.
-
 ## Connecting the add-on
 
 1. Write down the add-on's current MQTT settings, so you can switch back.
