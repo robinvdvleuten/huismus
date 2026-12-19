@@ -255,16 +255,21 @@ Huismus's MQTT broker.
   The unit is announced on every `itho/deviceinfo`, every 10 seconds.
 - Availability: `itho/lwt`, `online` or `offline`.
 
-| Capability | Kind | `itho/ithostatus` field | Conversion |
+| Capability | Kind | Source (`itho/ithostatus` field unless named) | Conversion |
 |---|---|---|---|
-| `fan_speed` | `fan_speed` | `Speed status` | percent, to 0–1; settable, step 1/255 |
+| `fan_speed` | `fan_speed` | `itho/state` (its own topic, 0–255) | /255, to 0–1; settable, step 1/255 |
+| `ventilation_setpoint` | `itho.ventilation_setpoint` | `Ventilation setpoint (%)` | percent, to 0–1 |
 | `temperature` | `temperature` | `Temperature` | as is |
 | `humidity` | `humidity` | `RelativeHumidity` | percent, to 0–1 |
 | `problem` | `problem` | `Internal fault` | not 0 |
 | `fan_rpm` | `itho.fan_rpm` | `Fan speed (rpm)` | as is |
 | `filter_dirty` | `itho.filter_dirty` | `Filter dirty` | not 0 |
 
-A `fan_speed` command is sent as `{"speed": 0–255}` to `itho/cmd`.
+`fan_speed` is the speed the add-on last set, by whoever set it; the add-on
+publishes it retained on `itho/state`, also when it connects, which can be
+before the first `itho/deviceinfo`. The unit can run otherwise: a CVE in auto
+mode keeps its minimum, which `ventilation_setpoint` shows. A `fan_speed`
+command is sent as `{"speed": 0–255}` to `itho/cmd`.
 
 ## 6. Example: what an Aqara hub becomes
 

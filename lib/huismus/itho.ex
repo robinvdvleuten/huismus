@@ -4,7 +4,8 @@ defmodule Huismus.Itho do
   which publishes to Huismus's MQTT broker.
 
   It announces the unit to `Huismus.Home` from `itho/deviceinfo`, reports
-  `itho/ithostatus` and takes its availability from `itho/lwt`. Whether the
+  the fan speed last set from `itho/state` and the rest from
+  `itho/ithostatus`, and takes its availability from `itho/lwt`. Whether the
   add-on is online and when it last published are broadcast as
   `{:itho, itho}`, for its section of the integrations page.
   """
@@ -32,6 +33,17 @@ defmodule Huismus.Itho do
       state_class: :measurement,
       category: :diagnostic
     },
+    # What the unit made of the set speed, such as its minimum in auto mode.
+    %{
+      id: "itho.ventilation_setpoint",
+      name: gettext_noop("Ventilation setpoint"),
+      type: :number,
+      unit: :ratio,
+      decimals: 0,
+      min: 0,
+      max: 1,
+      category: :diagnostic
+    },
     %{
       id: "itho.filter_dirty",
       name: gettext_noop("Filter dirty"),
@@ -41,8 +53,14 @@ defmodule Huismus.Itho do
     }
   ]
 
+  # The speed the add-on last set, by whoever set it, as its own Home
+  # Assistant discovery reads it for CVE units: itho/state, 0 to 255.
+  @fan_speed %{key: "fan_speed", kind: "fan_speed", step: 1 / @speed_steps}
+
+  # Fields of itho/ithostatus.
   @capabilities [
-    {%{key: "fan_speed", kind: "fan_speed", step: 1 / @speed_steps}, "Speed status", :percent},
+    {%{key: "ventilation_setpoint", kind: "itho.ventilation_setpoint"},
+     "Ventilation setpoint (%)", :percent},
     {%{key: "temperature", kind: "temperature"}, "Temperature", :as_is},
     {%{key: "humidity", kind: "humidity"}, "RelativeHumidity", :percent},
     {%{key: "problem", kind: "problem"}, "Internal fault", :nonzero},
@@ -73,7 +91,7 @@ defmodule Huismus.Itho do
       id: :state,
       start:
         {Agent, :start_link,
-         [fn -> %{uid: nil, online: nil, last_seen: nil} end, [name: __MODULE__]]}
+         [fn -> %{uid: nil, online: nil, speed: nil, last_seen: nil} end, [name: __MODULE__]]}
     }
 
     %{
@@ -124,6 +142,15 @@ defmodule Huismus.Itho do
     end
   end
 
+  # The add-on publishes its speed as soon as it connects, before the first
+  # deviceinfo says which unit it is, so the speed waits for that here.
+  defp remember(itho, "itho/state", payload) do
+    case Integer.parse(payload) do
+      {speed, ""} when speed in 0..@speed_steps -> %{itho | speed: speed}
+      _ -> itho
+    end
+  end
+
   defp remember(itho, _topic, _payload), do: itho
 
   # Announced on every deviceinfo, every 10 seconds, so the core has the
@@ -136,10 +163,13 @@ defmodule Huismus.Itho do
     Home.announce(@entry, %{
       uid: itho.uid,
       name: String.trim("Itho #{info["itho_devtype"]}"),
-      capabilities: for({capability, _field, _conversion} <- @capabilities, do: capability)
+      capabilities: [
+        @fan_speed | for({capability, _field, _conversion} <- @capabilities, do: capability)
+      ]
     })
 
     if is_boolean(itho.online), do: Home.available(@entry, itho.uid, itho.online)
+    report_speed(itho)
   end
 
   defp tell_home(itho, "itho/ithostatus", payload) do
@@ -154,8 +184,15 @@ defmodule Huismus.Itho do
     Home.report(@entry, itho.uid, values)
   end
 
+  defp tell_home(itho, "itho/state", _payload), do: report_speed(itho)
+
   defp tell_home(itho, "itho/lwt", _payload), do: Home.available(@entry, itho.uid, itho.online)
   defp tell_home(_itho, _topic, _payload), do: :ok
+
+  defp report_speed(%{speed: nil}), do: :ok
+
+  defp report_speed(itho),
+    do: Home.report(@entry, itho.uid, %{"fan_speed" => Float.round(itho.speed / @speed_steps, 4)})
 
   defp decode(payload) do
     case JSON.decode(payload) do

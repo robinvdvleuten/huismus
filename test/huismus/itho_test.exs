@@ -8,7 +8,7 @@ defmodule Huismus.IthoTest do
   alias Huismus.Home
 
   @deviceinfo ~s|{"itho_devtype":"CVE-Silent","add-on_hwid":"58:2A:BD:00:00:01"}|
-  @status ~s|{"Temperature":21.4,"RelativeHumidity":48.2,"Speed status":30.5,"Fan speed (rpm)":1020,"Filter dirty":0,"CO2level (ppm)":"not available"}|
+  @status ~s|{"Temperature":21.4,"RelativeHumidity":48.2,"Speed status":30.5,"Ventilation setpoint (%)":30,"Fan speed (rpm)":1020,"Filter dirty":0,"CO2level (ppm)":"not available"}|
 
   setup do
     Home.subscribe()
@@ -25,9 +25,12 @@ defmodule Huismus.IthoTest do
     {:ok, addon} = connect()
     disconnect_on_exit(addon)
 
+    # As the add-on does on connecting: the set speed before what it is.
+    :ok = MqttX.Client.publish(addon, "itho/state", "84")
     :ok = MqttX.Client.publish(addon, "itho/deviceinfo", @deviceinfo)
     assert_receive {:device_updated, _id}
     %{id: id} = itho()
+    assert_receive {:state_changed, %{device_id: ^id, key: "fan_speed", new: 0.3294}}
 
     :ok = MqttX.Client.publish(addon, "itho/ithostatus", @status)
     assert_receive {:state_changed, %{device_id: ^id, key: "temperature", new: 21.4}}
@@ -37,7 +40,8 @@ defmodule Huismus.IthoTest do
     assert values(device) == %{
              "temperature" => 21.4,
              "humidity" => 0.482,
-             "fan_speed" => 0.305,
+             "fan_speed" => 0.3294,
+             "ventilation_setpoint" => 0.3,
              "fan_rpm" => 1020,
              "filter_dirty" => false
            }
