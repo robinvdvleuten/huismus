@@ -28,10 +28,7 @@ defmodule Huismus.Matter.Discovery do
 
   @doc "Finds node `node_id` of `fabric`. Returns `{:ok, address, port}` or `{:error, :not_found}`."
   def operational(%Fabric{} = fabric, node_id) do
-    compressed =
-      MatterEx.MDNS.compressed_fabric_id(fabric.root_public_key, fabric.fabric_id)
-      |> Base.encode16()
-
+    compressed = fabric |> Fabric.compressed_id() |> Base.encode16()
     node = node_id |> Integer.to_string(16) |> String.pad_leading(16, "0")
     find(:srv, "#{compressed}-#{node}._matter._tcp.local")
   end

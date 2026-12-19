@@ -92,6 +92,17 @@ defmodule Huismus.Matter.Fabric do
     noc
   end
 
+  @doc "The compressed fabric id, which names the fabric's nodes in mDNS."
+  def compressed_id(%__MODULE__{} = fabric),
+    do: MatterEx.MDNS.compressed_fabric_id(fabric.root_public_key, fabric.fabric_id)
+
+  @doc """
+  The key CASE uses: derived from the IPK epoch key that AddNOC handed out,
+  salted with the compressed fabric id (Matter spec 4.17.2).
+  """
+  def operational_ipk(%__MODULE__{} = fabric),
+    do: MatterEx.Crypto.KDF.hkdf(compressed_id(fabric), fabric.ipk, "GroupKey v1.0", 16)
+
   @doc """
   Reads the fabric from `path`, or creates one there when the file is missing.
   """

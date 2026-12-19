@@ -6,7 +6,6 @@ defmodule Huismus.Matter.CASE do
   """
 
   alias Huismus.Matter.{Channel, Fabric}
-  alias MatterEx.Crypto.KDF
 
   @doc """
   Opens a CASE session to node `node_id` at `address` and `port`.
@@ -20,7 +19,7 @@ defmodule Huismus.Matter.CASE do
       MatterEx.CASE.new_initiator(
         noc: fabric.noc,
         private_key: fabric.private_key,
-        ipk: operational_ipk(fabric),
+        ipk: Fabric.operational_ipk(fabric),
         root_public_key: fabric.root_public_key,
         node_id: fabric.node_id,
         fabric_id: fabric.fabric_id,
@@ -30,12 +29,5 @@ defmodule Huismus.Matter.CASE do
       )
 
     Channel.establish(address, port, MatterEx.CASE, initiator, opts)
-  end
-
-  # CASE uses the operational key derived from the IPK epoch key that AddNOC
-  # handed out, salted with the compressed fabric id (Matter spec 4.17.2).
-  defp operational_ipk(fabric) do
-    compressed = MatterEx.MDNS.compressed_fabric_id(fabric.root_public_key, fabric.fabric_id)
-    KDF.hkdf(compressed, fabric.ipk, "GroupKey v1.0", 16)
   end
 end
