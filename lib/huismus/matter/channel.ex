@@ -31,8 +31,47 @@ defmodule Huismus.Matter.Channel do
   # for slow commands such as generating a key.
   @response_timeout 30_000
 
-  @doc "Opens a UDP socket for the device at `address` (an IP tuple) and `port`."
-  def open(address, port, opts \\ []) do
+  @doc """
+  Opens a channel to the device at `address` (an IP tuple) and `port`, and
+  runs the session handshake of `protocol`, `MatterEx.PASE` or
+  `MatterEx.CASE`, from its first state.
+
+  Returns `{:ok, channel}` with the session set. The channel's socket belongs
+  to the calling process; `close/1` closes it.
+  """
+  def establish(address, port, protocol, handshake, opts \\ []) do
+    with {:ok, channel} <- open(address, port, opts) do
+      {:send, opcode, payload, handshake} = protocol.initiate(handshake)
+
+      case handshake(channel, new_exchange_id(), protocol, handshake, opcode, payload) do
+        {:ok, channel} ->
+          {:ok, channel}
+
+        {:error, reason} ->
+          close(channel)
+          {:error, reason}
+      end
+    end
+  end
+
+  defp handshake(channel, exchange_id, protocol, state, opcode, payload) do
+    with {:ok, channel, reply} <- request(channel, exchange_id, :secure_channel, opcode, payload) do
+      case protocol.handle(state, reply.opcode, reply.payload) do
+        {:send, opcode, payload, state} ->
+          handshake(channel, exchange_id, protocol, state, opcode, payload)
+
+        {:established, session, _state} ->
+          # The StatusReport asked for an acknowledgement, still unencrypted.
+          channel = acknowledge(channel, exchange_id)
+          {:ok, %{channel | session: session, ack: nil, last_received: nil}}
+
+        {:error, reason} ->
+          {:error, reason}
+      end
+    end
+  end
+
+  defp open(address, port, opts) do
     family = if tuple_size(address) == 8, do: :inet6, else: :inet
 
     with {:ok, socket} <- :gen_udp.open(0, [:binary, family, active: false]) do
@@ -51,10 +90,10 @@ defmodule Huismus.Matter.Channel do
 
   def close(%__MODULE__{socket: socket}), do: :gen_udp.close(socket)
 
-  def put_session(%__MODULE__{} = channel, session),
-    do: %{channel | session: session, ack: nil, last_received: nil}
-
   def new_exchange_id, do: random(16)
+
+  # Session id 0 means "unsecured", so it cannot be ours.
+  def new_session_id, do: :rand.uniform(0xFFFE)
 
   @doc """
   Sends `payload` as `opcode` of `protocol` (`:secure_channel` or
