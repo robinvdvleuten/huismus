@@ -17,6 +17,8 @@ defmodule Huismus.Matter.Device do
   @bridged_device_basic_information 0x0039
   @node_label 0x0005
   @reachable 0x0011
+  @feature_map 0xFFFC
+  @window_covering 0x0102
 
   # A new kind of measurement is one row here plus its kind in Huismus.Home.Kind.
   @capabilities [
@@ -31,6 +33,13 @@ defmodule Huismus.Matter.Device do
     {"battery", 0x002F, 0x000C, :half_percent}
   ]
 
+  # How to set a kind: the command, the features its cluster must have
+  # (WindowCovering: Lift and PositionAwareLift, without which
+  # GoToLiftPercentage is optional), and the field's unit.
+  @commands %{
+    "position" => {@window_covering, 0x05, 0b101, :closed_ten_thousandths}
+  }
+
   @doc "The attributes `devices/3` reads, as paths for `Interaction.subscribe/4`."
   def paths do
     describing = [
@@ -39,7 +48,8 @@ defmodule Huismus.Matter.Device do
       {@bridged_device_basic_information, @node_label},
       {@bridged_device_basic_information, @unique_id},
       {@bridged_device_basic_information, @reachable},
-      {@descriptor, @parts_list}
+      {@descriptor, @parts_list},
+      {@window_covering, @feature_map}
     ]
 
     measuring = for {_kind, cluster, attribute, _unit} <- @capabilities, do: {cluster, attribute}
@@ -58,6 +68,71 @@ defmodule Huismus.Matter.Device do
   read from those paths, such as those in the latest report.
   """
   def devices(values, node_uid, only \\ nil) do
+    {devices, owners} = layout(values, node_uid)
+
+    # shortcut: a node with two endpoints measuring the same kind outside a
+    # bridge shows one of them; give keys an endpoint suffix when one does.
+    found =
+      for {{endpoint, cluster, attribute}, value} <- values,
+          {kind, ^cluster, ^attribute, unit} <- @capabilities,
+          reduce: %{} do
+        found ->
+          owner = Map.get(owners, endpoint, :node)
+          read? = only == nil or {endpoint, cluster, attribute} in only
+          entry = {kind, read?, convert(unit, value), settable?(values, endpoint, kind)}
+          Map.update(found, owner, [entry], &[entry | &1])
+      end
+
+    for {owner, device} <- devices do
+      entries = Map.get(found, owner, [])
+      settable = Map.new(entries, fn {kind, _read?, _value, settable?} -> {kind, settable?} end)
+
+      capabilities =
+        for {kind, _cluster, _attribute, _unit} <- @capabilities,
+            Map.has_key?(settable, kind),
+            do: %{key: kind, kind: kind, settable: settable[kind]}
+
+      values = for {kind, true, value, _settable?} <- entries, into: %{}, do: {kind, value}
+      Map.merge(device, %{capabilities: capabilities, values: values})
+    end
+  end
+
+  @doc """
+  The command that sets `key` of the device `uid` to `value`, as
+  `{endpoint, cluster, command, fields}` for `Interaction.invoke_request/4`,
+  or `{:error, :not_settable}`.
+  """
+  def command(values, node_uid, uid, key, value) do
+    endpoints =
+      for {{endpoint, cluster, attribute}, _value} <- values,
+          {^key, ^cluster, ^attribute, _unit} <- @capabilities,
+          settable?(values, endpoint, key),
+          do: endpoint
+
+    {devices, owners} = layout(values, node_uid)
+    owned_by_uid? = fn endpoint -> devices[Map.get(owners, endpoint, :node)].uid == uid end
+
+    with {cluster, command, _features, unit} <- @commands[key],
+         [endpoint | _] <- Enum.filter(endpoints, owned_by_uid?) do
+      {endpoint, cluster, command, %{0 => {:uint, unconvert(unit, value)}}}
+    else
+      _ -> {:error, :not_settable}
+    end
+  end
+
+  defp settable?(values, endpoint, kind) do
+    case @commands[kind] do
+      {cluster, _command, features, _unit} ->
+        Bitwise.band(values[{endpoint, cluster, @feature_map}] || 0, features) == features
+
+      nil ->
+        false
+    end
+  end
+
+  # The devices by owner (a bridged endpoint, or :node), and the owner of
+  # each endpoint that does not belong to the node.
+  defp layout(values, node_uid) do
     node_uid = node_uid(values, node_uid)
 
     bridged =
@@ -90,33 +165,7 @@ defmodule Huismus.Matter.Device do
       end)
       |> Map.put(:node, node)
 
-    # shortcut: a node with two endpoints measuring the same kind outside a
-    # bridge shows one of them; give keys an endpoint suffix when one does.
-    found =
-      for {{endpoint, cluster, attribute}, value} <- values,
-          {kind, ^cluster, ^attribute, unit} <- @capabilities,
-          reduce: %{} do
-        found ->
-          owner = Map.get(owners, endpoint, :node)
-          read? = only == nil or {endpoint, cluster, attribute} in only
-          entry = {kind, read?, convert(unit, value)}
-          Map.update(found, owner, [entry], &[entry | &1])
-      end
-
-    for {owner, device} <- devices do
-      entries = Map.get(found, owner, [])
-      kinds = MapSet.new(entries, fn {kind, _read?, _value} -> kind end)
-
-      # shortcut: no commands yet, so nothing is settable; curtains need
-      # commands sent over the subscription's session first.
-      capabilities =
-        for {kind, _cluster, _attribute, _unit} <- @capabilities,
-            kind in kinds,
-            do: %{key: kind, kind: kind, settable: false}
-
-      values = for {kind, true, value} <- entries, into: %{}, do: {kind, value}
-      Map.merge(device, %{capabilities: capabilities, values: values})
-    end
+    {devices, owners}
   end
 
   @doc "The node's own unique id when it reports one, otherwise `fallback`."
@@ -128,4 +177,6 @@ defmodule Huismus.Matter.Device do
   defp convert(:closed_ten_thousandths, value), do: Float.round(1 - value / 10_000, 4)
   defp convert(:half_percent, value), do: value / 200
   defp convert({:in, states}, value), do: value in states
+
+  defp unconvert(:closed_ten_thousandths, value), do: round((1 - value) * 10_000)
 end

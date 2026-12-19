@@ -229,14 +229,22 @@ pointing to the node. Measurements on any other endpoint belong to the node.
 |---|---|---|
 | `temperature` | 0x0402, 0x0000 | hundredths of a degree |
 | `humidity` | 0x0405, 0x0000 | ten-thousandths, to 0–1 |
-| `position` | 0x0102, 0x000E | how far it is closed in ten-thousandths, to how far it is open |
+| `position` | 0x0102, 0x000E | how far it is closed in ten-thousandths, to how far it is open; settable (below) |
 | `smoke` | 0x005C, 0x0000 | ExpressedState 1 or 7: smoke here or at an interconnected alarm |
 | `problem` | 0x005C, 0x0000 | ExpressedState 3, 5 or 6: battery low, hardware fault, end of service |
 | `battery` | 0x002F, 0x000C | half-percents, to 0–1 |
 
 Adding a kind of measurement is one row in `Huismus.Matter.Device` and, if
-it is new, one kind in `Huismus.Home.Kind`. Nothing is settable yet:
-commands need to go over the subscription's session first.
+it is new, one kind in `Huismus.Home.Kind`.
+
+`position` is settable when the endpoint's WindowCovering FeatureMap has
+Lift and PositionAwareLift; without both, GoToLiftPercentage is optional.
+The command is GoToLiftPercentage (0x05) with how far to close, in
+ten-thousandths. It goes over the subscription's session, on an exchange of
+its own: the process that owns the socket hands each answer to the command
+waiting on its exchange, and each message the device starts to the
+subscription. A device that does not answer gives `{:error, :unavailable}`;
+one that refuses gives `{:error, {:status, status}}`.
 
 ### 5.2 Itho (`Huismus.Itho`)
 

@@ -67,6 +67,25 @@ defmodule Huismus.Matter.DeviceTest do
     assert devices["Aqara Roller Shade Driver E1"].values == %{}
   end
 
+  test "lets a shade be set only when it knows its position" do
+    shade = "lumi.00158d0000000001"
+    # FeatureMap: Lift and PositionAwareLift.
+    positioned = Map.put(@values, {2, 0x0102, 0xFFFC}, 0b101)
+
+    assert %{capabilities: [%{key: "position", settable: true} | _]} =
+             by_name(Device.devices(positioned, "node"))["Aqara Roller Shade Driver E1"]
+
+    # GoToLiftPercentage takes how far it is closed, in hundredths of a percent.
+    assert Device.command(positioned, "node", shade, "position", 0.25) ==
+             {2, 0x0102, 0x05, %{0 => {:uint, 7500}}}
+
+    lift_only = Map.put(@values, {2, 0x0102, 0xFFFC}, 0b001)
+    assert Device.command(lift_only, "node", shade, "position", 0.25) == {:error, :not_settable}
+
+    assert Device.command(positioned, "node", "node-4", "position", 0.25) ==
+             {:error, :not_settable}
+  end
+
   test "names the node by its own unique id when it has one" do
     assert Device.node_uid(%{{0, 0x28, 0x12} => "m3-1"}, "node") == "m3-1"
     assert Device.node_uid(%{}, "node") == "node"

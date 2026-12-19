@@ -14,34 +14,41 @@ defmodule Huismus.Matter.Interaction do
   a status only.
   """
   def invoke(%Channel{} = channel, endpoint, cluster, command, fields) do
-    request = %IM.InvokeRequest{
+    exchange_id = Channel.new_exchange_id()
+    request = invoke_request(endpoint, cluster, command, fields)
+
+    with {:ok, channel, reply} <-
+           Channel.request(channel, exchange_id, :interaction_model, :invoke_request, request),
+         channel = Channel.acknowledge(channel, exchange_id),
+         {:ok, fields} <- invoke_result(reply) do
+      {:ok, channel, fields}
+    end
+  end
+
+  @doc "The payload of an `:invoke_request` for one command, as `invoke/5` sends it."
+  def invoke_request(endpoint, cluster, command, fields) do
+    IM.encode(%IM.InvokeRequest{
       invoke_requests: [
         %{path: %{endpoint: endpoint, cluster: cluster, command: command}, fields: fields}
       ]
-    }
+    })
+  end
 
-    exchange_id = Channel.new_exchange_id()
+  @doc """
+  Reads the device's answer to an `invoke_request/4`: `{:ok, fields}`, with
+  empty fields for a command that answers with a status only, or
+  `{:error, reason}`.
+  """
+  def invoke_result(%{opcode: opcode, payload: payload}) do
+    case {opcode, IM.decode(opcode, payload)} do
+      {:invoke_response, {:ok, %IM.InvokeResponse{invoke_responses: [response]}}} ->
+        response(response)
 
-    with {:ok, channel, reply} <-
-           Channel.request(
-             channel,
-             exchange_id,
-             :interaction_model,
-             :invoke_request,
-             IM.encode(request)
-           ) do
-      channel = Channel.acknowledge(channel, exchange_id)
+      {:status_response, {:ok, %IM.StatusResponse{status: status}}} ->
+        {:error, {:status, status}}
 
-      case {reply.opcode, IM.decode(reply.opcode, reply.payload)} do
-        {:invoke_response, {:ok, %IM.InvokeResponse{invoke_responses: [response]}}} ->
-          response(channel, response)
-
-        {:status_response, {:ok, %IM.StatusResponse{status: status}}} ->
-          {:error, {:status, status}}
-
-        _other ->
-          {:error, :unexpected_response}
-      end
+      _other ->
+        {:error, :unexpected_response}
     end
   end
 
@@ -149,7 +156,7 @@ defmodule Huismus.Matter.Interaction do
 
   defp put_value({:status, _status}, values), do: values
 
-  defp response(channel, {:command, %{fields: fields}}), do: {:ok, channel, fields || %{}}
-  defp response(channel, {:status, %{status: 0}}), do: {:ok, channel, %{}}
-  defp response(_channel, {:status, status}), do: {:error, {:status, status}}
+  defp response({:command, %{fields: fields}}), do: {:ok, fields || %{}}
+  defp response({:status, %{status: 0}}), do: {:ok, %{}}
+  defp response({:status, status}), do: {:error, {:status, status}}
 end

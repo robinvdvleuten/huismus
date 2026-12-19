@@ -40,7 +40,14 @@ defmodule Huismus.Matter do
   def manifest,
     do: %{id: @entry, name: "Matter", contract: 1, kinds: [], section: HuismusWeb.MatterLive}
 
+  # shortcut: one capability per command, as Matter devices have one
+  # settable capability now; send one invoke per key when a device has more.
   @impl Huismus.Integration
+  def command(uid, values) when map_size(values) == 1 do
+    [{key, value}] = Map.to_list(values)
+    Sensors.command(uid, key, value)
+  end
+
   def command(_uid, _values), do: {:error, :not_settable}
 
   @doc "The paired device, `%{node_id: id, fabric_index: index}`, or nil."

@@ -8,7 +8,7 @@ Works now, through two integrations:
 
 - **Matter**: Huismus is a Matter controller. It pairs with a hub such as the Aqara Hub
   M3 and shows the devices behind it: temperature and humidity sensors, smoke alarms
-  (smoke, problem, battery) and curtain motors (position, read only for now).
+  (smoke, problem, battery) and curtain motors, whose position it sets with a slider.
 - **Itho**: an Itho Daalderop ventilation unit with the NRG.Watch add-on, which connects
   to Huismus's own MQTT broker. Huismus shows its fan speed, temperature, humidity, fan
   rpm and filter state, and sets the fan speed with a slider.

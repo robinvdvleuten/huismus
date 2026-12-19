@@ -103,19 +103,50 @@ defmodule Huismus.Matter.Channel do
   `:payload`, `:exchange_id` and `:initiator`.
   """
   def request(%__MODULE__{} = channel, exchange_id, protocol, opcode, payload) do
+    # The request carries the acknowledgement of the device's last message,
+    # which was on this exchange.
+    {frame, counter, channel} =
+      seal_request(%{channel | ack: nil}, exchange_id, protocol, opcode, payload, channel.ack)
+
+    send_and_receive(channel, frame, counter, exchange_id, 1)
+  end
+
+  @doc """
+  Sends a request on a new exchange without waiting, for a socket in active
+  mode whose owner takes the answer from `receive_frame/2`. Returns
+  `{channel, frame, counter}`: resend `frame` with `resend/2` until a message
+  acknowledges `counter`, as `ack_timeout/2` says.
+  """
+  def send_request(%__MODULE__{} = channel, exchange_id, protocol, opcode, payload) do
+    {frame, counter, channel} = seal_request(channel, exchange_id, protocol, opcode, payload, nil)
+    :ok = send_frame(channel, frame)
+    {channel, frame, counter}
+  end
+
+  def resend(%__MODULE__{} = channel, frame), do: send_frame(channel, frame)
+
+  @doc """
+  How long to wait for an acknowledgement after `attempt` transmissions of
+  a request, or `:give_up`.
+  """
+  def ack_timeout(%__MODULE__{}, attempt) when attempt >= @attempts, do: :give_up
+  def ack_timeout(%__MODULE__{attempt_timeout: timeout}, _attempt), do: timeout
+
+  @doc "How long a device may take to answer a request it acknowledged."
+  def response_timeout, do: @response_timeout
+
+  defp seal_request(channel, exchange_id, protocol, opcode, payload, ack) do
     proto = %ProtoHeader{
       initiator: true,
       needs_ack: true,
-      ack_counter: channel.ack,
+      ack_counter: ack,
       opcode: ProtocolID.opcode(protocol, opcode),
       exchange_id: exchange_id,
       protocol_id: ProtocolID.protocol_id(protocol),
       payload: payload
     }
 
-    # The request carries the acknowledgement of the device's last message.
-    {frame, counter, channel} = seal(%{channel | ack: nil}, proto)
-    send_and_receive(channel, frame, counter, exchange_id, 1)
+    seal(channel, proto)
   end
 
   @doc """
@@ -140,15 +171,15 @@ defmodule Huismus.Matter.Channel do
 
   @doc """
   Takes a frame that arrived outside `request/5`, for a socket in active mode.
-  Returns `{:ok, channel, message}`, or `:skip` for what is not a message for
-  us: bare acknowledgements, resends and frames that do not decrypt.
+  Returns `{:ok, channel, message}`, where `message` also has the
+  `:ack_counter` it acknowledges, if any; a bare acknowledgement has opcode
+  `:standalone_ack`. Returns `:skip` for resends and frames that do not
+  decrypt.
   """
   def receive_frame(%__MODULE__{} = channel, data) do
-    with {:ok, channel, %{proto: proto} = frame} <- open_frame(channel, data),
-         opcode when opcode != :standalone_ack <- opcode(proto) do
-      take(channel, frame)
-    else
-      _ -> :skip
+    with {:ok, channel, frame} <- open_frame(channel, data) do
+      {:ok, channel, message} = take(channel, frame)
+      {:ok, channel, Map.put(message, :ack_counter, frame.proto.ack_counter)}
     end
   end
 

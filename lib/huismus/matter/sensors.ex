@@ -4,6 +4,11 @@ defmodule Huismus.Matter.Sensors do
   the sensors, smoke alarms and curtains behind it, and announces and
   reports them to `Huismus.Home`.
 
+  Commands to those devices go over the same session, each on an exchange of
+  its own. This process owns the socket and takes every frame: an answer
+  goes to the command waiting on its exchange, a message the device starts
+  is a subscription report.
+
   When the node stays quiet for longer than the subscription allows, for
   example after a restart, it is marked unavailable and connected again.
   """
@@ -27,6 +32,19 @@ defmodule Huismus.Matter.Sensors do
   """
   def start_link(fabric), do: GenServer.start_link(__MODULE__, fabric, name: __MODULE__)
 
+  @doc """
+  Sets `key` of the device `uid` to `value`. Returns `:ok`,
+  `{:error, :not_settable}`, `{:error, :unavailable}` when the device does
+  not answer, or `{:error, {:status, status}}` when it refuses.
+  """
+  def command(uid, key, value) do
+    case GenServer.whereis(__MODULE__) do
+      nil -> {:error, :unavailable}
+      # Five attempts of a second each, then the device's answer.
+      pid -> GenServer.call(pid, {:command, uid, key, value}, Channel.response_timeout() + 10_000)
+    end
+  end
+
   @impl true
   def init(fabric) do
     state = %{
@@ -38,7 +56,9 @@ defmodule Huismus.Matter.Sensors do
       announced: %{},
       max_interval: @max_interval,
       quiet_timer: nil,
-      retry_ms: @first_retry_ms
+      retry_ms: @first_retry_ms,
+      # exchange id => %{from, frame, counter, attempt, acked}
+      pending: %{}
     }
 
     {:ok, state, {:continue, :connect}}
@@ -48,18 +68,43 @@ defmodule Huismus.Matter.Sensors do
   def handle_continue(:connect, state), do: {:noreply, connect(state)}
 
   @impl true
+  def handle_call({:command, _uid, _key, _value}, _from, %{channel: nil} = state),
+    do: {:reply, {:error, :unavailable}, state}
+
+  def handle_call({:command, uid, key, value}, from, state) do
+    case Device.command(state.values, state.node_uid, uid, key, value) do
+      {endpoint, cluster, command, fields} ->
+        exchange_id = Channel.new_exchange_id()
+        request = Interaction.invoke_request(endpoint, cluster, command, fields)
+
+        {channel, frame, counter} =
+          Channel.send_request(
+            state.channel,
+            exchange_id,
+            :interaction_model,
+            :invoke_request,
+            request
+          )
+
+        pending = %{from: from, frame: frame, counter: counter, attempt: 1, acked: false}
+        retry(exchange_id, pending, channel)
+
+        {:noreply,
+         %{state | channel: channel, pending: Map.put(state.pending, exchange_id, pending)}}
+
+      error ->
+        {:reply, error, state}
+    end
+  end
+
+  @impl true
   def handle_info(:connect, state), do: {:noreply, connect(state)}
 
   def handle_info({:udp, socket, address, port, data}, %{channel: %{socket: socket}} = state) do
     state =
       with true <- {address, port} == state.channel.peer,
-           {:ok, channel, message} <- Channel.receive_frame(state.channel, data),
-           {:ok, channel, subscription_id, values} <- Interaction.report(channel, message) do
-        state = %{state | channel: channel}
-
-        if subscription_id == state.subscription_id,
-          do: state |> put_values(values) |> watch(),
-          else: state
+           {:ok, channel, message} <- Channel.receive_frame(state.channel, data) do
+        %{state | channel: channel} |> acked(message.ack_counter) |> take(message)
       else
         _ -> state
       end
@@ -68,15 +113,87 @@ defmodule Huismus.Matter.Sensors do
     {:noreply, state}
   end
 
+  def handle_info({:retry, exchange_id, attempt}, state) do
+    case state.pending[exchange_id] do
+      %{acked: false, attempt: ^attempt} = pending ->
+        :ok = Channel.resend(state.channel, pending.frame)
+        pending = %{pending | attempt: attempt + 1}
+        retry(exchange_id, pending, state.channel)
+        {:noreply, put_in(state.pending[exchange_id], pending)}
+
+      _acked_or_done ->
+        {:noreply, state}
+    end
+  end
+
+  def handle_info({:no_answer, exchange_id}, state),
+    do: {:noreply, finish(state, exchange_id, {:error, :unavailable})}
+
   def handle_info({:quiet, id}, %{quiet_timer: {id, _timer}} = state) do
     Logger.warning("Matter device went quiet, connecting again")
     Channel.close(state.channel)
     unavailable(state)
+    state = Enum.reduce(Map.keys(state.pending), state, &finish(&2, &1, {:error, :unavailable}))
     {:noreply, connect(%{state | channel: nil})}
   end
 
   # A frame from a closed socket, or a timer that was replaced.
   def handle_info(_message, state), do: {:noreply, state}
+
+  # The answer to a command of ours.
+  defp take(state, %{opcode: opcode, initiator: false, exchange_id: id} = message)
+       when opcode != :standalone_ack and is_map_key(state.pending, id) do
+    state = %{state | channel: Channel.acknowledge(state.channel, id)}
+    finish(state, id, with({:ok, _fields} <- Interaction.invoke_result(message), do: :ok))
+  end
+
+  # A message the device starts: a subscription report.
+  defp take(state, %{initiator: true} = message) do
+    case Interaction.report(state.channel, message) do
+      {:ok, channel, subscription_id, values} when subscription_id == state.subscription_id ->
+        %{state | channel: channel} |> put_values(values) |> watch()
+
+      {:ok, channel, _old_subscription, _values} ->
+        %{state | channel: channel}
+
+      {:error, _reason} ->
+        %{state | channel: Channel.acknowledge(state.channel, message.exchange_id, false)}
+    end
+  end
+
+  defp take(state, _ack_or_stray), do: state
+
+  # The device has our command and now has its own time to answer.
+  defp acked(state, nil), do: state
+
+  defp acked(state, counter) do
+    case Enum.find(state.pending, fn {_id, pending} -> pending.counter == counter end) do
+      {id, %{acked: false} = pending} ->
+        Process.send_after(self(), {:no_answer, id}, Channel.response_timeout())
+        put_in(state.pending[id], %{pending | acked: true})
+
+      _ ->
+        state
+    end
+  end
+
+  defp retry(exchange_id, pending, channel) do
+    case Channel.ack_timeout(channel, pending.attempt) do
+      :give_up -> send(self(), {:no_answer, exchange_id})
+      timeout -> Process.send_after(self(), {:retry, exchange_id, pending.attempt}, timeout)
+    end
+  end
+
+  defp finish(state, exchange_id, reply) do
+    case Map.pop(state.pending, exchange_id) do
+      {nil, _pending} ->
+        state
+
+      {pending, rest} ->
+        GenServer.reply(pending.from, reply)
+        %{state | pending: rest}
+    end
+  end
 
   defp connect(state) do
     fabric = state.fabric

@@ -53,6 +53,37 @@ defmodule Huismus.MatterTest do
              {:ok, 0}
   end
 
+  test "moves a shade over the subscription's session" do
+    port = FakeSensor.serve(@passcode)
+    FakeMDNS.serve(port)
+    # Lift and PositionAwareLift, so it takes GoToLiftPercentage.
+    FakeSensor.update_attribute(2, :window_covering, :feature_map, 0b101)
+    code = MatterEx.SetupPayload.manual_pairing_code(passcode: @passcode, discriminator: 3840)
+    Home.subscribe()
+
+    :ok = Matter.pair(code)
+    assert_receive {:device_updated, id}, 5_000
+    assert %{capabilities: capabilities} = Enum.find(Home.devices(), &(&1.id == id))
+    assert %{kind: %{settable: true}} = Enum.find(capabilities, &(&1.key == "position"))
+
+    assert Home.command(id, %{"position" => 0.25}) == :ok
+
+    assert FakeSensor.read_attribute(2, :window_covering, :current_position_lift_percent_100ths) ==
+             {:ok, 7500}
+
+    assert_receive {:state_changed, %{device_id: ^id, key: "position", new: 0.25}}, 5_000
+
+    # A report that comes in while a command waits for its answer still
+    # lands. The device handles one message at a time, so a change made just
+    # before the command goes out first, once the subscription's minimum
+    # interval of a second since the last report has passed.
+    Process.sleep(1_100)
+    FakeSensor.update_attribute(1, :relative_humidity_measurement, :measured_value, 6180)
+    assert Home.command(id, %{"position" => 0.5}) == :ok
+    assert_receive {:state_changed, %{device_id: ^id, key: "humidity", new: 0.618}}, 5_000
+    assert_receive {:state_changed, %{device_id: ^id, key: "position", new: 0.5}}, 5_000
+  end
+
   test "refuses a setup code that is not valid", %{conn: conn} do
     {:ok, view, _html} = live_isolated(conn, HuismusWeb.MatterLive)
     view |> form("#pair-form", setup_code: "1234-567-8901") |> render_submit()

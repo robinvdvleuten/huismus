@@ -1,13 +1,14 @@
 defmodule Huismus.Matter.FakeSensor do
   @moduledoc """
-  A Matter humidity sensor played by MatterEx, so tests can commission
-  something without a real device.
+  A Matter humidity sensor with a shade, played by MatterEx, so tests can
+  commission something without a real device.
 
   Its processes have global names, so tests that use it cannot run async.
   """
   use MatterEx.Device, vendor: :test, product: :temperature_sensor
 
   endpoint(:bathroom, :humidity_sensor)
+  endpoint(:living_room, :window_covering)
 
   @doc """
   Starts the sensor under the calling test, in commissioning mode with
