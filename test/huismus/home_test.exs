@@ -24,7 +24,8 @@ defmodule Huismus.HomeTest do
       name: "Shade",
       capabilities: [
         %{key: "position", kind: "position", max: 0.9},
-        %{key: "locked", kind: "position", settable: false}
+        %{key: "locked", kind: "position", settable: false},
+        %{key: "glow", kind: "glow"}
       ]
     })
 
@@ -51,7 +52,6 @@ defmodule Huismus.HomeTest do
     refute_receive {:state_changed, _}, 50
 
     [humidity, battery] = device("T1").capabilities
-    assert humidity.kind.unit == :ratio
 
     assert humidity.state == %{
              value: 0.74,
@@ -71,10 +71,11 @@ defmodule Huismus.HomeTest do
   end
 
   test "refuses a command before it reaches the integration" do
-    %{id: id} = device("Shade")
+    %{id: id, capabilities: capabilities} = device("Shade")
+    assert Enum.map(capabilities, & &1.key) == ["position", "locked"]
 
     assert Home.command("nope", %{"position" => 0.5}) == {:error, :unknown_device}
-    assert Home.command(id, %{"tilt" => 0.5}) == {:error, :unknown_capability}
+    assert Home.command(id, %{"glow" => 0.5}) == {:error, :unknown_capability}
     assert Home.command(id, %{"locked" => 0.5}) == {:error, :not_settable}
     assert Home.command(id, %{"position" => nil}) == {:error, :invalid_value}
     assert Home.command(id, %{"position" => "open"}) == {:error, :invalid_value}

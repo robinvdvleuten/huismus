@@ -15,7 +15,6 @@ defmodule Huismus.Home.Kind do
     max: nil,
     step: nil,
     values: nil,
-    params: nil,
     state_class: nil,
     settable: false,
     category: :default,
@@ -88,10 +87,16 @@ defmodule Huismus.Home.Kind do
   @by_id Map.new(@core, &{&1.id, Map.merge(@defaults, &1)})
 
   @doc """
-  The kind with `id`, or nil: a core kind, or one from the manifest of the
-  integration its prefix names.
+  The kind of `capability`, narrowed by the fields the capability sets
+  (`settable`, `min`, `max`, `step` and `values`), or nil for a kind that is
+  neither a core kind nor in the manifest of the integration its prefix names.
   """
-  def get(id) do
+  def of(capability) do
+    with %{} = kind <- get(capability.kind),
+         do: Map.merge(kind, Map.take(capability, [:settable, :min, :max, :step, :values]))
+  end
+
+  defp get(id) do
     case String.split(id, ".", parts: 2) do
       [_core] ->
         Map.get(@by_id, id)
@@ -104,38 +109,27 @@ defmodule Huismus.Home.Kind do
   end
 
   @doc """
-  Checks a reported value against `kind`, narrowed by `capability`.
-  Returns `:ok`, `{:warn, reason}` for a value outside its range, which a
-  device may report, or `{:error, reason}` for a value to drop.
+  Checks a value against `kind`. Returns `:ok`, `{:error, :invalid_value}`
+  for a value of the wrong type, or `{:error, :out_of_range}`. `nil` passes:
+  it is a reported value that is not known yet.
   """
-  def check(%{}, _capability, nil), do: :ok
+  def check(%{}, nil), do: :ok
 
-  def check(%{type: :action}, _capability, _value), do: {:error, :action}
-
-  def check(%{} = kind, capability, value) do
+  def check(%{} = kind, value) do
     cond do
       not type?(kind.type, value) -> {:error, :invalid_value}
-      not in_range?(kind, capability, value) -> {:warn, :out_of_range}
+      not in_range?(kind, value) -> {:error, :out_of_range}
       true -> :ok
     end
   end
 
   defp type?(:number, value), do: is_number(value)
   defp type?(:boolean, value), do: is_boolean(value)
-  defp type?(type, value) when type in [:enum, :string, :event], do: is_binary(value)
+  defp type?(type, value) when type in [:enum, :string], do: is_binary(value)
 
-  defp in_range?(kind, capability, value) when is_number(value) do
-    min = capability[:min] || kind.min
-    max = capability[:max] || kind.max
-    (min == nil or value >= min) and (max == nil or value <= max)
-  end
+  defp in_range?(%{type: :number} = kind, value),
+    do: (kind.min == nil or value >= kind.min) and (kind.max == nil or value <= kind.max)
 
-  defp in_range?(kind, capability, value) when kind.type in [:enum, :event] do
-    case capability[:values] || kind.values do
-      values when is_list(values) -> value in values
-      _ -> true
-    end
-  end
-
-  defp in_range?(_kind, _capability, _value), do: true
+  defp in_range?(%{type: :enum, values: values}, value) when is_list(values), do: value in values
+  defp in_range?(_kind, _value), do: true
 end

@@ -32,7 +32,7 @@ defmodule HuismusWeb.HomeLiveTest do
   test "sets the fan speed through the core", %{conn: conn, id: id} do
     {:ok, view, _html} = live(conn, ~p"/")
 
-    view |> form("##{id}-fan_speed-form", fan_speed: "0.5") |> render_change()
+    view |> form("##{id}-fan_speed-form", value: "0.5") |> render_change()
     assert_receive {:mqtt, "itho/cmd", ~s|{"speed":128}|}
   end
 

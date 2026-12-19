@@ -24,10 +24,7 @@ defmodule HuismusWeb.HomeLive do
       do: {:noreply, assign(socket, devices: devices())}
 
   @impl true
-  def handle_event("set", %{"device" => id} = params, socket) do
-    # One form per capability: its one other field is the capability.
-    [{key, raw}] = params |> Map.drop(["device", "_target"]) |> Map.to_list()
-
+  def handle_event("set", %{"device" => id, "key" => key, "value" => raw}, socket) do
     with {value, ""} <- Float.parse(raw),
          :ok <- Home.command(id, %{key => value}) do
       {:noreply, clear_flash(socket)}
@@ -79,12 +76,13 @@ defmodule HuismusWeb.HomeLive do
                 phx-change="set"
               >
                 <input type="hidden" name="device" value={device.id} />
+                <input type="hidden" name="key" value={capability.key} />
                 <input
                   type="range"
-                  name={capability.key}
-                  min={capability[:min] || capability.kind.min}
-                  max={capability[:max] || capability.kind.max}
-                  step={capability[:step] || capability.kind.step || 0.01}
+                  name="value"
+                  min={capability.kind.min}
+                  max={capability.kind.max}
+                  step={capability.kind.step || 0.01}
                   value={capability.state && capability.state.value}
                   phx-debounce="300"
                   class="range w-full"
@@ -102,7 +100,7 @@ defmodule HuismusWeb.HomeLive do
   # The hubs first, then the devices behind them.
   defp devices, do: Enum.sort_by(Home.devices(), &{&1.via != nil, &1.name, &1.id})
 
-  defp slider?(capability), do: capability.kind.ui == :slider and Home.settable?(capability)
+  defp slider?(capability), do: capability.kind.ui == :slider and capability.kind.settable
 
   defp format(_kind, nil), do: "–"
   defp format(%{type: :boolean}, true), do: gettext("yes")

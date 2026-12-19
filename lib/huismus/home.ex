@@ -33,6 +33,7 @@ defmodule Huismus.Home do
   @doc """
   Announces a device of `entry`, or replaces its description:
   `%{uid: uid, name: name, via: hub_uid_or_nil, capabilities: [%{key: key, kind: kind_id}]}`.
+  A capability whose kind the core does not know is dropped.
   """
   def announce(entry, device), do: GenServer.call(__MODULE__, {:announce, entry, device})
 
@@ -77,27 +78,20 @@ defmodule Huismus.Home do
       capability = Enum.find(device.capabilities, &(&1.key == key))
 
       cond do
-        capability == nil or capability.kind == nil -> {:error, :unknown_capability}
-        not settable?(capability) -> {:error, :not_settable}
+        capability == nil -> {:error, :unknown_capability}
+        not capability.kind.settable -> {:error, :not_settable}
         value == nil -> {:error, :invalid_value}
         not device.available -> {:error, :unavailable}
-        true -> command_value(Kind.check(capability.kind, capability, value))
+        true -> with :ok <- Kind.check(capability.kind, value), do: nil
       end
     end)
   end
 
-  @doc "Whether a capability, as `devices/0` gives it, can be set."
-  def settable?(%{settable: settable}) when is_boolean(settable), do: settable
-  def settable?(%{kind: kind}), do: kind != nil and kind.settable
-
-  defp command_value(:ok), do: nil
-  defp command_value({:warn, reason}), do: {:error, reason}
-  defp command_value(error), do: error
-
   @doc """
   Every device that is not removed. Each has its `status` (`:active` or
   `:missing`), `available`, which is false behind a hub that cannot be
-  reached, and its capabilities with their `Kind` and `state`.
+  reached, and its capabilities with their `key`, their `Kind` narrowed by
+  the capability, and their `state`.
   """
   def devices do
     devices = for {_id, device} <- :ets.tab2list(@devices), device.status != :removed, do: device
@@ -108,12 +102,8 @@ defmodule Huismus.Home do
       available = device.available != false and (hub == nil or hub.available != false)
 
       capabilities =
-        for capability <- device.capabilities do
-          Map.merge(capability, %{
-            kind: Kind.get(capability.kind),
-            state: state(device.id, capability.key)
-          })
-        end
+        for capability <- device.capabilities,
+            do: Map.put(capability, :state, state(device.id, capability.key))
 
       %{device | capabilities: capabilities, available: available}
     end
@@ -162,7 +152,7 @@ defmodule Huismus.Home do
          uid: device.uid,
          via: device[:via],
          name: device.name,
-         capabilities: device.capabilities,
+         capabilities: Enum.flat_map(device.capabilities, &capability(entry, device, &1)),
          available: available,
          status: :active
        }}
@@ -205,6 +195,17 @@ defmodule Huismus.Home do
     {:reply, :ok, state}
   end
 
+  defp capability(entry, device, capability) do
+    case Kind.of(capability) do
+      nil ->
+        Logger.warning("#{entry} announced #{device.uid} with unknown kind #{capability.kind}")
+        []
+
+      kind ->
+        [%{key: capability.key, kind: kind}]
+    end
+  end
+
   defp new_id(entry, uid) do
     id = "d" <> Base.encode32(:crypto.strong_rand_bytes(10), case: :lower, padding: false)
     :ets.insert(@ids, {{entry, uid}, id})
@@ -229,20 +230,21 @@ defmodule Huismus.Home do
 
   defp put_value(device, key, value, at) do
     capability = Enum.find(device.capabilities, &(&1.key == key))
-    kind = capability && Kind.get(capability.kind)
 
-    case kind && Kind.check(kind, capability, value) do
+    case capability && Kind.check(capability.kind, value) do
       nil ->
         Logger.warning("#{device.entry} reported #{inspect(key)}, which #{device.uid} lacks")
 
+      :ok ->
+        store(device, key, value, at)
+
+      # A device may overshoot its range, so the value is kept.
+      {:error, :out_of_range} ->
+        Logger.warning("#{device.uid} #{key} is out of range (#{inspect(value)})")
+        store(device, key, value, at)
+
       {:error, reason} ->
         Logger.warning("dropped #{device.uid} #{key}: #{reason} (#{inspect(value)})")
-
-      checked ->
-        if checked != :ok,
-          do: Logger.warning("#{device.uid} #{key} is out of range (#{inspect(value)})")
-
-        store(device, key, value, at)
     end
   end
 

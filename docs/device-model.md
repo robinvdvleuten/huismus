@@ -133,7 +133,7 @@ Today an entry is named after its integration, as each integration has one.
 
 | Function | Meaning | The core |
 |---|---|---|
-| `announce(entry, device)` | This device exists and looks like this. Send it at start and whenever the description changes. Sending it again does no harm. | Maps the uid to a device id, creating one if new, and stores the description. Broadcasts `device_updated`. |
+| `announce(entry, device)` | This device exists and looks like this. Send it at start and whenever the description changes. Sending it again does no harm. | Maps the uid to a device id, creating one if new, and stores the description, without the capabilities whose kind it does not know (4.3). Broadcasts `device_updated`. |
 | `synced(entry, uids)` | These are all of the entry's devices right now. Send it after start and when the set changes. | Marks the entry's other devices `:missing`. It deletes nothing. |
 | `report(entry, uid, values, measured_at \\ now)` | These capabilities had these values, `%{key => value}`, at this time. | Validates each value (4.3) and stores it. Broadcasts `state_changed` for each value that changed. |
 | `available(entry, uid, boolean)` | The device can or cannot be reached. | Stores it. Broadcasts `availability_changed` when it changed. |
@@ -172,6 +172,10 @@ value itself.
 
 ### 4.3 Validation
 
+The core checks the kind when a device is announced: a capability whose
+kind is neither a core kind nor in the integration's manifest is dropped,
+with a warning. The other checks:
+
 | Check | On `report` | On `command` |
 |---|---|---|
 | The device exists | Drops the values and logs a warning | `{:error, :unknown_device}` |
@@ -197,7 +201,8 @@ The core broadcasts on the PubSub topic `"home"`, with its own device ids:
 ```
 
 `Home.devices/0` gives every device that is not removed, with its status,
-availability, and each capability with its kind and state. The page renders
+availability, and each capability with its key, its kind narrowed by the
+capability, and its state. The page renders
 devices from that alone, without code per kind or per integration.
 
 ## 5. The integrations
