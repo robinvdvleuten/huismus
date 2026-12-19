@@ -6,7 +6,7 @@ defmodule Huismus.MatterTest do
 
   alias Huismus.Home
   alias Huismus.Matter
-  alias Huismus.Matter.{FakeMDNS, FakeSensor, Sensors}
+  alias Huismus.Matter.{FakeMDNS, FakeSensor}
 
   @passcode 20_202_021
 
@@ -36,7 +36,6 @@ defmodule Huismus.MatterTest do
 
     # After a restart only the file in the data dir is left, and it is enough.
     flush()
-    DynamicSupervisor.terminate_child(Huismus.Matter.Supervisor, GenServer.whereis(Sensors))
     :ok = Supervisor.terminate_child(Huismus.Supervisor, Matter)
     {:ok, _pid} = Supervisor.restart_child(Huismus.Supervisor, Matter)
     assert_receive {:device_updated, ^id}, 5_000

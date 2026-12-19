@@ -10,12 +10,12 @@ defmodule Huismus.Itho do
   """
   @behaviour Huismus.Integration
 
-  use Agent
   use Gettext, backend: Huismus.Gettext
 
   require Logger
 
   alias Huismus.Home
+  alias Huismus.Itho.Broker
 
   @entry "itho"
   @pubsub_topic "itho"
@@ -68,8 +68,21 @@ defmodule Huismus.Itho do
   def command(_uid, %{"fan_speed" => speed}),
     do: send_command(%{"speed" => round(speed * @speed_steps)})
 
-  def start_link(_opts) do
-    Agent.start_link(fn -> %{uid: nil, online: nil, last_seen: nil} end, name: __MODULE__)
+  @doc "Starts what the integration remembers of the add-on, and the broker."
+  @impl Huismus.Integration
+  def child_spec(_opts) do
+    state = %{
+      id: :state,
+      start:
+        {Agent, :start_link,
+         [fn -> %{uid: nil, online: nil, last_seen: nil} end, [name: __MODULE__]]}
+    }
+
+    %{
+      id: __MODULE__,
+      type: :supervisor,
+      start: {Supervisor, :start_link, [[state, Broker], [strategy: :one_for_one]]}
+    }
   end
 
   def get, do: Agent.get(__MODULE__, & &1)
@@ -91,7 +104,7 @@ defmodule Huismus.Itho do
   defp send_command(command) do
     payload = JSON.encode!(command)
 
-    case MqttX.Server.deliver(Huismus.Broker, "itho/cmd", payload, %{qos: 0}) do
+    case MqttX.Server.deliver(Broker, "itho/cmd", payload, %{qos: 0}) do
       {:ok, 0} ->
         {:error, :unavailable}
 
@@ -103,9 +116,6 @@ defmodule Huismus.Itho do
         error
     end
   end
-
-  @doc "A payload as text to show, or inspected when it is not printable."
-  def printable(payload), do: if(String.printable?(payload), do: payload, else: inspect(payload))
 
   defp remember(itho, "itho/lwt", payload), do: %{itho | online: payload == "online"}
 

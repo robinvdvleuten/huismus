@@ -1,7 +1,8 @@
-defmodule Huismus.Broker do
+defmodule Huismus.Itho.Broker do
   @moduledoc """
-  The MQTT broker the Itho add-on connects to. Logs every message it receives
-  and hands it to `Huismus.Itho`.
+  The MQTT broker the Itho add-on connects to, with the username and password
+  from the config. Logs every message it receives and hands it to
+  `Huismus.Itho`.
   """
 
   use MqttX.Server
@@ -11,6 +12,22 @@ defmodule Huismus.Broker do
   require Logger
 
   @bad_username_or_password 0x86
+
+  def child_spec(_opts) do
+    credentials = %{
+      username: Application.fetch_env!(:huismus, :mqtt_username),
+      password: Application.fetch_env!(:huismus, :mqtt_password)
+    }
+
+    port = Application.fetch_env!(:huismus, :mqtt_port)
+
+    %{
+      id: __MODULE__,
+      start:
+        {MqttX.Server, :start_link, [__MODULE__, credentials, [name: __MODULE__, port: port]]},
+      type: :supervisor
+    }
+  end
 
   @impl true
   def init(credentials), do: %{credentials: credentials, client_id: nil}
@@ -29,7 +46,7 @@ defmodule Huismus.Broker do
   @impl true
   def handle_publish(topic, payload, _opts, state) do
     topic = Topic.flatten(topic)
-    Logger.info("#{topic} #{Huismus.Itho.printable(payload)}")
+    Logger.info("#{topic} #{printable(payload)}")
     Huismus.Itho.record(topic, payload)
     {:ok, state}
   end
@@ -41,13 +58,12 @@ defmodule Huismus.Broker do
   end
 
   @impl true
-  def handle_unsubscribe(_topics, state), do: {:ok, state}
-
-  @impl true
   def handle_disconnect(reason, state) do
     Logger.info("disconnected: #{inspect(state.client_id)} #{inspect(reason)}")
     :ok
   end
+
+  defp printable(payload), do: if(String.printable?(payload), do: payload, else: inspect(payload))
 
   # Hashing first gives both sides the same length, which hash_equals/2 needs.
   defp valid?(given, expected) do

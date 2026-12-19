@@ -1,4 +1,4 @@
-defmodule Huismus.BrokerTest do
+defmodule Huismus.IthoTest do
   # The broker listens on one fixed port, and Huismus.Itho and Huismus.Home
   # are shared.
   use ExUnit.Case, async: false

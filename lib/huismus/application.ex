@@ -5,37 +5,11 @@ defmodule Huismus.Application do
 
   @impl true
   def start(_type, _args) do
-    children = [
-      HuismusWeb.Telemetry,
-      {Phoenix.PubSub, name: Huismus.PubSub},
-      Huismus.Home,
-      Huismus.Itho,
-      broker(),
-      {DynamicSupervisor, name: Huismus.Matter.Supervisor},
-      Huismus.Matter,
-      # Start to serve requests, typically the last entry
-      HuismusWeb.Endpoint
-    ]
+    children =
+      [HuismusWeb.Telemetry, {Phoenix.PubSub, name: Huismus.PubSub}, Huismus.Home] ++
+        Huismus.Integration.all() ++ [HuismusWeb.Endpoint]
 
-    opts = [strategy: :one_for_one, name: Huismus.Supervisor]
-    Supervisor.start_link(children, opts)
-  end
-
-  defp broker do
-    credentials = %{
-      username: Application.fetch_env!(:huismus, :mqtt_username),
-      password: Application.fetch_env!(:huismus, :mqtt_password)
-    }
-
-    port = Application.fetch_env!(:huismus, :mqtt_port)
-
-    %{
-      id: Huismus.Broker,
-      start:
-        {MqttX.Server, :start_link,
-         [Huismus.Broker, credentials, [name: Huismus.Broker, port: port]]},
-      type: :supervisor
-    }
+    Supervisor.start_link(children, strategy: :one_for_one, name: Huismus.Supervisor)
   end
 
   @impl true

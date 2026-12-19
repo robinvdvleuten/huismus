@@ -18,6 +18,21 @@ defmodule Huismus.Matter do
 
   @supervisor Huismus.Matter.Supervisor
 
+  @doc "Starts the controller and the supervisor its subscription runs under."
+  @impl Huismus.Integration
+  def child_spec(_opts) do
+    children = [
+      {DynamicSupervisor, name: @supervisor},
+      %{id: :controller, start: {__MODULE__, :start_link, [nil]}}
+    ]
+
+    %{
+      id: __MODULE__,
+      type: :supervisor,
+      start: {Supervisor, :start_link, [children, [strategy: :rest_for_one]]}
+    }
+  end
+
   def start_link(_opts), do: GenServer.start_link(__MODULE__, nil, name: __MODULE__)
 
   @impl Huismus.Integration

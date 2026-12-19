@@ -18,6 +18,12 @@ defmodule Huismus.Integration do
   @callback manifest() :: manifest()
 
   @doc """
+  Starts every process the integration needs; the application starts each
+  integration in `all/0` as one child.
+  """
+  @callback child_spec(opts :: term()) :: Supervisor.child_spec()
+
+  @doc """
   Sets capabilities of the device with `uid`, as `%{key => value}`. The core
   has validated the values. Returns `:ok` once the device took them.
   """

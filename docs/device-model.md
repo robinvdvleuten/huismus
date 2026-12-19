@@ -150,7 +150,9 @@ comes back while Huismus runs gets its old device id again.
 ### 4.2 Core → integration
 
 An integration is a module with the `Huismus.Integration` behaviour, listed
-in `Huismus.Integration.all/0`:
+in `Huismus.Integration.all/0`. The application starts each one as a child,
+so its `child_spec/1` starts every process it needs, such as the Itho
+integration's MQTT broker.
 
 ```elixir
 @callback manifest() :: %{
@@ -162,6 +164,8 @@ in `Huismus.Integration.all/0`:
 }
 
 @callback command(uid :: String.t(), values :: map()) :: :ok | {:error, term()}
+
+@callback child_spec(opts :: term()) :: Supervisor.child_spec()
 ```
 
 `Home.command(device_id, %{key => value})` checks every value first (4.3)
