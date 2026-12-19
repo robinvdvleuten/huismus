@@ -18,11 +18,11 @@ defmodule Huismus.MqttCase do
   def connect(opts \\ []) do
     [
       host: "localhost",
-      port: 18_830,
+      port: Application.fetch_env!(:huismus, :mqtt_port),
       client_id: "nrg-itho-test",
       protocol_version: 4,
-      username: "itho",
-      password: "test",
+      username: Application.fetch_env!(:huismus, :mqtt_username),
+      password: Application.fetch_env!(:huismus, :mqtt_password),
       await_connect: true,
       handler: Handler,
       handler_state: self()
