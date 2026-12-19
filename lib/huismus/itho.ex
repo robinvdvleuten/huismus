@@ -142,11 +142,23 @@ defmodule Huismus.Itho do
     end
   end
 
-  # The add-on publishes its speed as soon as it connects, before the first
+  # itho/state comes only when the speed changes, possibly before the first
   # deviceinfo says which unit it is, so the speed waits for that here.
   defp remember(itho, "itho/state", payload) do
     case Integer.parse(payload) do
       {speed, ""} when speed in 0..@speed_steps -> %{itho | speed: speed}
+      _ -> itho
+    end
+  end
+
+  # After Huismus restarts nothing changed, so no itho/state comes. The last
+  # command, sent every 10 seconds, then tells the speed if it set one. Only
+  # then: a timer command's speed ends without a new last command.
+  defp remember(%{speed: nil} = itho, "itho/lastcmd", payload) do
+    with %{"command" => "speed:" <> rest} <- decode(payload),
+         {speed, _timer} when speed in 0..@speed_steps <- Integer.parse(rest) do
+      %{itho | speed: speed}
+    else
       _ -> itho
     end
   end
@@ -184,7 +196,8 @@ defmodule Huismus.Itho do
     Home.report(@entry, itho.uid, values)
   end
 
-  defp tell_home(itho, "itho/state", _payload), do: report_speed(itho)
+  defp tell_home(itho, topic, _payload) when topic in ["itho/state", "itho/lastcmd"],
+    do: report_speed(itho)
 
   defp tell_home(itho, "itho/lwt", _payload), do: Home.available(@entry, itho.uid, itho.online)
   defp tell_home(_itho, _topic, _payload), do: :ok
