@@ -27,6 +27,14 @@ defmodule HuismusWeb.HomeLive do
     end
   end
 
+  defp slider_form(device, capability) do
+    value = capability.state && capability.state.value
+
+    to_form(%{"device" => device.id, "key" => capability.key, "value" => value},
+      id: "#{device.id}-#{capability.key}"
+    )
+  end
+
   defp command_error(:unavailable), do: gettext("The device cannot be reached.")
   defp command_error(:out_of_range), do: gettext("That value is out of range.")
   defp command_error(reason), do: gettext("Not set: %{reason}", reason: inspect(reason))
@@ -62,25 +70,26 @@ defmodule HuismusWeb.HomeLive do
                   )}
                 </span>
               </span>
-              <form
+              <.form
+                :let={f}
                 :for={capability <- Enum.filter(device.capabilities, &slider?/1)}
+                for={slider_form(device, capability)}
                 id={"#{device.id}-#{capability.key}-form"}
                 phx-change="set"
               >
-                <input type="hidden" name="device" value={device.id} />
-                <input type="hidden" name="key" value={capability.key} />
-                <input
+                <.input field={f[:device]} type="hidden" />
+                <.input field={f[:key]} type="hidden" />
+                <.input
+                  field={f[:value]}
                   type="range"
-                  name="value"
                   min={capability.kind.min}
                   max={capability.kind.max}
                   step={capability.kind.step || 0.01}
-                  value={capability.state && capability.state.value}
                   phx-debounce="300"
                   class="range w-full"
                   aria-label={Gettext.gettext(HuismusWeb.Gettext, capability.kind.name)}
                 />
-              </form>
+              </.form>
             </div>
           </:item>
         </.list>

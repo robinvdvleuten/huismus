@@ -9,7 +9,13 @@ defmodule HuismusWeb.MatterLive do
 
   @impl true
   def mount(_params, _session, socket) do
-    {:ok, assign(socket, device: Matter.device(), busy: false, unpair_failed: false)}
+    {:ok,
+     assign(socket,
+       device: Matter.device(),
+       busy: false,
+       unpair_failed: false,
+       form: to_form(%{"setup_code" => ""})
+     )}
   end
 
   @impl true
@@ -76,21 +82,21 @@ defmodule HuismusWeb.MatterLive do
     <section class="space-y-3">
       <.flash kind={:info} flash={@flash} id="matter-flash-info" />
       <.flash kind={:error} flash={@flash} id="matter-flash-error" />
-      <form :if={!@device} id="pair-form" phx-submit="pair" class="flex gap-2">
-        <input
-          type="text"
-          name="setup_code"
-          inputmode="numeric"
-          autocomplete="off"
-          placeholder="1234-567-8901"
-          aria-label="Setup code"
-          class="input flex-1"
-          required
-        />
+      <.form :if={!@device} for={@form} id="pair-form" phx-submit="pair" class="flex gap-2">
+        <div class="flex-1">
+          <.input
+            field={@form[:setup_code]}
+            inputmode="numeric"
+            autocomplete="off"
+            placeholder="1234-567-8901"
+            aria-label="Setup code"
+            required
+          />
+        </div>
         <.button variant="primary" disabled={@busy}>
           {if @busy, do: "Pairing…", else: "Pair"}
         </.button>
-      </form>
+      </.form>
       <div :if={@device} class="flex items-center gap-2">
         <span class="flex-1 text-sm">Paired as node {@device.node_id}.</span>
         <.button
