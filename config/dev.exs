@@ -13,9 +13,6 @@ config :huismus, HuismusWeb.Endpoint,
     tailwind: {Tailwind, :install_and_run, [:huismus, ~w(--watch)]}
   ]
 
-# Enable dev routes for dashboard and mailbox
-config :huismus, dev_routes: true
-
 config :logger, :default_formatter, format: "[$level] $message\n"
 
 # Set a higher stacktrace during development. Avoid configuring such
