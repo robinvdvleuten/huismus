@@ -19,6 +19,15 @@ defmodule Huismus.HomeTest do
       capabilities: [%{key: "humidity", kind: "humidity"}, %{key: "battery", kind: "battery"}]
     })
 
+    Home.announce(@entry, %{
+      uid: "shade",
+      name: "Shade",
+      capabilities: [
+        %{key: "position", kind: "position", max: 0.9},
+        %{key: "locked", kind: "position", settable: false}
+      ]
+    })
+
     :ok
   end
 
@@ -59,6 +68,20 @@ defmodule Huismus.HomeTest do
 
     Home.available(@entry, "hub", false)
     refute device("T1").available
+  end
+
+  test "refuses a command before it reaches the integration" do
+    %{id: id} = device("Shade")
+
+    assert Home.command("nope", %{"position" => 0.5}) == {:error, :unknown_device}
+    assert Home.command(id, %{"tilt" => 0.5}) == {:error, :unknown_capability}
+    assert Home.command(id, %{"locked" => 0.5}) == {:error, :not_settable}
+    assert Home.command(id, %{"position" => nil}) == {:error, :invalid_value}
+    assert Home.command(id, %{"position" => "open"}) == {:error, :invalid_value}
+    assert Home.command(id, %{"position" => 0.95}) == {:error, :out_of_range}
+
+    Home.available(@entry, "shade", false)
+    assert Home.command(id, %{"position" => 0.5}) == {:error, :unavailable}
   end
 
   test "marks the devices an entry no longer has as missing, and keeps their id" do
