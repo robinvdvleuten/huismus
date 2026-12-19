@@ -56,7 +56,7 @@ defmodule HuismusWeb.HomeLive do
                   id={"#{device.id}-#{capability.key}"}
                   class={capability.kind.category == :diagnostic && "text-base-content/70"}
                 >
-                  {Gettext.gettext(Huismus.Gettext, capability.kind.name)}: {format(
+                  {Gettext.gettext(HuismusWeb.Gettext, capability.kind.name)}: {format(
                     capability.kind,
                     capability.state && capability.state.value
                   )}
@@ -78,7 +78,7 @@ defmodule HuismusWeb.HomeLive do
                   value={capability.state && capability.state.value}
                   phx-debounce="300"
                   class="range w-full"
-                  aria-label={Gettext.gettext(Huismus.Gettext, capability.kind.name)}
+                  aria-label={Gettext.gettext(HuismusWeb.Gettext, capability.kind.name)}
                 />
               </form>
             </div>

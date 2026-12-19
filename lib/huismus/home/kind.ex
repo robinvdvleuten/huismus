@@ -6,7 +6,7 @@ defmodule Huismus.Home.Kind do
   `<integration>.<name>`. A released kind never changes meaning: add a new
   kind and migrate instead.
   """
-  use Gettext, backend: Huismus.Gettext
+  use Gettext, backend: HuismusWeb.Gettext
 
   @defaults %{
     unit: nil,

@@ -10,7 +10,7 @@ defmodule Huismus.Itho do
   """
   @behaviour Huismus.Integration
 
-  use Gettext, backend: Huismus.Gettext
+  use Gettext, backend: HuismusWeb.Gettext
 
   require Logger
 

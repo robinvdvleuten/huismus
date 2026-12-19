@@ -5,7 +5,7 @@ defmodule HuismusWeb do
 
   This can be used in your application as:
 
-      use HuismusWeb, :live_view
+      use HuismusWeb, :controller
       use HuismusWeb, :html
 
   The definitions below will be executed for every controller,
@@ -23,9 +23,28 @@ defmodule HuismusWeb do
     quote do
       use Phoenix.Router, helpers: false
 
+      # Import common connection and controller functions to use in pipelines
       import Plug.Conn
       import Phoenix.Controller
       import Phoenix.LiveView.Router
+    end
+  end
+
+  def channel do
+    quote do
+      use Phoenix.Channel
+    end
+  end
+
+  def controller do
+    quote do
+      use Phoenix.Controller, formats: [:html, :json]
+
+      use Gettext, backend: HuismusWeb.Gettext
+
+      import Plug.Conn
+
+      unquote(verified_routes())
     end
   end
 
@@ -37,25 +56,42 @@ defmodule HuismusWeb do
     end
   end
 
+  def live_component do
+    quote do
+      use Phoenix.LiveComponent
+
+      unquote(html_helpers())
+    end
+  end
+
   def html do
     quote do
       use Phoenix.Component
 
-      import Phoenix.Controller, only: [get_csrf_token: 0]
+      # Import convenience functions from controllers
+      import Phoenix.Controller,
+        only: [get_csrf_token: 0, view_module: 1, view_template: 1]
 
+      # Include general helpers for rendering HTML
       unquote(html_helpers())
     end
   end
 
   defp html_helpers do
     quote do
-      import Phoenix.HTML
-      import HuismusWeb.CoreComponents
-      use Gettext, backend: Huismus.Gettext
+      # Translation
+      use Gettext, backend: HuismusWeb.Gettext
 
+      # HTML escaping functionality
+      import Phoenix.HTML
+      # Core UI components
+      import HuismusWeb.CoreComponents
+
+      # Common modules used in templates
       alias Phoenix.LiveView.JS
       alias HuismusWeb.Layouts
 
+      # Routes generation with the ~p sigil
       unquote(verified_routes())
     end
   end

@@ -1,0 +1,170 @@
+## "msgid"s in this file come from POT (.pot) files.
+###
+### Do not add, change, or remove "msgid"s manually here as
+### they're tied to the ones in the corresponding POT file
+### (with the same domain).
+###
+### Use "mix gettext.extract --merge" or "mix gettext.merge"
+### to merge POT files into PO files.
+msgid ""
+msgstr ""
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#: lib/huismus/home/kind.ex:46
+#, elixir-autogen, elixir-format
+msgid "Battery"
+msgstr ""
+
+#: lib/huismus_web/components/layouts.ex:43
+#: lib/huismus_web/live/home_live.ex:39
+#, elixir-autogen, elixir-format
+msgid "Devices"
+msgstr ""
+
+#: lib/huismus/home/kind.ex:36
+#, elixir-autogen, elixir-format
+msgid "Humidity"
+msgstr ""
+
+#: lib/huismus_web/live/home_live.ex:49
+#, elixir-autogen, elixir-format
+msgid "Missing"
+msgstr ""
+
+#: lib/huismus_web/live/home_live.ex:41
+#, elixir-autogen, elixir-format
+msgid "No devices yet."
+msgstr ""
+
+#: lib/huismus/home/kind.ex:57
+#, elixir-autogen, elixir-format
+msgid "Open"
+msgstr ""
+
+#: lib/huismus/home/kind.ex:80
+#, elixir-autogen, elixir-format
+msgid "Problem"
+msgstr ""
+
+#: lib/huismus/home/kind.ex:77
+#, elixir-autogen, elixir-format
+msgid "Smoke"
+msgstr ""
+
+#: lib/huismus/home/kind.ex:28
+#, elixir-autogen, elixir-format
+msgid "Temperature"
+msgstr ""
+
+#: lib/huismus_web/live/home_live.ex:45
+#, elixir-autogen, elixir-format
+msgid "Unnamed device"
+msgstr ""
+
+#: lib/huismus_web/live/home_live.ex:52
+#, elixir-autogen, elixir-format
+msgid "Unreachable"
+msgstr ""
+
+#: lib/huismus_web/live/home_live.ex:99
+#, elixir-autogen, elixir-format
+msgid "no"
+msgstr ""
+
+#: lib/huismus_web/live/home_live.ex:98
+#, elixir-autogen, elixir-format
+msgid "yes"
+msgstr ""
+
+#: lib/huismus_web/live/home_live.ex:26
+#, elixir-autogen, elixir-format
+msgid "Enter a number."
+msgstr ""
+
+#: lib/huismus/home/kind.ex:68
+#: lib/huismus/itho.ex:28
+#, elixir-autogen, elixir-format
+msgid "Fan speed"
+msgstr ""
+
+#: lib/huismus/itho.ex:37
+#, elixir-autogen, elixir-format
+msgid "Filter dirty"
+msgstr ""
+
+#: lib/huismus_web/live/home_live.ex:32
+#, elixir-autogen, elixir-format
+msgid "Not set: %{reason}"
+msgstr ""
+
+#: lib/huismus_web/live/home_live.ex:31
+#, elixir-autogen, elixir-format
+msgid "That value is out of range."
+msgstr ""
+
+#: lib/huismus_web/live/home_live.ex:30
+#, elixir-autogen, elixir-format
+msgid "The device cannot be reached."
+msgstr ""
+
+#: lib/huismus_web/live/home_live.ex:42
+#, elixir-autogen, elixir-format
+msgid "Add one under Integrations."
+msgstr ""
+
+#: lib/huismus_web/components/layouts.ex:44
+#, elixir-autogen, elixir-format
+msgid "Integrations"
+msgstr ""
+
+#: lib/huismus_web/live/itho_live.ex:27
+#, elixir-autogen, elixir-format
+msgid "Last message at %{time}"
+msgstr ""
+
+#: lib/huismus_web/live/itho_live.ex:38
+#, elixir-autogen, elixir-format
+msgid "Not seen yet"
+msgstr ""
+
+#: lib/huismus_web/live/itho_live.ex:37
+#, elixir-autogen, elixir-format
+msgid "Offline"
+msgstr ""
+
+#: lib/huismus_web/live/itho_live.ex:36
+#, elixir-autogen, elixir-format
+msgid "Online"
+msgstr ""
+
+#: lib/huismus_web/live/itho_live.ex:30
+#, elixir-autogen, elixir-format
+msgid "Point the add-on's MQTT settings at Huismus; see the README."
+msgstr ""
+
+#: lib/huismus_web/components/core_components.ex:375
+#, elixir-autogen, elixir-format
+msgid "Actions"
+msgstr ""
+
+#: lib/huismus_web/components/layouts.ex:86
+#: lib/huismus_web/components/layouts.ex:101
+#, elixir-autogen, elixir-format
+msgid "Attempting to reconnect"
+msgstr ""
+
+#: lib/huismus_web/components/layouts.ex:93
+#, elixir-autogen, elixir-format
+msgid "Something went wrong!"
+msgstr ""
+
+#: lib/huismus_web/components/layouts.ex:78
+#, elixir-autogen, elixir-format
+msgid "We can't find the internet"
+msgstr ""
+
+#: lib/huismus_web/components/core_components.ex:81
+#, elixir-autogen, elixir-format
+msgid "close"
+msgstr ""
