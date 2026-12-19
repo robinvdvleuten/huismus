@@ -62,14 +62,14 @@ defmodule HuismusWeb.IthoLive do
      |> start_async(:pair, fn -> Matter.pair(String.replace(code, ~r/[\s-]/, "")) end)}
   end
 
-  def handle_event("unpair", params, socket) do
-    force = params["force"] == "true"
+  def handle_event("unpair", _params, socket), do: {:noreply, unpair(socket, &Matter.unpair/0)}
+  def handle_event("forget", _params, socket), do: {:noreply, unpair(socket, &Matter.forget/0)}
 
-    {:noreply,
-     socket
-     |> clear_flash()
-     |> assign(matter_busy: true)
-     |> start_async(:unpair, fn -> Matter.unpair(force: force) end)}
+  defp unpair(socket, unpair) do
+    socket
+    |> clear_flash()
+    |> assign(matter_busy: true)
+    |> start_async(:unpair, unpair)
   end
 
   @impl true
@@ -232,8 +232,7 @@ defmodule HuismusWeb.IthoLive do
           <span class="flex-1 text-sm">Paired as node {@device.node_id}.</span>
           <.button
             :if={@unpair_failed}
-            phx-click="unpair"
-            phx-value-force="true"
+            phx-click="forget"
             data-confirm="Forget the device without telling it? Remove Huismus in the device's own app afterwards."
             disabled={@matter_busy}
           >

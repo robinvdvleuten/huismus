@@ -40,24 +40,23 @@ defmodule Huismus.Matter do
     end
   end
 
-  @doc """
-  Removes Huismus's fabric from the device, then forgets the device. With
-  `force: true` it only forgets, for a device that is gone or was reset;
-  then remove Huismus in the device's own app.
-  """
-  def unpair(opts \\ []) do
+  @doc "Removes Huismus's fabric from the device, then forgets the device."
+  def unpair do
     fabric = fabric()
 
     with %{} = device <- fabric.device || {:error, :not_paired},
-         :ok <- if(opts[:force], do: :ok, else: remove(fabric, device)) do
+         {:ok, address, port} <- Discovery.operational(fabric, device.node_id),
+         :ok <- Commissioner.remove(address, port, fabric, device) do
       GenServer.call(__MODULE__, :unpaired)
     end
   end
 
-  defp remove(fabric, device) do
-    with {:ok, address, port} <- Discovery.operational(fabric, device.node_id) do
-      Commissioner.remove(address, port, fabric, device)
-    end
+  @doc """
+  Forgets the device without telling it, for a device that is gone or was
+  reset; then remove Huismus in the device's own app.
+  """
+  def forget do
+    if device(), do: GenServer.call(__MODULE__, :unpaired), else: {:error, :not_paired}
   end
 
   defp fabric, do: GenServer.call(__MODULE__, :fabric)

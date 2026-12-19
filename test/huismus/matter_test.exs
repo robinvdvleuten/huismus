@@ -13,7 +13,7 @@ defmodule Huismus.MatterTest do
     FakeSensor.serve(@passcode) |> FakeMDNS.serve()
     code = MatterEx.SetupPayload.manual_pairing_code(passcode: @passcode, discriminator: 3840)
     # Leaves the shared controller as it found it, should a test fail halfway.
-    on_exit(fn -> if Matter.device(), do: Matter.unpair(force: true) end)
+    on_exit(fn -> if Matter.device(), do: Matter.forget() end)
     %{code: code}
   end
 
