@@ -23,31 +23,21 @@ defmodule Huismus.Matter.Discovery do
   setup code. Returns `{:ok, address, port}` or `{:error, :not_found}`.
   """
   def commissionable(short_discriminator) do
-    find(:ptr, "_S#{short_discriminator}._sub._matterc._udp.local")
+    service = "_S#{short_discriminator}._sub._matterc._udp.local"
+    records = query(service, [:ptr])
+
+    instances =
+      for %{type: :ptr, data: instance} = record <- records, named?(record, service), do: instance
+
+    Enum.find_value(instances, {:error, :not_found}, &resolve(&1, records))
   end
 
   @doc "Finds node `node_id` of `fabric`. Returns `{:ok, address, port}` or `{:error, :not_found}`."
   def operational(%Fabric{} = fabric, node_id) do
     compressed = fabric |> Fabric.compressed_id() |> Base.encode16()
     node = node_id |> Integer.to_string(16) |> String.pad_leading(16, "0")
-    find(:srv, "#{compressed}-#{node}._matter._tcp.local")
-  end
-
-  # Follows PTR to SRV to A/AAAA, asking again for what answers leave out.
-  defp find(type, name) do
-    records = query(name, [type])
-
-    instances =
-      if type == :ptr,
-        do:
-          for(
-            %{type: :ptr, data: instance} = record <- records,
-            named?(record, name),
-            do: instance
-          ),
-        else: [name]
-
-    Enum.find_value(instances, {:error, :not_found}, &resolve(&1, records))
+    instance = "#{compressed}-#{node}._matter._tcp.local"
+    resolve(instance, query(instance, [:srv])) || {:error, :not_found}
   end
 
   defp resolve(instance, records) do
