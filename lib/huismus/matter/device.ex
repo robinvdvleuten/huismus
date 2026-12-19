@@ -1,7 +1,7 @@
 defmodule Huismus.Matter.Device do
   @moduledoc """
-  What a commissioned device offers, read over a CASE session: its endpoints
-  and the measurements Huismus uses.
+  The measurements Huismus reads from a commissioned device, and how the
+  attribute values it reports become readings per device.
 
   A bridge such as an Aqara hub shows each sensor behind it as an endpoint of
   its own.
@@ -9,6 +9,9 @@ defmodule Huismus.Matter.Device do
 
   @descriptor 0x001D
   @parts_list 0x0003
+  # Bridges name the devices behind them here.
+  @bridged_device_basic_information 0x0039
+  @node_label 0x0005
 
   @temperature 0x0402
   @relative_humidity 0x0405
@@ -19,9 +22,20 @@ defmodule Huismus.Matter.Device do
   @current_position_lift_percent_100ths 0x000E
   @power_source 0x002F
   @bat_percent_remaining 0x000C
-  # Bridges name the devices behind them here.
-  @bridged_device_basic_information 0x0039
-  @node_label 0x0005
+
+  # Each reading, in the order the page shows them: its cluster, its attribute
+  # and the unit the device reports it in.
+  @readings [
+    temperature: {@temperature, @measured_value, :hundredths},
+    humidity: {@relative_humidity, @measured_value, :hundredths},
+    smoke: {@smoke_co_alarm, @expressed_state, :smoke_state},
+    position: {@window_covering, @current_position_lift_percent_100ths, :hundredths},
+    battery: {@power_source, @bat_percent_remaining, :half_percent}
+  ]
+
+  @by_attribute Map.new(@readings, fn {key, {cluster, attribute, unit}} ->
+                  {{cluster, attribute}, {key, unit}}
+                end)
 
   @smoke_states %{
     0 => :normal,
@@ -35,20 +49,22 @@ defmodule Huismus.Matter.Device do
     8 => :co_elsewhere
   }
 
+  @doc "The keys of the readings a device can have, in the order to show them."
+  def reading_keys, do: Keyword.keys(@readings)
+
   @doc """
   The attributes `readings/1` turns into readings, as paths for
   `Interaction.subscribe/4`.
   """
   def reading_paths do
-    [
+    owners = [
       %{cluster: @bridged_device_basic_information, attribute: @node_label},
-      %{cluster: @descriptor, attribute: @parts_list},
-      %{cluster: @temperature, attribute: @measured_value},
-      %{cluster: @relative_humidity, attribute: @measured_value},
-      %{cluster: @smoke_co_alarm, attribute: @expressed_state},
-      %{cluster: @window_covering, attribute: @current_position_lift_percent_100ths},
-      %{cluster: @power_source, attribute: @bat_percent_remaining}
+      %{cluster: @descriptor, attribute: @parts_list}
     ]
+
+    owners ++
+      for {_key, {cluster, attribute, _unit}} <- @readings,
+          do: %{cluster: cluster, attribute: attribute}
   end
 
   @doc """
@@ -76,34 +92,20 @@ defmodule Huismus.Matter.Device do
           do: {part, endpoint}
 
     Enum.reduce(values, %{}, fn {{endpoint, cluster, attribute}, value}, devices ->
-      case reading(cluster, attribute, value) do
+      case @by_attribute[{cluster, attribute}] do
         nil ->
           devices
 
-        {key, reading} ->
+        {key, unit} ->
           owner = Map.get(owners, endpoint, endpoint)
           device = Map.get(devices, owner, %{name: names[owner]})
-          Map.put(devices, owner, Map.put(device, key, reading))
+          Map.put(devices, owner, Map.put(device, key, convert(unit, value)))
       end
     end)
   end
 
-  # Hundredths of a degree, a percent, and of how far it is closed.
-  defp reading(@temperature, @measured_value, value), do: {:temperature, hundredths(value)}
-  defp reading(@relative_humidity, @measured_value, value), do: {:humidity, hundredths(value)}
-
-  defp reading(@window_covering, @current_position_lift_percent_100ths, value),
-    do: {:position, hundredths(value)}
-
-  defp reading(@smoke_co_alarm, @expressed_state, value),
-    do: {:smoke, Map.get(@smoke_states, value, :unknown)}
-
-  # In half percents.
-  defp reading(@power_source, @bat_percent_remaining, value),
-    do: {:battery, value && round(value / 2)}
-
-  defp reading(_cluster, _attribute, _value), do: nil
-
-  defp hundredths(nil), do: nil
-  defp hundredths(value), do: value / 100
+  defp convert(:smoke_state, value), do: Map.get(@smoke_states, value, :unknown)
+  defp convert(_unit, nil), do: nil
+  defp convert(:hundredths, value), do: value / 100
+  defp convert(:half_percent, value), do: round(value / 2)
 end

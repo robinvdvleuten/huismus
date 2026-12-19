@@ -6,7 +6,7 @@ defmodule HuismusWeb.IthoLive do
 
   alias Huismus.Itho
   alias Huismus.Matter
-  alias Huismus.Matter.Sensors
+  alias Huismus.Matter.{Device, Sensors}
 
   @presets [{"Low", 64}, {"Medium", 128}, {"High", 192}, {"Max", 255}]
 
@@ -266,10 +266,8 @@ defmodule HuismusWeb.IthoLive do
     |> Enum.sort()
   end
 
-  @reading_order [:temperature, :humidity, :smoke, :position, :battery]
-
   defp device_readings(device),
-    do: for(key <- @reading_order, Map.has_key?(device, key), do: {key, device[key]})
+    do: for(key <- Device.reading_keys(), Map.has_key?(device, key), do: {key, device[key]})
 
   defp format_reading(_key, nil), do: "–"
   defp format_reading(:temperature, celsius), do: "#{decimal(celsius)} °C"
