@@ -41,15 +41,15 @@ defmodule Huismus.Itho do
     }
   ]
 
-  # Each capability: its key and kind, the ithostatus field it is read from,
-  # and how that field becomes the kind's value.
+  # Each capability, the ithostatus field it is read from, and how that field
+  # becomes the kind's value.
   @capabilities [
-    {"fan_speed", "fan_speed", "Speed status", :percent},
-    {"temperature", "temperature", "Temperature", :as_is},
-    {"humidity", "humidity", "RelativeHumidity", :percent},
-    {"problem", "problem", "Internal fault", :nonzero},
-    {"fan_rpm", "itho.fan_rpm", "Fan speed (rpm)", :as_is},
-    {"filter_dirty", "itho.filter_dirty", "Filter dirty", :nonzero}
+    {%{key: "fan_speed", kind: "fan_speed", step: 1 / @speed_steps}, "Speed status", :percent},
+    {%{key: "temperature", kind: "temperature"}, "Temperature", :as_is},
+    {%{key: "humidity", kind: "humidity"}, "RelativeHumidity", :percent},
+    {%{key: "problem", kind: "problem"}, "Internal fault", :nonzero},
+    {%{key: "fan_rpm", kind: "itho.fan_rpm"}, "Fan speed (rpm)", :as_is},
+    {%{key: "filter_dirty", kind: "itho.filter_dirty"}, "Filter dirty", :nonzero}
   ]
 
   @impl Huismus.Integration
@@ -93,7 +93,7 @@ defmodule Huismus.Itho do
 
     case MqttX.Server.deliver(Huismus.Broker, "itho/cmd", payload, %{qos: 0}) do
       {:ok, 0} ->
-        {:error, :offline}
+        {:error, :unavailable}
 
       {:ok, _count} ->
         Logger.info("itho/cmd #{payload}")
@@ -128,12 +128,7 @@ defmodule Huismus.Itho do
     Home.announce(@entry, %{
       uid: itho.uid,
       name: String.trim("Itho #{info["itho_devtype"]}"),
-      capabilities:
-        for {key, kind, _field, _unit} <- @capabilities do
-          if key == "fan_speed",
-            do: %{key: key, kind: kind, step: 1 / @speed_steps},
-            else: %{key: key, kind: kind}
-        end
+      capabilities: for({capability, _field, _conversion} <- @capabilities, do: capability)
     })
 
     if is_boolean(itho.online), do: Home.available(@entry, itho.uid, itho.online)
@@ -143,10 +138,10 @@ defmodule Huismus.Itho do
     status = decode(payload) || %{}
 
     values =
-      for {key, _kind, field, unit} <- @capabilities,
+      for {capability, field, conversion} <- @capabilities,
           is_number(status[field]),
           into: %{},
-          do: {key, convert(unit, status[field])}
+          do: {capability.key, convert(conversion, status[field])}
 
     Home.report(@entry, itho.uid, values)
   end

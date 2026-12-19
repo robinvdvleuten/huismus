@@ -35,7 +35,6 @@ defmodule HuismusWeb.HomeLive do
   end
 
   defp command_error(:unavailable), do: gettext("The device cannot be reached.")
-  defp command_error(:offline), do: gettext("The device cannot be reached.")
   defp command_error(:out_of_range), do: gettext("That value is out of range.")
   defp command_error(reason), do: gettext("Not set: %{reason}", reason: inspect(reason))
 
