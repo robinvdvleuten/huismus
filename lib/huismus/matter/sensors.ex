@@ -1,20 +1,20 @@
 defmodule Huismus.Matter.Sensors do
   @moduledoc """
-  Keeps a subscription to the sensors of one commissioned device, such as
-  the sensors, smoke alarms and curtains behind an Aqara hub, with their
-  latest readings.
+  Keeps a subscription to one commissioned node, such as an Aqara hub with
+  the sensors, smoke alarms and curtains behind it, and announces and
+  reports them to `Huismus.Home`.
 
-  Every change is broadcast on `Huismus.PubSub` as `{:sensors, readings}`.
-  When the device stays quiet for longer than the subscription allows, for
-  example after a restart, it connects again.
+  When the node stays quiet for longer than the subscription allows, for
+  example after a restart, it is marked unavailable and connected again.
   """
   use GenServer
 
   require Logger
 
-  alias Huismus.Matter.{CASE, Channel, Device, Discovery, Interaction}
+  alias Huismus.Home
+  alias Huismus.Matter.{CASE, Channel, Device, Discovery, Fabric, Interaction}
 
-  @pubsub_topic "sensors"
+  @entry "matter"
 
   @min_interval 1
   @max_interval 60
@@ -29,23 +29,15 @@ defmodule Huismus.Matter.Sensors do
   """
   def start_link(fabric), do: GenServer.start_link(__MODULE__, fabric, name: __MODULE__)
 
-  def subscribe, do: Phoenix.PubSub.subscribe(Huismus.PubSub, @pubsub_topic)
-
-  @doc """
-  The latest readings per device, as `Huismus.Matter.Device.readings/1`
-  gives them; empty when no device is connected.
-  """
-  def readings do
-    if GenServer.whereis(__MODULE__), do: GenServer.call(__MODULE__, :readings), else: %{}
-  end
-
   @impl true
   def init(fabric) do
     state = %{
       fabric: fabric,
       channel: nil,
       subscription_id: nil,
+      node_uid: Base.encode16(Fabric.compressed_id(fabric)) <> "-#{fabric.device.node_id}",
       values: %{},
+      announced: %{},
       max_interval: @max_interval,
       quiet_timer: nil,
       retry_ms: @first_retry_ms
@@ -56,9 +48,6 @@ defmodule Huismus.Matter.Sensors do
 
   @impl true
   def handle_continue(:connect, state), do: {:noreply, connect(state)}
-
-  @impl true
-  def handle_call(:readings, _from, state), do: {:reply, readings(state), state}
 
   @impl true
   def handle_info(:connect, state), do: {:noreply, connect(state)}
@@ -84,6 +73,7 @@ defmodule Huismus.Matter.Sensors do
   def handle_info({:quiet, id}, %{quiet_timer: {id, _timer}} = state) do
     Logger.warning("Matter device went quiet, connecting again")
     Channel.close(state.channel)
+    unavailable(state)
     {:noreply, connect(%{state | channel: nil})}
   end
 
@@ -109,17 +99,19 @@ defmodule Huismus.Matter.Sensors do
           retry_ms: @first_retry_ms
       }
       |> put_values(values)
+      |> available()
       |> watch()
     else
       {:error, reason} ->
         Logger.warning("could not subscribe to Matter device: #{inspect(reason)}")
+        unavailable(state)
         Process.send_after(self(), :connect, state.retry_ms)
         %{state | retry_ms: min(state.retry_ms * 2, @max_retry_ms)}
     end
   end
 
   defp subscribe_or_close(channel) do
-    case Interaction.subscribe(channel, Device.reading_paths(), @min_interval, @max_interval) do
+    case Interaction.subscribe(channel, Device.paths(), @min_interval, @max_interval) do
       {:ok, _channel, _values, _subscription} = ok ->
         ok
 
@@ -141,10 +133,40 @@ defmodule Huismus.Matter.Sensors do
   defp put_values(state, values) when values == %{}, do: state
 
   defp put_values(state, values) do
-    state = %{state | values: Map.merge(state.values, values)}
-    Phoenix.PubSub.broadcast(Huismus.PubSub, @pubsub_topic, {:sensors, readings(state)})
+    all = Map.merge(state.values, values)
+    devices = Device.devices(all, state.node_uid)
+
+    announced =
+      Map.new(devices, fn device ->
+        description = Map.take(device, [:uid, :name, :via, :capabilities])
+
+        if state.announced[device.uid] != description,
+          do: Home.announce(@entry, description)
+
+        {device.uid, description}
+      end)
+
+    if Map.keys(announced) != Map.keys(state.announced),
+      do: Home.synced(@entry, Map.keys(announced))
+
+    for device <- Device.devices(all, state.node_uid, Map.keys(values)) do
+      if device.values != %{}, do: Home.report(@entry, device.uid, device.values)
+      if is_boolean(device.reachable), do: Home.available(@entry, device.uid, device.reachable)
+    end
+
+    %{state | values: all, announced: announced}
+  end
+
+  # Only the node: the core counts the devices behind it unavailable with it.
+  defp available(state) do
+    Home.available(@entry, Device.node_uid(state.values, state.node_uid), true)
     state
   end
 
-  defp readings(state), do: Device.readings(state.values)
+  defp unavailable(state) do
+    if state.announced != %{},
+      do: Home.available(@entry, Device.node_uid(state.values, state.node_uid), false)
+
+    state
+  end
 end

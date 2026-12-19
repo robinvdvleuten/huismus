@@ -57,6 +57,7 @@ defmodule HuismusWeb do
       import Phoenix.HTML
       # Core UI components
       import HuismusWeb.CoreComponents
+      use Gettext, backend: Huismus.Gettext
 
       # Common modules used in templates
       alias Phoenix.LiveView.JS

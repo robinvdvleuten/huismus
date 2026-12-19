@@ -8,6 +8,7 @@ defmodule Huismus.Application do
     children = [
       HuismusWeb.Telemetry,
       {Phoenix.PubSub, name: Huismus.PubSub},
+      Huismus.Home,
       Huismus.Itho,
       broker(),
       {DynamicSupervisor, name: Huismus.Matter.Supervisor},

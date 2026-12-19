@@ -57,6 +57,7 @@ defmodule Huismus.MixProject do
       {:telemetry_metrics, "~> 1.0"},
       {:telemetry_poller, "~> 1.0"},
       {:jason, "~> 1.2"},
+      {:gettext, "~> 0.26"},
       {:bandit, "~> 1.5"},
       {:matter_ex, "~> 0.5.1"},
       {:mqttx, "~> 0.13.0"},

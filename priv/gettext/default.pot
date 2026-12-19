@@ -1,0 +1,77 @@
+## This file is a PO Template file.
+##
+## "msgid"s here are often extracted from source code.
+## Add new messages manually only if they're dynamic
+## messages that can't be statically extracted.
+##
+## Run "mix gettext.extract" to bring this file up to
+## date. Leave "msgstr"s empty as changing them here has no
+## effect: edit them in PO (.po) files instead.
+#
+msgid ""
+msgstr ""
+
+#: lib/huismus/home/kind.ex:47
+#, elixir-autogen, elixir-format
+msgid "Battery"
+msgstr ""
+
+#: lib/huismus_web/live/itho_live.ex:208
+#, elixir-autogen, elixir-format
+msgid "Devices"
+msgstr ""
+
+#: lib/huismus/home/kind.ex:37
+#, elixir-autogen, elixir-format
+msgid "Humidity"
+msgstr ""
+
+#: lib/huismus_web/live/itho_live.ex:216
+#, elixir-autogen, elixir-format
+msgid "Missing"
+msgstr ""
+
+#: lib/huismus_web/live/itho_live.ex:210
+#, elixir-autogen, elixir-format
+msgid "No devices yet."
+msgstr ""
+
+#: lib/huismus/home/kind.ex:58
+#, elixir-autogen, elixir-format
+msgid "Open"
+msgstr ""
+
+#: lib/huismus/home/kind.ex:70
+#, elixir-autogen, elixir-format
+msgid "Problem"
+msgstr ""
+
+#: lib/huismus/home/kind.ex:67
+#, elixir-autogen, elixir-format
+msgid "Smoke"
+msgstr ""
+
+#: lib/huismus/home/kind.ex:29
+#, elixir-autogen, elixir-format
+msgid "Temperature"
+msgstr ""
+
+#: lib/huismus_web/live/itho_live.ex:213
+#, elixir-autogen, elixir-format
+msgid "Unnamed device"
+msgstr ""
+
+#: lib/huismus_web/live/itho_live.ex:219
+#, elixir-autogen, elixir-format
+msgid "Unreachable"
+msgstr ""
+
+#: lib/huismus_web/live/itho_live.ex:295
+#, elixir-autogen, elixir-format
+msgid "no"
+msgstr ""
+
+#: lib/huismus_web/live/itho_live.ex:294
+#, elixir-autogen, elixir-format
+msgid "yes"
+msgstr ""

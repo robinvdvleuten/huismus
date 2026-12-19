@@ -4,9 +4,9 @@ defmodule HuismusWeb.IthoLive do
   """
   use HuismusWeb, :live_view
 
+  alias Huismus.Home
   alias Huismus.Itho
   alias Huismus.Matter
-  alias Huismus.Matter.{Device, Sensors}
 
   @presets [{"Low", 64}, {"Medium", 128}, {"High", 192}, {"Max", 255}]
 
@@ -14,13 +14,13 @@ defmodule HuismusWeb.IthoLive do
   def mount(_params, _session, socket) do
     if connected?(socket) do
       Itho.subscribe()
-      Sensors.subscribe()
+      Home.subscribe()
     end
 
     {:ok,
      assign(socket,
        itho: Itho.get(),
-       sensors: Sensors.readings(),
+       devices: devices(),
        device: Matter.device(),
        matter_busy: false,
        unpair_failed: false,
@@ -31,7 +31,15 @@ defmodule HuismusWeb.IthoLive do
 
   @impl true
   def handle_info({:itho, itho}, socket), do: {:noreply, assign(socket, itho: itho)}
-  def handle_info({:sensors, sensors}, socket), do: {:noreply, assign(socket, sensors: sensors)}
+
+  def handle_info({event, _change}, socket)
+      when event in [
+             :state_changed,
+             :availability_changed,
+             :device_updated,
+             :device_status_changed
+           ],
+      do: {:noreply, assign(socket, devices: devices())}
 
   @impl true
   def handle_event("speed", %{"speed" => speed}, socket) do
@@ -95,7 +103,7 @@ defmodule HuismusWeb.IthoLive do
       {:ok, :ok} ->
         {:noreply,
          socket
-         |> assign(unpair_failed: false, sensors: Sensors.readings())
+         |> assign(unpair_failed: false, devices: devices())
          |> put_flash(:info, "Unpaired.")}
 
       failed ->
@@ -197,21 +205,28 @@ defmodule HuismusWeb.IthoLive do
       </section>
 
       <section class="pt-6">
-        <h2 class="font-semibold">Devices</h2>
-        <p :if={@sensors == %{}} class="text-sm text-base-content/70">
-          No Matter devices connected.
+        <h2 class="font-semibold">{gettext("Devices")}</h2>
+        <p :if={@devices == []} class="text-sm text-base-content/70">
+          {gettext("No devices yet.")}
         </p>
         <.list>
-          <:item
-            :for={{endpoint, device} <- Enum.sort(@sensors)}
-            title={"#{device.name || "Endpoint"} (#{endpoint})"}
-          >
-            <span class="flex flex-wrap gap-x-3">
+          <:item :for={device <- @devices} title={device.name || gettext("Unnamed device")}>
+            <span class="flex flex-wrap items-center gap-x-3">
+              <span :if={device.status == :missing} class="badge badge-warning">
+                {gettext("Missing")}
+              </span>
+              <span :if={!device.available} class="badge badge-error">
+                {gettext("Unreachable")}
+              </span>
               <span
-                :for={{key, value} <- device_readings(device)}
-                id={"#{key}-#{endpoint}"}
+                :for={capability <- device.capabilities}
+                id={"#{device.id}-#{capability.key}"}
+                class={capability.kind.category == :diagnostic && "text-base-content/70"}
               >
-                {format_reading(key, value)}
+                {Gettext.gettext(Huismus.Gettext, capability.kind.name)}: {format(
+                  capability.kind,
+                  capability.state && capability.state.value
+                )}
               </span>
             </span>
           </:item>
@@ -272,26 +287,19 @@ defmodule HuismusWeb.IthoLive do
     |> Enum.sort()
   end
 
-  defp device_readings(device),
-    do: for(key <- Device.reading_keys(), Map.has_key?(device, key), do: {key, device[key]})
+  # The hubs first, then the devices behind them.
+  defp devices, do: Enum.sort_by(Home.devices(), &{&1.via != nil, &1.name, &1.id})
 
-  defp format_reading(_key, nil), do: "–"
-  defp format_reading(:temperature, celsius), do: "#{decimal(celsius)} °C"
-  defp format_reading(:humidity, percent), do: "#{decimal(percent)} %"
-  defp format_reading(:position, percent), do: "#{round(percent)} % closed"
-  defp format_reading(:battery, percent), do: "Battery #{percent} %"
-  defp format_reading(:smoke, :normal), do: "No smoke"
-  defp format_reading(:smoke, :smoke), do: "Smoke!"
-  defp format_reading(:smoke, :co), do: "Carbon monoxide!"
-  defp format_reading(:smoke, :smoke_elsewhere), do: "Smoke at another alarm!"
-  defp format_reading(:smoke, :co_elsewhere), do: "Carbon monoxide at another alarm!"
-  defp format_reading(:smoke, :battery_low), do: "Battery low"
-  defp format_reading(:smoke, :testing), do: "Testing"
-  defp format_reading(:smoke, :hardware_fault), do: "Hardware fault"
-  defp format_reading(:smoke, :end_of_service), do: "Replace the alarm"
-  defp format_reading(:smoke, :unknown), do: "Unknown state"
+  defp format(_kind, nil), do: "–"
+  defp format(%{type: :boolean}, true), do: gettext("yes")
+  defp format(%{type: :boolean}, false), do: gettext("no")
+  defp format(%{unit: :ratio} = kind, value), do: number(value * 100, kind.decimals) <> " %"
+  defp format(%{unit: :celsius} = kind, value), do: number(value, kind.decimals) <> " °C"
+  defp format(%{type: :number} = kind, value), do: number(value, kind.decimals)
+  defp format(_kind, value), do: to_string(value)
 
-  defp decimal(number), do: :erlang.float_to_binary(number, decimals: 1)
+  defp number(value, decimals) when decimals in [nil, 0], do: Integer.to_string(round(value))
+  defp number(value, decimals), do: :erlang.float_to_binary(value / 1, decimals: decimals)
 
   defp online_label(true), do: "Online"
   defp online_label(false), do: "Offline"

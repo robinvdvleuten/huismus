@@ -4,6 +4,7 @@ defmodule Huismus.MatterTest do
 
   import Phoenix.LiveViewTest
 
+  alias Huismus.Home
   alias Huismus.Matter
   alias Huismus.Matter.{FakeMDNS, FakeSensor, Sensors}
 
@@ -18,30 +19,32 @@ defmodule Huismus.MatterTest do
   end
 
   test "pairs from the page, follows the humidity and unpairs", %{conn: conn, code: code} do
-    Sensors.subscribe()
+    Home.subscribe()
     {:ok, view, _html} = live(conn, ~p"/")
 
     view |> form("#pair-form", setup_code: code) |> render_submit()
     assert render_async(view, 10_000) =~ "Paired as node"
 
-    assert_receive {:sensors, readings}, 5_000
-    [{endpoint, %{humidity: 50.0}}] = Map.to_list(readings)
-    assert has_element?(view, "#humidity-#{endpoint}", "50.0 %")
+    # A sensor outside a bridge: its measurements belong to the node.
+    assert_receive {:state_changed, %{key: "humidity", new: 0.5, device_id: id}}, 5_000
+    assert has_element?(view, "##{id}-humidity", "50.0 %")
 
-    FakeSensor.update_attribute(endpoint, :relative_humidity_measurement, :measured_value, 6180)
-    assert_receive {:sensors, %{^endpoint => %{humidity: 61.8}}}, 5_000
-    assert has_element?(view, "#humidity-#{endpoint}", "61.8 %")
+    FakeSensor.update_attribute(1, :relative_humidity_measurement, :measured_value, 6180)
+    assert_receive {:state_changed, %{device_id: ^id, key: "humidity", new: 0.618}}, 5_000
+    assert has_element?(view, "##{id}-humidity", "61.8 %")
 
     # After a restart only the file in the data dir is left, and it is enough.
+    flush()
     DynamicSupervisor.terminate_child(Huismus.Matter.Supervisor, GenServer.whereis(Sensors))
     :ok = Supervisor.terminate_child(Huismus.Supervisor, Matter)
     {:ok, _pid} = Supervisor.restart_child(Huismus.Supervisor, Matter)
-    assert_receive {:sensors, %{^endpoint => %{humidity: 61.8}}}, 5_000
+    assert_receive {:device_updated, ^id}, 5_000
+    assert [%{id: ^id, capabilities: [%{state: %{value: 0.618}}]}] = Home.devices()
 
     view |> element("#unpair") |> render_click()
     assert render_async(view, 10_000) =~ "Unpaired."
     assert Matter.device() == nil
-    assert Sensors.readings() == %{}
+    assert Home.devices() == []
 
     # The device dropped Huismus's fabric.
     assert FakeSensor.read_attribute(0, :operational_credentials, :commissioned_fabrics) ==
@@ -53,5 +56,13 @@ defmodule Huismus.MatterTest do
     view |> form("#pair-form", setup_code: "1234-567-8901") |> render_submit()
     assert render_async(view, 1_000) =~ "not a valid 11-digit setup code"
     assert Matter.device() == nil
+  end
+
+  defp flush do
+    receive do
+      _message -> flush()
+    after
+      0 -> :ok
+    end
   end
 end

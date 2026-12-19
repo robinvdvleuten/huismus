@@ -11,6 +11,7 @@ defmodule Huismus.Matter do
 
   require Logger
 
+  alias Huismus.Home
   alias Huismus.Matter.{Commissioner, Discovery, Fabric, Sensors, SetupCode}
 
   @supervisor Huismus.Matter.Supervisor
@@ -93,6 +94,7 @@ defmodule Huismus.Matter do
 
   defp run_sensors(%Fabric{device: nil}) do
     if pid = GenServer.whereis(Sensors), do: DynamicSupervisor.terminate_child(@supervisor, pid)
+    Home.remove_entry("matter")
   end
 
   defp run_sensors(fabric), do: DynamicSupervisor.start_child(@supervisor, {Sensors, fabric})

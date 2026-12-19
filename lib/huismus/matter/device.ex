@@ -1,111 +1,131 @@
 defmodule Huismus.Matter.Device do
   @moduledoc """
-  The measurements Huismus reads from a commissioned device, and how the
-  attribute values it reports become readings per device.
+  How the attributes a commissioned node reports become devices for
+  `Huismus.Home`: which clusters map to which kinds, and in what unit.
 
-  A bridge such as an Aqara hub shows each sensor behind it as an endpoint of
-  its own.
+  The node itself is one device. A bridge such as an Aqara hub shows each
+  device behind it as an endpoint with a name, whose parts are endpoints with
+  the measurements; each of those is a device of its own, reached through
+  the node. Measurements on any other endpoint belong to the node.
   """
 
   @descriptor 0x001D
   @parts_list 0x0003
-  # Bridges name the devices behind them here.
+  @basic_information 0x0028
+  @product_name 0x0003
+  @unique_id 0x0012
   @bridged_device_basic_information 0x0039
   @node_label 0x0005
+  @reachable 0x0011
 
-  @temperature 0x0402
-  @relative_humidity 0x0405
-  @measured_value 0x0000
-  @smoke_co_alarm 0x005C
-  @expressed_state 0x0000
-  @window_covering 0x0102
-  @current_position_lift_percent_100ths 0x000E
-  @power_source 0x002F
-  @bat_percent_remaining 0x000C
-
-  # Each reading, in the order the page shows them: its cluster, its attribute
-  # and the unit the device reports it in.
-  @readings [
-    temperature: {@temperature, @measured_value, :hundredths},
-    humidity: {@relative_humidity, @measured_value, :hundredths},
-    smoke: {@smoke_co_alarm, @expressed_state, :smoke_state},
-    position: {@window_covering, @current_position_lift_percent_100ths, :hundredths},
-    battery: {@power_source, @bat_percent_remaining, :half_percent}
+  # Each capability: the kind, the cluster and attribute it is read from,
+  # and how the reported value becomes the kind's canonical value. A new
+  # kind of measurement is one row here plus its kind in Huismus.Home.Kind.
+  @capabilities [
+    {"temperature", 0x0402, 0x0000, :hundredths},
+    {"humidity", 0x0405, 0x0000, :ten_thousandths},
+    # Matter reports how far it is closed; the kind says how far it is open.
+    {"position", 0x0102, 0x000E, :closed_ten_thousandths},
+    # SmokeCoAlarm ExpressedState: smoke here or at an interconnected alarm.
+    {"smoke", 0x005C, 0x0000, {:in, [1, 7]}},
+    # Battery low, hardware fault or end of service.
+    {"problem", 0x005C, 0x0000, {:in, [3, 5, 6]}},
+    {"battery", 0x002F, 0x000C, :half_percent}
   ]
 
-  @by_attribute Map.new(@readings, fn {key, {cluster, attribute, unit}} ->
-                  {{cluster, attribute}, {key, unit}}
-                end)
-
-  @smoke_states %{
-    0 => :normal,
-    1 => :smoke,
-    2 => :co,
-    3 => :battery_low,
-    4 => :testing,
-    5 => :hardware_fault,
-    6 => :end_of_service,
-    7 => :smoke_elsewhere,
-    8 => :co_elsewhere
-  }
-
-  @doc "The keys of the readings a device can have, in the order to show them."
-  def reading_keys, do: Keyword.keys(@readings)
-
-  @doc """
-  The attributes `readings/1` turns into readings, as paths for
-  `Interaction.subscribe/4`.
-  """
-  def reading_paths do
-    owners = [
-      %{cluster: @bridged_device_basic_information, attribute: @node_label},
-      %{cluster: @descriptor, attribute: @parts_list}
+  @doc "The attributes `devices/3` reads, as paths for `Interaction.subscribe/4`."
+  def paths do
+    describing = [
+      {@basic_information, @product_name},
+      {@basic_information, @unique_id},
+      {@bridged_device_basic_information, @node_label},
+      {@bridged_device_basic_information, @unique_id},
+      {@bridged_device_basic_information, @reachable},
+      {@descriptor, @parts_list}
     ]
 
-    owners ++
-      for {_key, {cluster, attribute, _unit}} <- @readings,
-          do: %{cluster: cluster, attribute: attribute}
+    measuring = for {_kind, cluster, attribute, _unit} <- @capabilities, do: {cluster, attribute}
+
+    for {cluster, attribute} <- Enum.uniq(describing ++ measuring),
+        do: %{cluster: cluster, attribute: attribute}
   end
 
   @doc """
-  Turns attribute values read from `reading_paths/0` into one entry per
-  device: `%{endpoint => %{name: "Aqara Temp/Humidity Sensor T1",
-  temperature: 16.67, humidity: 74.04, battery: 100}}`.
+  Turns the attribute values a node reported into devices, as
+  `Huismus.Home.announce/2` takes them, each with its `values` and whether it
+  is `reachable` (nil when the node does not say).
 
-  A bridge shows a device behind it as an endpoint with a name, whose parts
-  are endpoints with the measurements; those land on the named endpoint.
-  Only the readings a device has are in its map; a reading the device has
-  not measured yet is nil. `:position` is how far a curtain is closed, and
-  `:smoke` the state of a smoke alarm, such as `:normal` or `:smoke`.
+  `node_uid` names the node when it reports no unique id of its own. With
+  `only`, a list of attribute paths, `values` holds just the capabilities
+  read from those paths, such as those in the latest report.
   """
-  def readings(values) do
-    names =
+  def devices(values, node_uid, only \\ nil) do
+    node_uid = node_uid(values, node_uid)
+
+    bridged =
       for {{endpoint, @bridged_device_basic_information, @node_label}, name} <- values,
           into: %{},
           do: {endpoint, name}
 
     owners =
       for {{endpoint, @descriptor, @parts_list}, parts} <- values,
-          Map.has_key?(names, endpoint),
+          Map.has_key?(bridged, endpoint),
           part <- parts,
-          into: %{},
+          into: Map.new(bridged, fn {endpoint, _name} -> {endpoint, endpoint} end),
           do: {part, endpoint}
 
-    Enum.reduce(values, %{}, fn {{endpoint, cluster, attribute}, value}, devices ->
-      case @by_attribute[{cluster, attribute}] do
-        nil ->
-          devices
+    node = %{
+      uid: node_uid,
+      name: values[{0, @basic_information, @product_name}],
+      via: nil,
+      reachable: nil
+    }
 
-        {key, unit} ->
-          owner = Map.get(owners, endpoint, endpoint)
-          device = Map.get(devices, owner, %{name: names[owner]})
-          Map.put(devices, owner, Map.put(device, key, convert(unit, value)))
+    devices =
+      Map.new(bridged, fn {endpoint, name} ->
+        uid =
+          values[{endpoint, @bridged_device_basic_information, @unique_id}] ||
+            "#{node_uid}-#{endpoint}"
+
+        reachable = values[{endpoint, @bridged_device_basic_information, @reachable}]
+        {endpoint, %{uid: uid, name: name, via: node_uid, reachable: reachable}}
+      end)
+      |> Map.put(:node, node)
+
+    # shortcut: a node with two endpoints measuring the same kind outside a
+    # bridge shows one of them; give keys an endpoint suffix when one does.
+    found =
+      for {{endpoint, cluster, attribute}, value} <- values,
+          {kind, ^cluster, ^attribute, unit} <- @capabilities,
+          reduce: %{} do
+        found ->
+          owner = Map.get(owners, endpoint, :node)
+          read? = only == nil or {endpoint, cluster, attribute} in only
+          entry = {kind, read?, convert(unit, value)}
+          Map.update(found, owner, [entry], &[entry | &1])
       end
-    end)
+
+    for {owner, device} <- devices do
+      entries = Map.get(found, owner, [])
+      kinds = MapSet.new(entries, fn {kind, _read?, _value} -> kind end)
+
+      capabilities =
+        for {kind, _cluster, _attribute, _unit} <- @capabilities,
+            kind in kinds,
+            do: %{key: kind, kind: kind}
+
+      values = for {kind, true, value} <- entries, into: %{}, do: {kind, value}
+      Map.merge(device, %{capabilities: capabilities, values: values})
+    end
   end
 
-  defp convert(:smoke_state, value), do: Map.get(@smoke_states, value, :unknown)
+  @doc "The node's own unique id when it reports one, otherwise `fallback`."
+  def node_uid(values, fallback), do: values[{0, @basic_information, @unique_id}] || fallback
+
   defp convert(_unit, nil), do: nil
   defp convert(:hundredths, value), do: value / 100
-  defp convert(:half_percent, value), do: round(value / 2)
+  defp convert(:ten_thousandths, value), do: value / 10_000
+  defp convert(:closed_ten_thousandths, value), do: Float.round(1 - value / 10_000, 4)
+  defp convert(:half_percent, value), do: value / 200
+  defp convert({:in, states}, value), do: value in states
 end
