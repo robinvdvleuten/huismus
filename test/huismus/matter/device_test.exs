@@ -47,7 +47,7 @@ defmodule Huismus.Matter.DeviceTest do
              uid: "lumi.00158d0000000001",
              via: "node",
              reachable: true,
-             capabilities: [%{key: "position"}, %{key: "battery"}],
+             capabilities: [%{key: "position", settable: false}, %{key: "battery"}],
              values: %{"position" => 0.08, "battery" => 0.42}
            } = devices["Aqara Roller Shade Driver E1"]
 

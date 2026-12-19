@@ -54,6 +54,47 @@ defmodule Huismus.Home do
   def remove_entry(entry), do: GenServer.call(__MODULE__, {:remove_entry, entry})
 
   @doc """
+  Sets capabilities of a device, as `%{key => value}`, through the
+  integration it belongs to. Every value is checked first; when one fails,
+  nothing is sent. Runs in the caller, so a slow device never blocks the core.
+  """
+  def command(device_id, values) do
+    with {:ok, device} <- find(device_id),
+         :ok <- check_command(device, values) do
+      Huismus.Integration.get(device.entry).command(device.uid, values)
+    end
+  end
+
+  defp find(device_id) do
+    case Enum.find(devices(), &(&1.id == device_id)) do
+      nil -> {:error, :unknown_device}
+      device -> {:ok, device}
+    end
+  end
+
+  defp check_command(device, values) do
+    Enum.find_value(values, :ok, fn {key, value} ->
+      capability = Enum.find(device.capabilities, &(&1.key == key))
+
+      cond do
+        capability == nil or capability.kind == nil -> {:error, :unknown_capability}
+        not settable?(capability) -> {:error, :not_settable}
+        value == nil -> {:error, :invalid_value}
+        not device.available -> {:error, :unavailable}
+        true -> command_value(Kind.check(capability.kind, capability, value))
+      end
+    end)
+  end
+
+  @doc "Whether a capability, as `devices/0` gives it, can be set."
+  def settable?(%{settable: settable}) when is_boolean(settable), do: settable
+  def settable?(%{kind: kind}), do: kind != nil and kind.settable
+
+  defp command_value(:ok), do: nil
+  defp command_value({:warn, reason}), do: {:error, reason}
+  defp command_value(error), do: error
+
+  @doc """
   Every device that is not removed. Each has its `status` (`:active` or
   `:missing`), `available`, which is false behind a hub that cannot be
   reached, and its capabilities with their `Kind` and `state`.

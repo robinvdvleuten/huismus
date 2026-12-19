@@ -13,6 +13,6 @@ defmodule HuismusWeb.Router do
   scope "/", HuismusWeb do
     pipe_through :browser
 
-    live "/", IthoLive
+    live "/", HomeLive
   end
 end

@@ -64,6 +64,17 @@ defmodule Huismus.Home.Kind do
       settable: true,
       ui: :slider
     },
+    %{
+      id: "fan_speed",
+      name: gettext_noop("Fan speed"),
+      type: :number,
+      unit: :ratio,
+      decimals: 0,
+      min: 0,
+      max: 1,
+      settable: true,
+      ui: :slider
+    },
     %{id: "smoke", name: gettext_noop("Smoke"), type: :boolean, ui: :alarm},
     %{
       id: "problem",
@@ -76,8 +87,21 @@ defmodule Huismus.Home.Kind do
 
   @by_id Map.new(@core, &{&1.id, Map.merge(@defaults, &1)})
 
-  @doc "The kind with `id`, or nil."
-  def get(id), do: Map.get(@by_id, id)
+  @doc """
+  The kind with `id`, or nil: a core kind, or one from the manifest of the
+  integration its prefix names.
+  """
+  def get(id) do
+    case String.split(id, ".", parts: 2) do
+      [_core] ->
+        Map.get(@by_id, id)
+
+      [prefix, _name] ->
+        with integration when integration != nil <- Huismus.Integration.get(prefix),
+             %{} = kind <- Enum.find(integration.manifest().kinds, &(&1.id == id)),
+             do: Map.merge(@defaults, kind)
+    end
+  end
 
   @doc """
   Checks a reported value against `kind`, narrowed by `capability`.

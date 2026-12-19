@@ -1,46 +1,67 @@
 defmodule Huismus.BrokerTest do
-  # The broker listens on one fixed port and Huismus.Itho is shared.
+  # The broker listens on one fixed port, and Huismus.Itho and Huismus.Home
+  # are shared.
   use ExUnit.Case, async: false
 
   import Huismus.MqttCase
 
-  @status ~s|{"temp":21.4,"hum":48.2,"Fan speed (rpm)":1020}|
+  alias Huismus.Home
+
+  @deviceinfo ~s|{"itho_devtype":"CVE-Silent","add-on_hwid":"58:2A:BD:00:00:01"}|
+  @status ~s|{"Temperature":21.4,"RelativeHumidity":48.2,"Speed status":30.5,"Fan speed (rpm)":1020,"Filter dirty":0,"CO2level (ppm)":"not available"}|
 
   setup do
+    Home.subscribe()
     Huismus.Itho.subscribe()
+    on_exit(fn -> Home.remove_entry("itho") end)
   end
 
-  test "keeps what the add-on publishes" do
+  defp itho, do: Enum.find(Home.devices(), &(&1.entry == "itho"))
+
+  defp values(device),
+    do: for(c <- device.capabilities, c.state, into: %{}, do: {c.key, c.state.value})
+
+  test "announces the unit and reports what the add-on publishes" do
     {:ok, addon} = connect()
     disconnect_on_exit(addon)
 
-    :ok = MqttX.Client.publish(addon, "itho/ithostatus", @status)
-    assert_receive {:itho, %{status: %{"temp" => 21.4, "Fan speed (rpm)" => 1020}}}
+    :ok = MqttX.Client.publish(addon, "itho/deviceinfo", @deviceinfo)
+    assert_receive {:device_updated, id}
 
-    :ok = MqttX.Client.publish(addon, "itho/state", "120")
-    assert_receive {:itho, %{state: 120}}
+    :ok = MqttX.Client.publish(addon, "itho/ithostatus", @status)
+    assert_receive {:state_changed, %{device_id: ^id, key: "temperature", new: 21.4}}
+
+    assert %{name: "Itho CVE-Silent"} = device = itho()
+
+    assert values(device) == %{
+             "temperature" => 21.4,
+             "humidity" => 0.482,
+             "fan_speed" => 0.305,
+             "fan_rpm" => 1020,
+             "filter_dirty" => false
+           }
   end
 
   test "survives a payload that is not text" do
     {:ok, addon} = connect()
     disconnect_on_exit(addon)
 
-    :ok = MqttX.Client.publish(addon, "itho/state", <<255, 0>>)
-    assert_receive {:itho, %{log: [%{topic: "itho/state", payload: <<255, 0>>} | _]}}
-
-    :ok = MqttX.Client.publish(addon, "itho/state", "121")
-    assert_receive {:itho, %{state: 121}}
+    :ok = MqttX.Client.publish(addon, "itho/deviceinfo", <<255, 0>>)
+    assert_receive {:itho, %{log: [%{topic: "itho/deviceinfo", payload: <<255, 0>>} | _]}}
   end
 
-  test "marks the add-on offline when its connection drops" do
+  test "marks the unit unavailable when the add-on's connection drops" do
     Process.flag(:trap_exit, true)
     {:ok, addon} = connect(will_topic: "itho/lwt", will_payload: "offline", will_retain: true)
 
+    :ok = MqttX.Client.publish(addon, "itho/deviceinfo", @deviceinfo)
     :ok = MqttX.Client.publish(addon, "itho/lwt", "online")
     assert_receive {:itho, %{online: true}}
+    assert itho().available
 
     Process.exit(addon, :kill)
-    assert_receive {:itho, %{online: false}}, 1_000
+    assert_receive {:availability_changed, %{available: false}}, 1_000
+    refute itho().available
   end
 
   test "refuses a wrong password, a wrong username and no credentials" do

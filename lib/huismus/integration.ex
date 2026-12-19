@@ -1,0 +1,32 @@
+defmodule Huismus.Integration do
+  @moduledoc """
+  What an integration gives the core, next to the messages it sends to
+  `Huismus.Home` (`announce/2`, `synced/2`, `report/4`, `available/3`).
+
+  Its manifest names it and lists its own kinds, such as `itho.fan_rpm`,
+  and the LiveView of its own section on the page, such as Matter pairing.
+  """
+
+  @type manifest :: %{
+          id: String.t(),
+          name: String.t(),
+          contract: pos_integer(),
+          kinds: [map()],
+          section: module() | nil
+        }
+
+  @callback manifest() :: manifest()
+
+  @doc """
+  Sets capabilities of the device with `uid`, as `%{key => value}`. The core
+  has validated the values. Returns `:ok` once the device took them.
+  """
+  @callback command(uid :: String.t(), values :: map()) :: :ok | {:error, term()}
+
+  @integrations [Huismus.Itho, Huismus.Matter]
+
+  def all, do: @integrations
+
+  @doc "The integration whose manifest has `id`, or nil."
+  def get(id), do: Enum.find(@integrations, &(&1.manifest().id == id))
+end

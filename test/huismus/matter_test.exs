@@ -20,10 +20,11 @@ defmodule Huismus.MatterTest do
 
   test "pairs from the page, follows the humidity and unpairs", %{conn: conn, code: code} do
     Home.subscribe()
+    {:ok, matter, _html} = live_isolated(conn, HuismusWeb.MatterLive)
     {:ok, view, _html} = live(conn, ~p"/")
 
-    view |> form("#pair-form", setup_code: code) |> render_submit()
-    assert render_async(view, 10_000) =~ "Paired as node"
+    matter |> form("#pair-form", setup_code: code) |> render_submit()
+    assert render_async(matter, 10_000) =~ "Paired as node"
 
     # A sensor outside a bridge: its measurements belong to the node.
     assert_receive {:state_changed, %{key: "humidity", new: 0.5, device_id: id}}, 5_000
@@ -41,8 +42,8 @@ defmodule Huismus.MatterTest do
     assert_receive {:device_updated, ^id}, 5_000
     assert [%{id: ^id, capabilities: [%{state: %{value: 0.618}}]}] = Home.devices()
 
-    view |> element("#unpair") |> render_click()
-    assert render_async(view, 10_000) =~ "Unpaired."
+    matter |> element("#unpair") |> render_click()
+    assert render_async(matter, 10_000) =~ "Unpaired."
     assert Matter.device() == nil
     assert Home.devices() == []
 
@@ -52,7 +53,7 @@ defmodule Huismus.MatterTest do
   end
 
   test "refuses a setup code that is not valid", %{conn: conn} do
-    {:ok, view, _html} = live(conn, ~p"/")
+    {:ok, view, _html} = live_isolated(conn, HuismusWeb.MatterLive)
     view |> form("#pair-form", setup_code: "1234-567-8901") |> render_submit()
     assert render_async(view, 1_000) =~ "not a valid 11-digit setup code"
     assert Matter.device() == nil

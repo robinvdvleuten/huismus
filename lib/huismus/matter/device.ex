@@ -109,10 +109,12 @@ defmodule Huismus.Matter.Device do
       entries = Map.get(found, owner, [])
       kinds = MapSet.new(entries, fn {kind, _read?, _value} -> kind end)
 
+      # shortcut: no commands yet, so nothing is settable; curtains need
+      # commands sent over the subscription's session first.
       capabilities =
         for {kind, _cluster, _attribute, _unit} <- @capabilities,
             kind in kinds,
-            do: %{key: kind, kind: kind}
+            do: %{key: kind, kind: kind, settable: false}
 
       values = for {kind, true, value} <- entries, into: %{}, do: {kind, value}
       Map.merge(device, %{capabilities: capabilities, values: values})

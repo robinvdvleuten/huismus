@@ -16,7 +16,7 @@ msgstr ""
 msgid "Battery"
 msgstr ""
 
-#: lib/huismus_web/live/itho_live.ex:208
+#: lib/huismus_web/live/home_live.ex:57
 #, elixir-autogen, elixir-format
 msgid "Devices"
 msgstr ""
@@ -26,12 +26,12 @@ msgstr ""
 msgid "Humidity"
 msgstr ""
 
-#: lib/huismus_web/live/itho_live.ex:216
+#: lib/huismus_web/live/home_live.ex:66
 #, elixir-autogen, elixir-format
 msgid "Missing"
 msgstr ""
 
-#: lib/huismus_web/live/itho_live.ex:210
+#: lib/huismus_web/live/home_live.ex:59
 #, elixir-autogen, elixir-format
 msgid "No devices yet."
 msgstr ""
@@ -41,12 +41,12 @@ msgstr ""
 msgid "Open"
 msgstr ""
 
-#: lib/huismus/home/kind.ex:70
+#: lib/huismus/home/kind.ex:81
 #, elixir-autogen, elixir-format
 msgid "Problem"
 msgstr ""
 
-#: lib/huismus/home/kind.ex:67
+#: lib/huismus/home/kind.ex:78
 #, elixir-autogen, elixir-format
 msgid "Smoke"
 msgstr ""
@@ -56,22 +56,54 @@ msgstr ""
 msgid "Temperature"
 msgstr ""
 
-#: lib/huismus_web/live/itho_live.ex:213
+#: lib/huismus_web/live/home_live.ex:62
 #, elixir-autogen, elixir-format
 msgid "Unnamed device"
 msgstr ""
 
-#: lib/huismus_web/live/itho_live.ex:219
+#: lib/huismus_web/live/home_live.ex:69
 #, elixir-autogen, elixir-format
 msgid "Unreachable"
 msgstr ""
 
-#: lib/huismus_web/live/itho_live.ex:295
+#: lib/huismus_web/live/home_live.ex:119
 #, elixir-autogen, elixir-format
 msgid "no"
 msgstr ""
 
-#: lib/huismus_web/live/itho_live.ex:294
+#: lib/huismus_web/live/home_live.ex:118
 #, elixir-autogen, elixir-format
 msgid "yes"
+msgstr ""
+
+#: lib/huismus_web/live/home_live.ex:43
+#, elixir-autogen, elixir-format
+msgid "Enter a number."
+msgstr ""
+
+#: lib/huismus/home/kind.ex:69
+#: lib/huismus/itho.ex:29
+#, elixir-autogen, elixir-format
+msgid "Fan speed"
+msgstr ""
+
+#: lib/huismus/itho.ex:38
+#, elixir-autogen, elixir-format
+msgid "Filter dirty"
+msgstr ""
+
+#: lib/huismus_web/live/home_live.ex:50
+#, elixir-autogen, elixir-format
+msgid "Not set: %{reason}"
+msgstr ""
+
+#: lib/huismus_web/live/home_live.ex:49
+#, elixir-autogen, elixir-format
+msgid "That value is out of range."
+msgstr ""
+
+#: lib/huismus_web/live/home_live.ex:47
+#: lib/huismus_web/live/home_live.ex:48
+#, elixir-autogen, elixir-format
+msgid "The device cannot be reached."
 msgstr ""

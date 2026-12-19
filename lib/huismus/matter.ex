@@ -7,6 +7,8 @@ defmodule Huismus.Matter do
   the device from the caller's process; this process only keeps the file and
   the subscription in step, so the page stays responsive meanwhile.
   """
+  @behaviour Huismus.Integration
+
   use GenServer
 
   require Logger
@@ -17,6 +19,13 @@ defmodule Huismus.Matter do
   @supervisor Huismus.Matter.Supervisor
 
   def start_link(_opts), do: GenServer.start_link(__MODULE__, nil, name: __MODULE__)
+
+  @impl Huismus.Integration
+  def manifest,
+    do: %{id: "matter", name: "Matter", contract: 1, kinds: [], section: HuismusWeb.MatterLive}
+
+  @impl Huismus.Integration
+  def command(_uid, _values), do: {:error, :not_settable}
 
   @doc "The paired device, `%{node_id: id, fabric_index: index}`, or nil."
   def device, do: fabric().device
