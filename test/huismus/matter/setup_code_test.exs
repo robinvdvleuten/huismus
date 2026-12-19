@@ -3,13 +3,10 @@ defmodule Huismus.Matter.SetupCodeTest do
 
   alias Huismus.Matter.SetupCode
 
-  test "reads the passcode and short discriminator from a manual code" do
-    code = MatterEx.SetupPayload.manual_pairing_code(discriminator: 0xA00, passcode: 20_202_021)
+  test "reads the passcode and short discriminator, with the dashes and spaces apps print" do
+    assert SetupCode.parse("34970112332") ==
+             {:ok, %{passcode: 20_202_021, short_discriminator: 0xF}}
 
-    assert {:ok, %{passcode: 20_202_021, short_discriminator: 0xA}} = SetupCode.parse(code)
-  end
-
-  test "accepts the dashes and spaces apps print" do
     assert {:ok, %{passcode: 20_202_021}} = SetupCode.parse("3497-011-2332")
     assert {:ok, %{passcode: 20_202_021}} = SetupCode.parse("3497 011 2332")
   end

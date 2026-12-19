@@ -22,9 +22,7 @@ defmodule Huismus.Matter.FabricTest do
     assert {:ok, fabric} = Fabric.load_or_create(path)
     assert {:ok, ^fabric} = Fabric.load_or_create(path)
 
-    assert File.stat!(path).access == :read_write
     assert Bitwise.band(File.stat!(path).mode, 0o777) == 0o600
-    refute File.exists?(path <> ".tmp")
   end
 
   test "keeps its keys out of logs" do

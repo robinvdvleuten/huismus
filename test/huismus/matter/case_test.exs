@@ -12,7 +12,7 @@ defmodule Huismus.Matter.CASETest do
     {:ok, %{node_id: node_id}} =
       Commissioner.commission({127, 0, 0, 1}, port, @passcode, Fabric.new())
 
-    assert {:error, _reason} =
+    assert {:error, :decryption_failed} =
              CASE.establish({127, 0, 0, 1}, port, Fabric.new(), node_id, attempt_timeout: 100)
   end
 end

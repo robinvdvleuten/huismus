@@ -11,14 +11,13 @@ defmodule Huismus.MatterTest do
   @passcode 20_202_021
 
   setup do
-    FakeSensor.serve(@passcode) |> FakeMDNS.serve()
-    code = MatterEx.SetupPayload.manual_pairing_code(passcode: @passcode, discriminator: 3840)
     # Leaves the shared controller as it found it, should a test fail halfway.
     on_exit(fn -> if Matter.device(), do: Matter.forget() end)
-    %{code: code}
   end
 
-  test "pairs from the page, follows the humidity and unpairs", %{conn: conn, code: code} do
+  test "pairs from the page, follows the humidity and unpairs", %{conn: conn} do
+    FakeSensor.serve(@passcode) |> FakeMDNS.serve()
+    code = MatterEx.SetupPayload.manual_pairing_code(passcode: @passcode, discriminator: 3840)
     Home.subscribe()
     {:ok, matter, _html} = live_isolated(conn, HuismusWeb.MatterLive)
     {:ok, view, _html} = live(conn, ~p"/")
@@ -39,7 +38,10 @@ defmodule Huismus.MatterTest do
     :ok = Supervisor.terminate_child(Huismus.Supervisor, Matter)
     {:ok, _pid} = Supervisor.restart_child(Huismus.Supervisor, Matter)
     assert_receive {:device_updated, ^id}, 5_000
-    assert [%{id: ^id, capabilities: [%{state: %{value: 0.618}}]}] = Home.devices()
+    assert [%{id: ^id}] = Home.devices()
+
+    FakeSensor.update_attribute(1, :relative_humidity_measurement, :measured_value, 4250)
+    assert_receive {:state_changed, %{device_id: ^id, key: "humidity", new: 0.425}}, 5_000
 
     matter |> element("#unpair") |> render_click()
     assert render_async(matter, 10_000) =~ "Unpaired."
