@@ -48,20 +48,23 @@ defmodule Huismus.BrokerTest do
     disconnect_on_exit(addon)
 
     :ok = MqttX.Client.publish(addon, "itho/deviceinfo", <<255, 0>>)
-    assert_receive {:itho, %{log: [%{topic: "itho/deviceinfo", payload: <<255, 0>>} | _]}}
+    :ok = MqttX.Client.publish(addon, "itho/lwt", "online")
+    assert_receive {:itho, %{online: true}}
   end
 
   test "marks the unit unavailable when the add-on's connection drops" do
     Process.flag(:trap_exit, true)
     {:ok, addon} = connect(will_topic: "itho/lwt", will_payload: "offline", will_retain: true)
 
-    :ok = MqttX.Client.publish(addon, "itho/deviceinfo", @deviceinfo)
+    # In the add-on's order: online first, then what it is.
     :ok = MqttX.Client.publish(addon, "itho/lwt", "online")
-    assert_receive {:itho, %{online: true}}
+    :ok = MqttX.Client.publish(addon, "itho/deviceinfo", @deviceinfo)
+    assert_receive {:device_updated, _id}
+    %{id: id} = itho()
     assert itho().available
 
     Process.exit(addon, :kill)
-    assert_receive {:availability_changed, %{available: false}}, 1_000
+    assert_receive {:availability_changed, %{device_id: ^id, available: false}}, 1_000
     refute itho().available
   end
 

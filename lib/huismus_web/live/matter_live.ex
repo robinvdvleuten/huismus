@@ -1,6 +1,7 @@
 defmodule HuismusWeb.MatterLive do
   @moduledoc """
-  The Matter integration's section of the page: pairing and unpairing.
+  The Matter integration's section of the integrations page: pairing and
+  unpairing.
   """
   use HuismusWeb, :live_view
 
@@ -74,7 +75,6 @@ defmodule HuismusWeb.MatterLive do
   def render(assigns) do
     ~H"""
     <section class="space-y-3">
-      <h2 class="font-semibold">Matter</h2>
       <.flash kind={:info} flash={@flash} id="matter-flash-info" />
       <.flash kind={:error} flash={@flash} id="matter-flash-error" />
       <form :if={!@device} id="pair-form" phx-submit="pair" class="flex gap-2">

@@ -29,11 +29,13 @@ defmodule HuismusWeb.Layouts do
     ~H"""
     <header class="navbar px-4 sm:px-6 lg:px-8">
       <div class="flex-1">
-        <a href="/" class="text-sm font-semibold">Huismus</a>
+        <.link navigate={~p"/"} class="text-sm font-semibold">Huismus</.link>
       </div>
-      <div class="flex-none">
+      <nav class="flex flex-none items-center gap-4 text-sm">
+        <.link navigate={~p"/"}>{gettext("Devices")}</.link>
+        <.link navigate={~p"/integrations"}>{gettext("Integrations")}</.link>
         <.theme_toggle />
-      </div>
+      </nav>
     </header>
 
     <main class="px-4 py-10 sm:px-6 lg:px-8">

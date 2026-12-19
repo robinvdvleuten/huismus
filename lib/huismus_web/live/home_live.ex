@@ -1,23 +1,16 @@
 defmodule HuismusWeb.HomeLive do
   @moduledoc """
   Shows every device in `Huismus.Home`, with a control for each capability
-  that can be set, followed by each integration's own section.
+  that can be set.
   """
   use HuismusWeb, :live_view
 
-  alias Huismus.{Home, Integration}
+  alias Huismus.Home
 
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket), do: Home.subscribe()
-
-    sections =
-      for integration <- Integration.all(),
-          manifest = integration.manifest(),
-          manifest.section,
-          do: %{id: manifest.id, module: manifest.section}
-
-    {:ok, assign(socket, devices: devices(), sections: sections)}
+    {:ok, assign(socket, devices: devices())}
   end
 
   @impl true
@@ -57,6 +50,7 @@ defmodule HuismusWeb.HomeLive do
         <h2 class="font-semibold">{gettext("Devices")}</h2>
         <p :if={@devices == []} class="text-sm text-base-content/70">
           {gettext("No devices yet.")}
+          <.link navigate={~p"/integrations"} class="link">{gettext("Add one under Integrations.")}</.link>
         </p>
         <.list>
           <:item :for={device <- @devices} title={device.name || gettext("Unnamed device")}>
@@ -101,10 +95,6 @@ defmodule HuismusWeb.HomeLive do
           </:item>
         </.list>
       </section>
-
-      <div :for={section <- @sections} class="pt-6">
-        {live_render(@socket, section.module, id: section.id)}
-      </div>
     </Layouts.app>
     """
   end

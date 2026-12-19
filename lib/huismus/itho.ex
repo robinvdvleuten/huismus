@@ -4,22 +4,21 @@ defmodule Huismus.Itho do
   which publishes to Huismus's MQTT broker.
 
   It announces the unit to `Huismus.Home` from `itho/deviceinfo`, reports
-  `itho/ithostatus` and takes its availability from `itho/lwt`. It also
-  keeps the latest messages, broadcast as `{:itho, itho}` for its section of
-  the page.
+  `itho/ithostatus` and takes its availability from `itho/lwt`. Whether the
+  add-on is online and when it last published are broadcast as
+  `{:itho, itho}`, for its section of the integrations page.
   """
   @behaviour Huismus.Integration
 
   use Agent
   use Gettext, backend: Huismus.Gettext
 
+  require Logger
+
   alias Huismus.Home
 
   @entry "itho"
   @pubsub_topic "itho"
-  @log_size 50
-  # The add-on cuts longer commands off.
-  @max_command_bytes 1023
   # The add-on sets the speed on a scale of 0 to 255.
   @speed_steps 255
 
@@ -64,24 +63,24 @@ defmodule Huismus.Itho do
     }
   end
 
+  # Only fan_speed is settable, so the core sends nothing else.
   @impl Huismus.Integration
   def command(_uid, %{"fan_speed" => speed}),
     do: send_command(%{"speed" => round(speed * @speed_steps)})
 
   def start_link(_opts) do
-    Agent.start_link(fn -> %{uid: nil, online: nil, log: []} end, name: __MODULE__)
+    Agent.start_link(fn -> %{uid: nil, online: nil, last_seen: nil} end, name: __MODULE__)
   end
 
   def get, do: Agent.get(__MODULE__, & &1)
 
   def subscribe, do: Phoenix.PubSub.subscribe(Huismus.PubSub, @pubsub_topic)
 
-  @doc "Records a message on `topic`, from the add-on or to it."
+  @doc "Records a message the add-on published on `topic`."
   def record(topic, payload) do
     itho =
       Agent.get_and_update(__MODULE__, fn itho ->
-        message = %{at: NaiveDateTime.local_now(), topic: topic, payload: payload}
-        itho = %{remember(itho, topic, payload) | log: Enum.take([message | itho.log], @log_size)}
+        itho = %{remember(itho, topic, payload) | last_seen: NaiveDateTime.local_now()}
         {itho, itho}
       end)
 
@@ -89,30 +88,24 @@ defmodule Huismus.Itho do
     Phoenix.PubSub.broadcast(Huismus.PubSub, @pubsub_topic, {:itho, itho})
   end
 
-  @doc """
-  Sends `command`, such as `%{"speed" => 120}`, to the add-on as it is.
-
-  Returns `{:error, :offline}` when the add-on is not connected, and
-  `{:error, {:too_long, max_bytes}}` for a command the add-on would cut off.
-  """
-  def send_command(command) when is_map(command) do
+  defp send_command(command) do
     payload = JSON.encode!(command)
 
-    with :ok <- check_size(payload),
-         {:ok, count} when count > 0 <-
-           MqttX.Server.deliver(Huismus.Broker, "itho/cmd", payload, %{qos: 0}) do
-      record("itho/cmd", payload)
-    else
-      {:ok, 0} -> {:error, :offline}
-      error -> error
+    case MqttX.Server.deliver(Huismus.Broker, "itho/cmd", payload, %{qos: 0}) do
+      {:ok, 0} ->
+        {:error, :offline}
+
+      {:ok, _count} ->
+        Logger.info("itho/cmd #{payload}")
+        :ok
+
+      error ->
+        error
     end
   end
 
   @doc "A payload as text to show, or inspected when it is not printable."
   def printable(payload), do: if(String.printable?(payload), do: payload, else: inspect(payload))
-
-  defp check_size(payload) when byte_size(payload) <= @max_command_bytes, do: :ok
-  defp check_size(_payload), do: {:error, {:too_long, @max_command_bytes}}
 
   defp remember(itho, "itho/lwt", payload), do: %{itho | online: payload == "online"}
 

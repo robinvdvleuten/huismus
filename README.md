@@ -11,8 +11,10 @@ Works now, through two integrations:
   (smoke, problem, battery) and curtain motors (position, read only for now).
 - **Itho**: an Itho Daalderop ventilation unit with the NRG.Watch add-on, which connects
   to Huismus's own MQTT broker. Huismus shows its fan speed, temperature, humidity, fan
-  rpm and filter state, and sets the fan speed with a slider. The Itho section also
-  takes any JSON command the add-on knows and shows its latest messages.
+  rpm and filter state, and sets the fan speed with a slider.
+
+The home page shows the devices; the Integrations page shows each integration's status,
+such as pairing for Matter and whether the Itho add-on is online.
 
 [docs/device-model.md](docs/device-model.md) describes the device model and the contract
 between the core and an integration.
@@ -53,7 +55,7 @@ nothing on the hub needs a reset.
 
 1. In the hub's app, turn on pairing with another Matter controller. For the Aqara app
    that gives an 11-digit setup code.
-2. Enter that code under Matter on the page and press Pair. Huismus finds the hub with
+2. Enter that code under Matter on the Integrations page and press Pair. Huismus finds the hub with
    mDNS, so this computer must be on the hub's network or get its mDNS through.
 
 Huismus keeps its Matter identity in one file, `fabric`, in its data dir:
@@ -69,7 +71,7 @@ side only; remove Huismus in the hub's app afterwards.
 
 The core is `Huismus.Home`; it knows no protocol. An integration announces devices,
 reports their values and takes commands through it, and has a manifest with its own
-kinds and its own section of the page (`Huismus.Integration`). See
+kinds and its own section of the Integrations page (`Huismus.Integration`). See
 [docs/device-model.md](docs/device-model.md).
 
 `mise run check` checks formatting, compiles without warnings and runs the tests.

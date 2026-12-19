@@ -16,7 +16,8 @@ msgstr ""
 msgid "Battery"
 msgstr ""
 
-#: lib/huismus_web/live/home_live.ex:57
+#: lib/huismus_web/components/layouts.ex:35
+#: lib/huismus_web/live/home_live.ex:50
 #, elixir-autogen, elixir-format
 msgid "Devices"
 msgstr ""
@@ -26,12 +27,12 @@ msgstr ""
 msgid "Humidity"
 msgstr ""
 
-#: lib/huismus_web/live/home_live.ex:66
+#: lib/huismus_web/live/home_live.ex:60
 #, elixir-autogen, elixir-format
 msgid "Missing"
 msgstr ""
 
-#: lib/huismus_web/live/home_live.ex:59
+#: lib/huismus_web/live/home_live.ex:52
 #, elixir-autogen, elixir-format
 msgid "No devices yet."
 msgstr ""
@@ -56,54 +57,89 @@ msgstr ""
 msgid "Temperature"
 msgstr ""
 
-#: lib/huismus_web/live/home_live.ex:62
+#: lib/huismus_web/live/home_live.ex:56
 #, elixir-autogen, elixir-format
 msgid "Unnamed device"
 msgstr ""
 
-#: lib/huismus_web/live/home_live.ex:69
+#: lib/huismus_web/live/home_live.ex:63
 #, elixir-autogen, elixir-format
 msgid "Unreachable"
 msgstr ""
 
-#: lib/huismus_web/live/home_live.ex:119
+#: lib/huismus_web/live/home_live.ex:109
 #, elixir-autogen, elixir-format
 msgid "no"
 msgstr ""
 
-#: lib/huismus_web/live/home_live.ex:118
+#: lib/huismus_web/live/home_live.ex:108
 #, elixir-autogen, elixir-format
 msgid "yes"
 msgstr ""
 
-#: lib/huismus_web/live/home_live.ex:43
+#: lib/huismus_web/live/home_live.ex:36
 #, elixir-autogen, elixir-format
 msgid "Enter a number."
 msgstr ""
 
 #: lib/huismus/home/kind.ex:69
-#: lib/huismus/itho.ex:29
+#: lib/huismus/itho.ex:28
 #, elixir-autogen, elixir-format
 msgid "Fan speed"
 msgstr ""
 
-#: lib/huismus/itho.ex:38
+#: lib/huismus/itho.ex:37
 #, elixir-autogen, elixir-format
 msgid "Filter dirty"
 msgstr ""
 
-#: lib/huismus_web/live/home_live.ex:50
+#: lib/huismus_web/live/home_live.ex:43
 #, elixir-autogen, elixir-format
 msgid "Not set: %{reason}"
 msgstr ""
 
-#: lib/huismus_web/live/home_live.ex:49
+#: lib/huismus_web/live/home_live.ex:42
 #, elixir-autogen, elixir-format
 msgid "That value is out of range."
 msgstr ""
 
-#: lib/huismus_web/live/home_live.ex:47
-#: lib/huismus_web/live/home_live.ex:48
+#: lib/huismus_web/live/home_live.ex:40
+#: lib/huismus_web/live/home_live.ex:41
 #, elixir-autogen, elixir-format
 msgid "The device cannot be reached."
+msgstr ""
+
+#: lib/huismus_web/live/home_live.ex:53
+#, elixir-autogen, elixir-format
+msgid "Add one under Integrations."
+msgstr ""
+
+#: lib/huismus_web/components/layouts.ex:36
+#, elixir-autogen, elixir-format
+msgid "Integrations"
+msgstr ""
+
+#: lib/huismus_web/live/itho_live.ex:27
+#, elixir-autogen, elixir-format
+msgid "Last message at %{time}"
+msgstr ""
+
+#: lib/huismus_web/live/itho_live.ex:38
+#, elixir-autogen, elixir-format
+msgid "Not seen yet"
+msgstr ""
+
+#: lib/huismus_web/live/itho_live.ex:37
+#, elixir-autogen, elixir-format
+msgid "Offline"
+msgstr ""
+
+#: lib/huismus_web/live/itho_live.ex:36
+#, elixir-autogen, elixir-format
+msgid "Online"
+msgstr ""
+
+#: lib/huismus_web/live/itho_live.ex:30
+#, elixir-autogen, elixir-format
+msgid "Point the add-on's MQTT settings at Huismus; see the README."
 msgstr ""

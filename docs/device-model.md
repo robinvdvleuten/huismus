@@ -158,7 +158,7 @@ in `Huismus.Integration.all/0`:
   name: String.t(),
   contract: pos_integer(), # the version of this contract it speaks: 1
   kinds: [map()],          # its own kinds, see section 2
-  section: module() | nil  # a LiveView for its own part of the page, such as pairing
+  section: module() | nil  # a LiveView for its part of the Integrations page, such as pairing
 }
 
 @callback command(uid :: String.t(), values :: map()) :: :ok | {:error, term()}
@@ -342,4 +342,4 @@ messages above.
 Media players, camera streams, notifications and rich data sets such as
 weather forecasts do not fit "a device is a list of values". They get their
 own concepts when needed; until then an integration may offer them in its
-own section of the page.
+own section of the Integrations page.
