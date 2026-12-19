@@ -54,8 +54,6 @@ defmodule Huismus.MixProject do
        app: false,
        compile: false,
        depth: 1},
-      {:telemetry_metrics, "~> 1.0"},
-      {:telemetry_poller, "~> 1.0"},
       {:jason, "~> 1.2"},
       {:gettext, "~> 0.26"},
       {:bandit, "~> 1.5"},

@@ -1,8 +1,5 @@
 import Config
 
-config :huismus,
-  generators: [timestamp_type: :utc_datetime]
-
 config :huismus, HuismusWeb.Endpoint,
   url: [host: "localhost"],
   adapter: Bandit.PhoenixAdapter,

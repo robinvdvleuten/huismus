@@ -6,7 +6,7 @@ defmodule Huismus.Application do
   @impl true
   def start(_type, _args) do
     children =
-      [HuismusWeb.Telemetry, {Phoenix.PubSub, name: Huismus.PubSub}, Huismus.Home] ++
+      [{Phoenix.PubSub, name: Huismus.PubSub}, Huismus.Home] ++
         Huismus.Integration.all() ++ [HuismusWeb.Endpoint]
 
     Supervisor.start_link(children, strategy: :one_for_one, name: Huismus.Supervisor)
