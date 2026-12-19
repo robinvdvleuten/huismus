@@ -51,13 +51,11 @@ defmodule Huismus.Matter.Commissioner do
   def remove(address, port, %Fabric{} = fabric, device, opts \\ []) do
     with {:ok, channel} <- CASE.establish(address, port, fabric, device.node_id, opts) do
       close_after(channel, fn channel ->
-        case invoke(channel, @operational_credentials, @remove_fabric, %{
-               0 => {:uint, device.fabric_index}
-             }) do
-          {:ok, _channel, %{0 => 0}} -> :ok
-          {:ok, _channel, response} -> {:error, {:refused, response}}
-          {:error, reason} -> {:error, reason}
-        end
+        fields = %{0 => {:uint, device.fabric_index}}
+
+        with {:ok, _channel, _response} <-
+               invoke_checked(channel, @operational_credentials, @remove_fabric, fields),
+             do: :ok
       end)
     end
   end
@@ -70,19 +68,17 @@ defmodule Huismus.Matter.Commissioner do
 
   # Disarms the fail-safe, so the device keeps what it got.
   defp complete(channel) do
-    case invoke(channel, @general_commissioning, @commissioning_complete, %{}) do
-      {:ok, _channel, %{0 => 0}} -> :ok
-      {:ok, _channel, response} -> {:error, {:refused, response}}
-      {:error, reason} -> {:error, reason}
-    end
+    with {:ok, _channel, _response} <-
+           invoke_checked(channel, @general_commissioning, @commissioning_complete, %{}),
+         do: :ok
   end
 
   defp add_to_fabric(channel, fabric) do
     node_id = Fabric.new_node_id()
     nonce = :crypto.strong_rand_bytes(32)
 
-    with {:ok, channel, %{0 => 0}} <-
-           invoke(channel, @general_commissioning, @arm_fail_safe, %{
+    with {:ok, channel, _response} <-
+           invoke_checked(channel, @general_commissioning, @arm_fail_safe, %{
              0 => {:uint, @fail_safe_seconds},
              1 => {:uint, 0}
            }),
@@ -93,8 +89,8 @@ defmodule Huismus.Matter.Commissioner do
            invoke(channel, @operational_credentials, @add_trusted_root_certificate, %{
              0 => {:bytes, fabric.root_cert}
            }),
-         {:ok, _channel, %{0 => 0, 1 => fabric_index}} <-
-           invoke(channel, @operational_credentials, @add_noc, %{
+         {:ok, _channel, %{1 => fabric_index}} <-
+           invoke_checked(channel, @operational_credentials, @add_noc, %{
              0 => {:bytes, Fabric.issue_noc(fabric, public_key, node_id)},
              2 => {:bytes, fabric.ipk},
              3 => {:uint, fabric.node_id},
@@ -109,6 +105,15 @@ defmodule Huismus.Matter.Commissioner do
 
   defp invoke(channel, cluster, command, fields),
     do: Interaction.invoke(channel, 0, cluster, command, fields)
+
+  # Commands with a response put their status in field 0; 0 is success.
+  defp invoke_checked(channel, cluster, command, fields) do
+    case invoke(channel, cluster, command, fields) do
+      {:ok, channel, %{0 => 0} = response} -> {:ok, channel, response}
+      {:ok, _channel, response} -> {:error, {:refused, response}}
+      {:error, reason} -> {:error, reason}
+    end
+  end
 
   # The device signs a new key pair's CSR together with our nonce.
   defp csr_public_key(elements, nonce) do
