@@ -13,7 +13,7 @@ defmodule Huismus.Matter.Interaction do
   Returns the response fields, which are empty for commands that answer with
   a status only.
   """
-  def invoke(%Channel{} = channel, endpoint, cluster, command, fields \\ %{}) do
+  def invoke(%Channel{} = channel, endpoint, cluster, command, fields) do
     request = %IM.InvokeRequest{
       invoke_requests: [
         %{path: %{endpoint: endpoint, cluster: cluster, command: command}, fields: fields}

@@ -9,8 +9,7 @@ defmodule HuismusWeb.MatterLive do
 
   @impl true
   def mount(_params, _session, socket) do
-    {:ok, assign(socket, device: Matter.device(), busy: false, unpair_failed: false),
-     layout: false}
+    {:ok, assign(socket, device: Matter.device(), busy: false, unpair_failed: false)}
   end
 
   @impl true

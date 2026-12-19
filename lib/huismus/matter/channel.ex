@@ -21,8 +21,8 @@ defmodule Huismus.Matter.Channel do
     :counter,
     :session,
     :last_received,
-    ack: nil,
-    attempt_timeout: 1_000
+    :attempt_timeout,
+    ack: nil
   ]
 
   # Matter allows a message 5 transmissions in all.

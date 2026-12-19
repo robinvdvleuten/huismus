@@ -35,10 +35,10 @@ defmodule Huismus.Matter.Commissioner do
   # checked; the setup code already shows this is the device the user means.
   # shortcut: no regulatory configuration, which only matters for devices that
   # still need a Wi-Fi or Thread network.
-  def commission(address, port, passcode, %Fabric{} = fabric, opts \\ []) do
-    with {:ok, channel} <- PASE.establish(address, port, passcode, opts),
+  def commission(address, port, passcode, %Fabric{} = fabric) do
+    with {:ok, channel} <- PASE.establish(address, port, passcode),
          {:ok, device} <- close_after(channel, &add_to_fabric(&1, fabric)),
-         {:ok, channel} <- CASE.establish(address, port, fabric, device.node_id, opts),
+         {:ok, channel} <- CASE.establish(address, port, fabric, device.node_id),
          :ok <- close_after(channel, &complete/1) do
       {:ok, device}
     end
@@ -48,8 +48,8 @@ defmodule Huismus.Matter.Commissioner do
   Removes Huismus's fabric from `device` at `address` and `port`. The device
   then forgets Huismus; other fabrics on it stay.
   """
-  def remove(address, port, %Fabric{} = fabric, device, opts \\ []) do
-    with {:ok, channel} <- CASE.establish(address, port, fabric, device.node_id, opts) do
+  def remove(address, port, %Fabric{} = fabric, device) do
+    with {:ok, channel} <- CASE.establish(address, port, fabric, device.node_id) do
       close_after(channel, fn channel ->
         fields = %{0 => {:uint, device.fabric_index}}
 

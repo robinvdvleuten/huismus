@@ -14,14 +14,7 @@ defmodule HuismusWeb.HomeLive do
   end
 
   @impl true
-  def handle_info({event, _change}, socket)
-      when event in [
-             :state_changed,
-             :availability_changed,
-             :device_updated,
-             :device_status_changed
-           ],
-      do: {:noreply, assign(socket, devices: devices())}
+  def handle_info(_home_event, socket), do: {:noreply, assign(socket, devices: devices())}
 
   @impl true
   def handle_event("set", %{"device" => id, "key" => key, "value" => raw}, socket) do

@@ -10,7 +10,7 @@ defmodule HuismusWeb.IthoLive do
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket), do: Itho.subscribe()
-    {:ok, assign(socket, itho: Itho.get()), layout: false}
+    {:ok, assign(socket, itho: Itho.get())}
   end
 
   @impl true
