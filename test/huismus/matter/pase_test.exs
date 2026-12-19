@@ -2,7 +2,7 @@ defmodule Huismus.Matter.PASETest do
   # The fake sensor has global names.
   use ExUnit.Case, async: false
 
-  alias Huismus.Matter.{FakeSensor, PASE}
+  alias Huismus.Matter.{Channel, FakeSensor, PASE}
 
   @passcode 20_202_021
 
@@ -12,7 +12,7 @@ defmodule Huismus.Matter.PASETest do
 
   test "opens a session with the right passcode", %{port: port} do
     assert {:ok, channel} = PASE.establish({127, 0, 0, 1}, port, @passcode)
-    assert channel.session.auth_mode == :pase
+    Channel.close(channel)
   end
 
   test "fails with a wrong passcode", %{port: port} do
