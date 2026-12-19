@@ -1,0 +1,345 @@
+# Device model and integration contract
+
+This document describes how Huismus sees devices and how an integration
+talks to the core. It describes what the code does now. Parts that are
+decided but not built yet are marked **(not built yet)**; section 7 lists
+them with the reason for each decision.
+
+Change this document in the same commit as a change to the contract.
+
+## 1. Terms
+
+| Term | Meaning | Example |
+|---|---|---|
+| **Integration** | Code that speaks one protocol or ecosystem. | `matter`, `itho` |
+| **Entry** | One configured instance of an integration: a hub, an account, a broker connection. | Huismus's Matter fabric |
+| **Device** | A product, a room or zone, or a service that the user thinks of as one thing. | A temperature sensor, a curtain motor, a ventilation unit |
+| **Capability** | One value of a device. | The sensor's temperature |
+| **Kind** | What a capability means: type, unit, range and how to show it. | `temperature` |
+| **State** | The latest value of a capability, with when it changed and when it was reported. | `0.7404` |
+| **Core** | `Huismus.Home`: it holds devices and state and routes commands. It knows no protocol. | |
+
+The core owns devices, identity and state. An integration owns its protocol
+and the device's private data, such as the Matter fabric.
+
+## 2. Kinds
+
+A kind is a map. `Huismus.Home.Kind` holds the core kinds and fills in the
+defaults; an integration lists its own kinds in its manifest (section 4).
+
+| Field | Meaning | Default |
+|---|---|---|
+| `id` | `"temperature"`, or `"<integration>.<name>"` for an integration's own kind | required |
+| `name` | Label to show, marked for translation with `gettext_noop` | required |
+| `type` | `:number`, `:boolean`, `:enum` or `:string` (`:event` and `:action` not built yet) | required |
+| `unit` | A canonical unit, see 2.1 | `nil` |
+| `decimals` | Decimals to show | `nil` |
+| `min`, `max`, `step` | Range of a number | `nil` |
+| `values` | Allowed values of an `:enum` | `nil` |
+| `settable` | Whether capabilities of this kind can be set, unless the capability says otherwise | `false` |
+| `state_class` | `:measurement`, `:total` or `:total_increasing`, for history later | `nil` |
+| `category` | `:default`, `:config` (a device setting) or `:diagnostic` (shown less prominently) | `:default` |
+| `sensitive` | Never log, broadcast or store the value in the clear **(not built yet)** | `false` |
+| `ui` | `:sensor`, `:alarm` or `:slider` | `:sensor` |
+
+Rules:
+
+- A released kind never changes meaning: not its type, unit, scale or
+  values. If that must change, add a new kind and migrate stored data.
+- A kind of an integration has the integration's id as prefix, so two
+  integrations never clash and the core finds the manifest it comes from.
+
+### 2.1 Canonical units
+
+Every value is stored and exchanged in one form. An integration converts at
+its boundary; the page converts only for display.
+
+| Unit | Stored as | Shown as |
+|---|---|---|
+| `:ratio` | 0–1 | % |
+| `:celsius` | degrees Celsius | °C |
+| `:rpm` | revolutions per minute | rpm |
+
+Every percentage is a `:ratio`, for measurements and controls alike:
+humidity 74.04 % is `0.7404`, a curtain that is fully open is `1`. A device
+with steps, such as a 0–255 fan speed, declares `step` on its capability,
+and the integration rounds to the nearest step when it sends a command.
+
+### 2.2 Core kinds
+
+| id | type | unit | range | settable | category | ui |
+|---|---|---|---|---|---|---|
+| `temperature` | number | celsius | — | no | default | sensor |
+| `humidity` | number | ratio | 0–1 | no | default | sensor |
+| `battery` | number | ratio | 0–1 | no | diagnostic | sensor |
+| `position` | number | ratio | 0–1, 1 is open | yes | default | slider |
+| `fan_speed` | number | ratio | 0–1 | yes | default | slider |
+| `smoke` | boolean | — | — | no | default | alarm |
+| `problem` | boolean | — | — | no | diagnostic | alarm |
+
+A new core kind is added when a device needs it.
+
+## 3. Devices and identity
+
+An integration announces a device as a map:
+
+```elixir
+%{
+  uid: "lumi.00158d0000000001",  # the integration's own stable id
+  name: "Aqara Roller Shade Driver E1",
+  via: "3A1F…-1234567890123456789",  # uid of the hub it is reached through, or nil
+  capabilities: [
+    %{key: "position", kind: "position", settable: false},
+    %{key: "battery", kind: "battery"}
+  ]
+}
+```
+
+A capability has a `key`, unique within the device, and a `kind`. The
+convention is to use the kind id as key; a second capability of the same
+kind gets its own key, such as `outdoor_temperature`. A capability may
+narrow its kind with `settable`, `min`, `max`, `step` and `values`.
+
+There are two ids:
+
+- **The uid** is chosen by the integration, unique within it, and stable:
+  the same physical device always gets the same uid, also after a restart,
+  a new address or a re-pair. It is never built from an IP address,
+  hostname or name.
+- **The device id** is the core's own, opaque and random, such as
+  `"dqdnx4bndyjkzpvwt"`. The core maps each `{entry, uid}` to one. Names,
+  rooms, rules and history will refer to it, so that a device can later be
+  merged with or replaced by another without losing them. Integrations
+  never see it.
+
+Today the core makes device ids anew at every start; a registry file that
+keeps them comes with user names and rooms **(not built yet)**.
+
+A device that is unavailable makes the devices that point to it with `via`
+unavailable too. Availability is `nil` until the integration reports it,
+which counts as available.
+
+## 4. The contract
+
+The contract is a set of messages. In code they are functions on
+`Huismus.Home` (integration → core) and the `Huismus.Integration` behaviour
+(core → integration). Because they are messages and not calls into
+internals, an integration can later run as its own process and send the
+same messages over a socket.
+
+Today an entry is named after its integration, as each integration has one.
+
+### 4.1 Integration → core
+
+| Function | Meaning | The core |
+|---|---|---|
+| `announce(entry, device)` | This device exists and looks like this. Send it at start and whenever the description changes. Sending it again does no harm. | Maps the uid to a device id, creating one if new, and stores the description. Broadcasts `device_updated`. |
+| `synced(entry, uids)` | These are all of the entry's devices right now. Send it after start and when the set changes. | Marks the entry's other devices `:missing`. It deletes nothing. |
+| `report(entry, uid, values, measured_at \\ now)` | These capabilities had these values, `%{key => value}`, at this time. | Validates each value (4.3) and stores it. Broadcasts `state_changed` for each value that changed. |
+| `available(entry, uid, boolean)` | The device can or cannot be reached. | Stores it. Broadcasts `availability_changed` when it changed. |
+
+An integration must announce a device before it reports for it, report
+only keys the device announced, report values in their canonical form, and
+report `available(…, false)` when it loses a device instead of leaving
+stale values.
+
+When the user removes an entry, such as unpairing the Matter hub, the core
+marks its devices removed with `Home.remove_entry(entry)`. A device that
+comes back while Huismus runs gets its old device id again.
+
+### 4.2 Core → integration
+
+An integration is a module with the `Huismus.Integration` behaviour, listed
+in `Huismus.Integration.all/0`:
+
+```elixir
+@callback manifest() :: %{
+  id: String.t(),          # also the entry name and the prefix of its kinds
+  name: String.t(),
+  contract: pos_integer(), # the version of this contract it speaks: 1
+  kinds: [map()],          # its own kinds, see section 2
+  section: module() | nil  # a LiveView for its own part of the page, such as pairing
+}
+
+@callback command(uid :: String.t(), values :: map()) :: :ok | {:error, term()}
+```
+
+`Home.command(device_id, %{key => value})` checks every value first (4.3)
+and only then calls the integration's `command/2`. The integration answers
+`:ok` once the device took the command. The new value then reaches the core
+the normal way, through `report`; the core does not write the commanded
+value itself.
+
+### 4.3 Validation
+
+| Check | On `report` | On `command` |
+|---|---|---|
+| The device exists | Drops the values and logs a warning | `{:error, :unknown_device}` |
+| The device announced the key | Drops the value and logs a warning | `{:error, :unknown_capability}` |
+| The value has the kind's type | Drops the value and logs a warning | `{:error, :invalid_value}` |
+| Within `min`/`max` and in `values` | Keeps the value and logs a warning: a device may overshoot | `{:error, :out_of_range}` |
+| The capability is settable | — | `{:error, :not_settable}` |
+| The device is available | — | `{:error, :unavailable}` |
+| Not older than the stored value | Ignores the value | — |
+
+`nil` is a valid reported value: not known yet. It is not a valid command.
+A command is checked as a whole: if one value fails, nothing is sent.
+
+### 4.4 Events
+
+The core broadcasts on the PubSub topic `"home"`, with its own device ids:
+
+```elixir
+{:state_changed, %{device_id: id, key: key, old: value, new: value, at: DateTime.t()}}
+{:availability_changed, %{device_id: id, available: boolean(), at: DateTime.t()}}
+{:device_updated, id}
+{:device_status_changed, %{device_id: id, status: :active | :missing | :removed}}
+```
+
+`Home.devices/0` gives every device that is not removed, with its status,
+availability, and each capability with its kind and state. The page renders
+devices from that alone, without code per kind or per integration.
+
+## 5. The integrations
+
+### 5.1 Matter (`Huismus.Matter`)
+
+One commissioned node is one device. A bridge such as an Aqara hub shows
+each device behind it as an endpoint with a name, whose parts are endpoints
+with the measurements; each such endpoint is a device of its own with `via`
+pointing to the node. Measurements on any other endpoint belong to the node.
+
+- uid of the node: its BasicInformation `UniqueID`, or the compressed fabric
+  id and node id.
+- uid of a bridged device: its BridgedDeviceBasicInformation `UniqueID`,
+  such as `lumi.00158d0000000001`, or the node's uid and the endpoint.
+- Availability: the node is available while its subscription runs; a
+  bridged device follows its `Reachable` attribute.
+
+| Capability | Cluster, attribute | Conversion |
+|---|---|---|
+| `temperature` | 0x0402, 0x0000 | hundredths of a degree |
+| `humidity` | 0x0405, 0x0000 | ten-thousandths, to 0–1 |
+| `position` | 0x0102, 0x000E | how far it is closed in ten-thousandths, to how far it is open |
+| `smoke` | 0x005C, 0x0000 | ExpressedState 1 or 7: smoke here or at an interconnected alarm |
+| `problem` | 0x005C, 0x0000 | ExpressedState 3, 5 or 6: battery low, hardware fault, end of service |
+| `battery` | 0x002F, 0x000C | half-percents, to 0–1 |
+
+Adding a kind of measurement is one row in `Huismus.Matter.Device` and, if
+it is new, one kind in `Huismus.Home.Kind`. Nothing is settable yet:
+commands need to go over the subscription's session first.
+
+### 5.2 Itho (`Huismus.Itho`)
+
+An Itho ventilation unit with the NRG.Watch add-on, which publishes to
+Huismus's MQTT broker.
+
+- uid: `add-on_hwid` from `itho/deviceinfo`, such as `58:2A:BD:00:00:01`.
+  The unit is announced on every `itho/deviceinfo`, every 10 seconds.
+- Availability: `itho/lwt`, `online` or `offline`.
+
+| Capability | Kind | `itho/ithostatus` field | Conversion |
+|---|---|---|---|
+| `fan_speed` | `fan_speed` | `Speed status` | percent, to 0–1; settable, step 1/255 |
+| `temperature` | `temperature` | `Temperature` | as is |
+| `humidity` | `humidity` | `RelativeHumidity` | percent, to 0–1 |
+| `problem` | `problem` | `Internal fault` | not 0 |
+| `fan_rpm` | `itho.fan_rpm` | `Fan speed (rpm)` | as is |
+| `filter_dirty` | `itho.filter_dirty` | `Filter dirty` | not 0 |
+
+A `fan_speed` command is sent as `{"speed": 0–255}` to `itho/cmd`.
+
+## 6. Example: what an Aqara hub becomes
+
+As an Aqara Hub M3 reported its devices, written as JSON:
+
+```json
+[
+  {"uid": "3A1F…-1234567890123456789", "name": "Aqara Hub M3", "capabilities": []},
+  {
+    "uid": "lumi.00158d0000000002",
+    "via": "3A1F…-1234567890123456789",
+    "name": "Aqara Temp/Humidity Sensor T1",
+    "capabilities": [
+      {"key": "temperature", "kind": "temperature"},
+      {"key": "humidity", "kind": "humidity"},
+      {"key": "battery", "kind": "battery"}
+    ]
+  }
+]
+```
+
+The T1 then reports `{"temperature": 16.67, "humidity": 0.7404, "battery": 1.0}`.
+A curtain motor that Matter reports as 9200 (92 % closed) reports
+`{"position": 0.08}`.
+
+## 7. Decisions
+
+Each decision with the reason for it. They were made on 2026-12-19.
+
+### Built
+
+- **Devices with capabilities**, not one model per device type: a new
+  device type needs no new code in the core or the page.
+- **A fixed set of core kinds plus prefixed kinds per integration**: the
+  page and rules understand core kinds, and an integration can still
+  describe what is special about its device.
+- **Every percentage is 0–1**, for measurements and controls alike: one
+  rule and one unit, instead of guessing whether 50 means 50 % or 0.5.
+- **A smoke alarm is the booleans `smoke` and `problem`, plus `battery`**,
+  not one enum with Matter's nine states: rules and the page need to know
+  "is there smoke" and "does it need attention".
+- **A hub is a device without capabilities**: devices behind it point to it
+  with `via`, so their availability follows the hub's.
+- **The core's own device ids, with the integrations' uids mapped to
+  them**: a device that moves to another integration, shows up through two,
+  or is replaced, keeps its names, rooms and history.
+- **`synced` after start**: a device removed while Huismus was off is
+  marked missing, never deleted on its own.
+- **An optional measurement time per report**: buffered values from sleepy
+  devices and catch-up after a reconnect get the right time, and an older
+  value never replaces a newer one.
+- **`state_class` on a kind**: history needs to know whether a number is a
+  measurement or a total that counts up, and adding it later would mean
+  reinterpreting stored history.
+- **`category` on a kind**: device settings are neither measurements nor
+  controls.
+- **A command is a map of values, checked as a whole**: values that must
+  change together, such as colour or a thermostat's mode and setpoint, are
+  sent as one.
+- **Integrations behind a message-shaped contract with a manifest**: they
+  can later run out of process without the contract changing.
+
+### Decided, not built yet
+
+Each is added when the first device needs it; none of them changes the
+messages above.
+
+- **Kind type `:event`**, for button presses and doorbells: it fires an
+  event on every report, also the same value twice, and keeps the last one
+  for display.
+- **Kind type `:action` with typed parameters**, for things that are
+  triggered rather than set, such as a curtain's stop or a ventilation
+  timer.
+- **Capability flag `assumed`**, for devices that never report back, such
+  as infrared: the core writes the commanded value after `:ok`.
+- **Capability fields `name` and `group`**, for devices with parts, such as
+  a power strip's outlets.
+- **`values: :device` on a kind**, for values a device defines itself, such
+  as presets: the capability lists them, with labels.
+- **`sensitive` on a kind or parameter**, for codes and PINs: the core
+  never logs, broadcasts or stores them in the clear.
+- **A registry file** with the device ids and the user's names, rooms and
+  hidden flags per device and per capability. It keeps the settings of a
+  device or capability that disappears until the user removes it.
+- **A command may answer `:queued`**, for sleepy devices that apply it when
+  they wake.
+- **More units and a `:datetime` type** as kinds need them; a unit never
+  changes its scale.
+
+### Outside the model
+
+Media players, camera streams, notifications and rich data sets such as
+weather forecasts do not fit "a device is a list of values". They get their
+own concepts when needed; until then an integration may offer them in its
+own section of the page.
