@@ -18,13 +18,23 @@ defmodule HuismusWeb.HomeLive do
 
   @impl true
   def handle_event("set", %{"device" => id, "key" => key, "value" => raw}, socket) do
-    with {value, ""} <- Float.parse(raw),
-         :ok <- Home.command(id, %{key => value}) do
-      {:noreply, clear_flash(socket)}
-    else
-      {:error, reason} -> {:noreply, put_flash(socket, :error, command_error(reason))}
-      _ -> {:noreply, put_flash(socket, :error, gettext("Enter a number."))}
+    case Float.parse(raw) do
+      # Apart from the page, so a device that is slow to answer never holds it up.
+      {value, ""} ->
+        {:noreply,
+         start_async(socket, {:set, id, key}, fn -> Home.command(id, %{key => value}) end)}
+
+      _ ->
+        {:noreply, put_flash(socket, :error, gettext("Enter a number."))}
     end
+  end
+
+  @impl true
+  def handle_async({:set, _id, _key}, {:ok, :ok}, socket), do: {:noreply, clear_flash(socket)}
+
+  def handle_async({:set, _id, _key}, failed, socket) do
+    reason = with {:ok, {:error, reason}} <- failed, do: reason
+    {:noreply, put_flash(socket, :error, command_error(reason))}
   end
 
   defp unknown?(capability), do: is_nil(capability.state && capability.state.value)

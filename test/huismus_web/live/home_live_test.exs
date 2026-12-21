@@ -37,6 +37,14 @@ defmodule HuismusWeb.HomeLiveTest do
     assert_receive {:mqtt, "itho/cmd", ~s|{"speed":128}|}
   end
 
+  test "says so when the device cannot be reached", %{conn: conn, id: id} do
+    {:ok, view, _html} = live(conn, ~p"/")
+    Huismus.Itho.record("itho/lwt", "offline")
+
+    view |> form("##{id}-fan_speed-form", value: "0.5") |> render_change()
+    assert render_async(view) =~ "The device cannot be reached."
+  end
+
   test "shows an unknown speed as an empty slider until one comes", %{conn: conn, id: id} do
     {:ok, view, _html} = live(conn, ~p"/")
     slider = "##{id}-fan_speed-form_value"
