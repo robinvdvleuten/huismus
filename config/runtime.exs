@@ -39,7 +39,10 @@ if config_env() == :test do
     mdns: {{127, 0, 0, 1}, 15_353}
 else
   config :huismus,
-    data_dir: System.get_env("HUISMUS_DATA_DIR", :filename.basedir(:user_data, "huismus"))
+    data_dir: System.get_env("HUISMUS_DATA_DIR", :filename.basedir(:user_data, "huismus")),
+    # The network interface the Matter bridge announces itself on, such as en0,
+    # when the one it picks is wrong.
+    interface: System.get_env("HUISMUS_INTERFACE")
 end
 
 config :huismus, HuismusWeb.Endpoint,

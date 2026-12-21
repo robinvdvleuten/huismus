@@ -15,9 +15,17 @@ defmodule Huismus.Application do
     ]
 
     # Each integration starts its own processes; see Huismus.Integration.
+    # The Matter bridge comes after them, as it shows their devices; the
+    # tests start their own, off the network.
+    bridge =
+      if Application.get_env(:huismus, :start_bridge, true),
+        do: [{Huismus.Matter.Bridge, announce: true}],
+        else: []
+
     children =
       children ++
         Huismus.Integration.all() ++
+        bridge ++
         [
           # Start to serve requests, typically the last entry
           HuismusWeb.Endpoint

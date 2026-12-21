@@ -14,6 +14,8 @@ defmodule Huismus.Matter.Bridge do
   """
   use Supervisor
 
+  require Logger
+
   alias Huismus.Matter.Bridge.Device
 
   @fan 0x002B
@@ -22,7 +24,8 @@ defmodule Huismus.Matter.Bridge do
 
   @doc """
   Starts the bridge. `:dir` is where it keeps what it is (`bridge` in the
-  data dir by default); other options go to `MatterEx.Node`, such as `:port`
+  data dir by default). With `announce: true` it advertises itself with mDNS
+  on `addresses/0`. Other options go to `MatterEx.Node`, such as `:port`
   (5540 by default).
   """
   def start_link(opts \\ []), do: Supervisor.start_link(__MODULE__, opts, name: __MODULE__)
@@ -41,9 +44,47 @@ defmodule Huismus.Matter.Bridge do
   @doc "The UDP port the bridge listens on."
   def port, do: MatterEx.Node.port(__MODULE__.Node)
 
+  @doc """
+  How many fabrics have paired with the bridge, or nil when it does not run.
+  Apple Home adds two.
+  """
+  def fabrics do
+    {:ok, count} = Device.read_attribute(:root, :operational_credentials, :commissioned_fabrics)
+    count
+  catch
+    :exit, _not_running -> nil
+  end
+
+  @doc """
+  The IPv4 addresses the bridge announces: those of the interface named by
+  `HUISMUS_INTERFACE`, or else of every interface on a local network.
+
+  Not IPv6: `gen_udp` drops the scope of a link-local sender, so MatterEx's
+  answers to one fail, and a controller that tries IPv6 first waits minutes.
+  """
+  def addresses(interfaces \\ ifaddrs(), name \\ Application.get_env(:huismus, :interface)) do
+    for {interface, opts} <- interfaces,
+        if(name, do: to_string(interface) == name, else: local_network?(opts[:flags] || [])),
+        {:addr, {_, _, _, _} = address} <- opts,
+        do: address
+  end
+
+  defp ifaddrs do
+    {:ok, interfaces} = :inet.getifaddrs()
+    interfaces
+  end
+
+  # Not loopback, and not a VPN tunnel, which a controller tries and never
+  # reaches.
+  defp local_network?(flags),
+    do:
+      :up in flags and :multicast in flags and :loopback not in flags and
+        :pointtopoint not in flags
+
   @impl true
   def init(opts) do
     {dir, opts} = Keyword.pop_lazy(opts, :dir, &dir/0)
+    {announce?, opts} = Keyword.pop(opts, :announce, false)
     storage = storage(dir)
     setup = setup(storage)
 
@@ -60,11 +101,15 @@ defmodule Huismus.Matter.Bridge do
         opts
       )
 
-    children = [
-      Device,
-      %{id: :node, start: {__MODULE__, :start_node, [node_opts, setup.unique_id]}},
-      Huismus.Matter.Bridge.Fan
-    ]
+    {mdns, node_opts} = if announce?, do: announce(node_opts, setup), else: {[], node_opts}
+
+    children =
+      [Device] ++
+        mdns ++
+        [
+          %{id: :node, start: {__MODULE__, :start_node, [node_opts, setup.unique_id]}},
+          Huismus.Matter.Bridge.Fan
+        ]
 
     # The node is linked to the device's reporting registry, so it stops with
     # the device; it describes the restarted device before it starts again.
@@ -91,7 +136,35 @@ defmodule Huismus.Matter.Bridge do
     # Off, Low, Medium and High; the Itho has no auto mode Huismus can set.
     :ok = Device.update_attribute(:itho, :fan_control, :fan_mode_sequence, 0)
 
+    # Until a controller pairs; the node then announces each fabric instead.
+    if service = node_opts[:commissioning_service],
+      do: :ok = MatterEx.MDNS.advertise(node_opts[:mdns], service)
+
     MatterEx.Node.start_link(node_opts)
+  end
+
+  defp announce(node_opts, setup) do
+    addresses = addresses()
+    if addresses == [], do: Logger.warning("No network to announce the Matter bridge on")
+
+    service =
+      MatterEx.MDNS.commissioning_service(
+        port: Keyword.get(node_opts, :port, 5540),
+        discriminator: setup.discriminator,
+        vendor: :test,
+        product: :matter_example,
+        device_name: "Huismus",
+        device_type: 0x000E
+      )
+
+    mdns = {MatterEx.MDNS, name: __MODULE__.MDNS, addresses: addresses}
+
+    {[mdns],
+     Keyword.merge(node_opts,
+       mdns: __MODULE__.MDNS,
+       commissioning_service: service,
+       commissioning_instance: service[:instance]
+     )}
   end
 
   defp dir, do: Path.join(Application.fetch_env!(:huismus, :data_dir), "bridge")

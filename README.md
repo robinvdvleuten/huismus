@@ -13,6 +13,8 @@ Works now, through two integrations:
   to Huismus's own MQTT broker. Huismus shows its fan speed, temperature, humidity, fan
   rpm and filter state, and sets the fan speed with a slider.
 
+Huismus also shows the Itho to Apple Home, as a Matter bridge.
+
 The home page shows the devices; the Integrations page shows each integration's status,
 such as pairing for Matter and whether the Itho add-on is online.
 
@@ -68,6 +70,23 @@ Huismus cannot reach the hub any more; remove Huismus in the hub's app and pair 
 
 Unpair removes Huismus from the hub. If the hub cannot be reached, Forget clears Huismus's
 side only; remove Huismus in the hub's app afterwards.
+
+## Adding Huismus to Apple Home
+
+Huismus is also a Matter bridge, which shows the Itho to Apple Home or another Matter app
+as a fan. It listens on port 5540 and announces itself with mDNS on the home network.
+
+1. In the Home app, add an accessory, choose More options, and enter the setup code under
+   Matter on the Integrations page.
+2. The app warns that Huismus is not a certified accessory: Huismus uses Matter's test
+   certificates. Add it anyway.
+
+The bridge announces only IPv4 addresses, of the interfaces on a local network. If it
+picks the wrong one, set `HUISMUS_INTERFACE`, such as `en0`.
+
+It keeps what it is in `bridge` in the data dir: its setup code and the keys of the apps
+it is paired with, readable by its owner only. Back it up with `fabric`. Without it, the
+Home app cannot reach Huismus any more; remove Huismus there and add it again.
 
 ## Development
 

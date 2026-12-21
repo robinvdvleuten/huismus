@@ -1,16 +1,25 @@
 defmodule HuismusWeb.MatterLive do
   @moduledoc """
   The Matter integration's section of the integrations page: pairing and
-  unpairing.
+  unpairing a device, and the setup code of Huismus's own bridge until a
+  controller such as Apple Home pairs with it.
   """
   use HuismusWeb, :live_view
 
   alias Huismus.Matter
+  alias Huismus.Matter.Bridge
+
+  @operational_credentials 0x003E
 
   @impl true
   def mount(_params, _session, socket) do
+    # Pairings with the bridge show as changes to its root's fabrics.
+    if connected?(socket) and Process.whereis(Bridge.Device.Reporting),
+      do: Registry.register(Bridge.Device.Reporting, :changes, nil)
+
     {:ok,
      assign(socket,
+       bridge: bridge(),
        device: Matter.device(),
        busy: false,
        unpair_failed: false,
@@ -70,6 +79,21 @@ defmodule HuismusWeb.MatterLive do
     end
   end
 
+  @impl true
+  def handle_info({:attribute_changed, 0, @operational_credentials}, socket),
+    do: {:noreply, assign(socket, bridge: bridge())}
+
+  def handle_info({:attribute_changed, _endpoint, _cluster}, socket), do: {:noreply, socket}
+
+  defp bridge do
+    with fabrics when is_integer(fabrics) <- Bridge.fabrics(),
+         {:ok, code} <- Bridge.setup_code() do
+      %{fabrics: fabrics, code: String.replace(code, ~r/^(\d{4})(\d{3})(\d{4})$/, "\\1-\\2-\\3")}
+    else
+      _not_running -> nil
+    end
+  end
+
   defp pair_error(:invalid_setup_code), do: "That is not a valid 11-digit setup code."
   defp pair_error(:not_found), do: "No device in pairing mode found for that code."
   defp pair_error(:confirmation_failed), do: "The device refused the code."
@@ -109,6 +133,13 @@ defmodule HuismusWeb.MatterLive do
         </.button>
         <.button id="unpair" phx-click="unpair" disabled={@busy}>Unpair</.button>
       </div>
+      <p :if={@bridge && @bridge.fabrics == 0} id="bridge" class="text-sm">
+        Add Huismus to Apple Home or another Matter app with setup code <strong class="font-mono">{@bridge.code}</strong>. The app warns that Huismus is not
+        certified; add it anyway.
+      </p>
+      <p :if={@bridge && @bridge.fabrics > 0} id="bridge" class="text-sm">
+        Huismus is in Matter apps ({@bridge.fabrics} fabrics; Apple Home adds two).
+      </p>
     </section>
     """
   end

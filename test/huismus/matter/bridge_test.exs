@@ -1,8 +1,9 @@
 defmodule Huismus.Matter.BridgeTest do
   # The bridge has global names and shares MatterEx's commissioning state.
-  use ExUnit.Case, async: false
+  use HuismusWeb.ConnCase, async: false
 
   import Huismus.MqttCase
+  import Phoenix.LiveViewTest
 
   alias Huismus.Home
   alias Huismus.Matter.{Bridge, CASE, Commissioner, Device, Fabric, Interaction, SetupCode}
@@ -29,6 +30,39 @@ defmodule Huismus.Matter.BridgeTest do
     assert [%{0 => 0x002B}, %{0 => 0x0013}] = values[{2, 0x001D, 0}]
 
     assert [%{via: bridge}, %{uid: bridge, via: nil}] = Device.devices(values, "bridge")
+  end
+
+  test "shows its setup code on the page until a controller pairs", %{conn: conn} do
+    # The page reads the bridge in the data dir, so this one is kept there.
+    start_supervised!({Bridge, port: 0, tcp: false})
+    {:ok, code} = Bridge.setup_code()
+    <<a::binary-4, b::binary-3, c::binary-4>> = code
+    {:ok, view, _html} = live_isolated(conn, HuismusWeb.MatterLive)
+    assert has_element?(view, "#bridge", "#{a}-#{b}-#{c}")
+
+    {:ok, %{passcode: passcode}} = SetupCode.parse(code)
+
+    {:ok, _device} =
+      Commissioner.commission({127, 0, 0, 1}, Bridge.port(), passcode, Fabric.new())
+
+    assert render(view) =~ "1 fabrics"
+    refute has_element?(view, "#bridge", "#{a}-#{b}-#{c}")
+  end
+
+  test "announces itself on local networks, or on the interface named" do
+    interfaces = [
+      {~c"lo0", flags: [:up, :loopback, :running, :multicast], addr: {127, 0, 0, 1}},
+      {~c"en0",
+       flags: [:up, :broadcast, :running, :multicast],
+       addr: {0xFE80, 0, 0, 0, 1, 2, 3, 4},
+       addr: {10, 0, 0, 5}},
+      {~c"utun0", flags: [:up, :pointtopoint, :running, :multicast], addr: {100, 64, 0, 2}},
+      {~c"en1", flags: [:broadcast, :multicast], addr: {192, 168, 1, 9}},
+      {~c"en2", flags: [:up, :broadcast, :running], addr: {192, 168, 2, 9}}
+    ]
+
+    assert Bridge.addresses(interfaces, nil) == [{10, 0, 0, 5}]
+    assert Bridge.addresses(interfaces, "utun0") == [{100, 64, 0, 2}]
   end
 
   test "stays paired, with the same code and id, after a restart", %{tmp_dir: dir} do
