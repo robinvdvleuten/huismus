@@ -52,24 +52,25 @@ The `Dockerfile` builds a release, which runs the page on every address, so it a
 on your phone. The page has no login: anyone on your home network can use it, guests on
 your Wi-Fi too. Use it on a home network only.
 
-Build the image on the machine that runs it, or for its platform, such as
-`docker build --platform linux/amd64 -t huismus .` for an Intel NAS. Run it with the
-host's network, as mDNS and Matter do not pass a container's own network:
+CI builds the image on every push to main and publishes it as
+`ghcr.io/robinvdvleuten/huismus`. `compose.yaml` runs it with the host's network, as mDNS
+and Matter do not pass a container's own network. Put it in a folder on the machine that
+runs Huismus, with a `.env` next to it, and see its comments for what to set:
 
 ```sh
-docker run -d --name huismus --network host --restart unless-stopped \
-  -v /path/to/huismus-data:/data \
-  -e SECRET_KEY_BASE=… -e PHX_HOST=192.168.1.10 \
-  -e MQTT_USERNAME=itho -e MQTT_PASSWORD=… \
-  huismus
+mkdir data && sudo chown 65534:65534 data && sudo chmod 700 data
+docker compose up -d
 ```
 
 - `SECRET_KEY_BASE` signs the page's cookies; make one with `mix phx.gen.secret`.
 - `PHX_HOST` is the name or address you open the page at; the page refuses another one.
-- `/data` holds `fabric` and `bridge`, with Huismus's Matter keys. The container runs as
+- `data` holds `fabric` and `bridge`, with Huismus's Matter keys. The container runs as
   `nobody`, which must be able to write there. Back the folder up.
 - `HUISMUS_INTERFACE` names the network interface the bridge announces itself on, if it
   picks a wrong one, such as a Docker bridge.
+
+To build the image yourself on an ARM Mac for an Intel machine, Erlang needs a flag under
+emulation: `docker build --platform linux/amd64 --build-arg ERL_FLAGS="+JMsingle true" .`
 
 ## Connecting the add-on
 

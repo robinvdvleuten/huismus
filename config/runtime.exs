@@ -38,11 +38,17 @@ if config_env() == :test do
     # The fake responder of the tests; see test/support/fake_mdns.ex.
     mdns: {{127, 0, 0, 1}, 15_353}
 else
+  # The network interface the Matter bridge announces itself on, such as en0,
+  # when the one it picks is wrong. compose.yaml passes it empty when unset.
+  interface =
+    case System.get_env("HUISMUS_INTERFACE", "") do
+      "" -> nil
+      name -> name
+    end
+
   config :huismus,
     data_dir: System.get_env("HUISMUS_DATA_DIR", :filename.basedir(:user_data, "huismus")),
-    # The network interface the Matter bridge announces itself on, such as en0,
-    # when the one it picks is wrong.
-    interface: System.get_env("HUISMUS_INTERFACE")
+    interface: interface
 end
 
 config :huismus, HuismusWeb.Endpoint,
