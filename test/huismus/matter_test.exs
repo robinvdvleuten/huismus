@@ -105,6 +105,16 @@ defmodule Huismus.MatterTest do
     assert_receive {:state_changed, %{device_id: ^id, key: "humidity", new: 0.333}}, 5_000
   end
 
+  test "pairs the device that takes the code when another has the same short discriminator" do
+    # Such as Huismus's own bridge, waiting for Apple Home with another code.
+    real = FakeSensor.serve(@passcode)
+    other = FakeSensor.serve_node(20_202_022)
+    FakeMDNS.serve([other, real])
+    code = MatterEx.SetupPayload.manual_pairing_code(passcode: @passcode, discriminator: 3840)
+
+    assert Matter.pair(code) == :ok
+  end
+
   test "refuses a setup code that is not valid", %{conn: conn} do
     {:ok, view, _html} = live_isolated(conn, HuismusWeb.MatterLive)
     view |> form("#pair-form", setup_code: "1234-567-8901") |> render_submit()

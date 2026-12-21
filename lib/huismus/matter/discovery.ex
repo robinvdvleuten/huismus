@@ -19,8 +19,9 @@ defmodule Huismus.Matter.Discovery do
   @timeout 2_000
 
   @doc """
-  Finds a device in commissioning mode by the short discriminator from its
-  setup code. Returns `{:ok, address, port}` or `{:error, :not_found}`.
+  Finds the devices in commissioning mode with the short discriminator from
+  a setup code, as `[{address, port}]`. A short discriminator has 16 values,
+  so more than one device can match.
   """
   def commissionable(short_discriminator) do
     service = "_S#{short_discriminator}._sub._matterc._udp.local"
@@ -29,7 +30,9 @@ defmodule Huismus.Matter.Discovery do
     instances =
       for %{type: :ptr, data: instance} = record <- records, named?(record, service), do: instance
 
-    Enum.find_value(instances, {:error, :not_found}, &resolve(&1, records))
+    for instance <- Enum.uniq(instances),
+        {:ok, address, port} <- [resolve(instance, records)],
+        do: {address, port}
   end
 
   @doc "Finds node `node_id` of `fabric`. Returns `{:ok, address, port}` or `{:error, :not_found}`."
@@ -138,7 +141,8 @@ defmodule Huismus.Matter.Discovery do
           {:error, _reason} -> records
         end
 
-      if Enum.any?(types, &record(records, name, &1)),
+      # Many devices can answer for a service (PTR), so wait for them all.
+      if :ptr not in types and Enum.any?(types, &record(records, name, &1)),
         do: records,
         else: gather(socket, name, types, deadline, records)
     else

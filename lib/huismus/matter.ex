@@ -60,8 +60,8 @@ defmodule Huismus.Matter do
   def pair(code) do
     with %Fabric{device: nil} = fabric <- fabric(),
          {:ok, setup} <- SetupCode.parse(code),
-         {:ok, address, port} <- Discovery.commissionable(setup.short_discriminator),
-         {:ok, device} <- Commissioner.commission(address, port, setup.passcode, fabric) do
+         found = Discovery.commissionable(setup.short_discriminator),
+         {:ok, device} <- commission(found, setup.passcode, fabric) do
       GenServer.call(__MODULE__, {:paired, device})
     else
       %Fabric{} ->
@@ -71,6 +71,17 @@ defmodule Huismus.Matter do
         Logger.warning("pairing failed: #{inspect(error)}")
         error
     end
+  end
+
+  # Another device in pairing mode can match the code's short discriminator,
+  # such as Huismus's own bridge; only the right one takes the passcode.
+  defp commission(found, passcode, fabric) do
+    Enum.reduce_while(found, {:error, :not_found}, fn {address, port}, _error ->
+      case Commissioner.commission(address, port, passcode, fabric) do
+        {:error, :confirmation_failed} = error -> {:cont, error}
+        result -> {:halt, result}
+      end
+    end)
   end
 
   @doc "Removes Huismus's fabric from the device, then forgets the device."

@@ -16,20 +16,32 @@ defmodule Huismus.Matter.FakeSensor do
   """
   def serve(passcode) do
     ExUnit.Callbacks.start_supervised!(__MODULE__)
+    serve_node(passcode)
+  end
 
+  @doc """
+  Starts one more node for the sensor, in commissioning mode with `passcode`,
+  as another device would be. Returns its UDP port.
+  """
+  def serve_node(passcode) do
     # No :mdns option, so it does not announce itself on the network.
     node =
-      ExUnit.Callbacks.start_supervised!({
-        MatterEx.Node,
-        # Sends a change held back by a subscription's min interval soon after.
-        device: __MODULE__,
-        port: 0,
-        tcp: false,
-        passcode: passcode,
-        salt: :crypto.strong_rand_bytes(32),
-        iterations: 1000,
-        sub_check_interval: 200
-      })
+      ExUnit.Callbacks.start_supervised!(
+        Supervisor.child_spec(
+          {
+            MatterEx.Node,
+            # Sends a change held back by a subscription's min interval soon after.
+            device: __MODULE__,
+            port: 0,
+            tcp: false,
+            passcode: passcode,
+            salt: :crypto.strong_rand_bytes(32),
+            iterations: 1000,
+            sub_check_interval: 200
+          },
+          id: make_ref()
+        )
+      )
 
     MatterEx.Node.port(node)
   end
