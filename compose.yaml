@@ -17,6 +17,7 @@
 services:
   huismus:
     image: ghcr.io/robinvdvleuten/huismus:latest
+    container_name: huismus
     restart: unless-stopped
     # mDNS and Matter do not pass a container's own network.
     network_mode: host
