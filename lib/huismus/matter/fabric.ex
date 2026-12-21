@@ -124,7 +124,9 @@ defmodule Huismus.Matter.Fabric do
 
   @doc """
   Writes the fabric to `path`, readable by its owner only. It replaces the
-  old file in one step, so a crash halfway never leaves half a fabric.
+  old file in one step, so a crash halfway never leaves half a fabric. The
+  new file is on disk before that step, so a power cut never leaves an
+  empty one.
   """
   def save(%__MODULE__{} = fabric, path) do
     temporary = path <> ".tmp"
@@ -133,7 +135,7 @@ defmodule Huismus.Matter.Fabric do
     with :ok <- File.mkdir_p(Path.dirname(path)),
          :ok <- File.write(temporary, ""),
          :ok <- File.chmod(temporary, 0o600),
-         :ok <- File.write(temporary, :erlang.term_to_binary(fabric)) do
+         :ok <- File.write(temporary, :erlang.term_to_binary(fabric), [:sync]) do
       File.rename(temporary, path)
     end
   end
