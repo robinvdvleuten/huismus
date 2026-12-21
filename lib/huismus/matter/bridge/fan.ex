@@ -4,8 +4,9 @@ defmodule Huismus.Matter.Bridge.Fan do
 
   A controller writes the fan's mode or its percentage; the fan sets the
   other and its current speed, as Fan Control asks of it, and the Itho gets
-  the speed. A speed the Itho reports goes to the fan, and whether the Itho
-  can be reached to Reachable. MatterEx reports our own updates the same way
+  the speed. The speed the Itho was set to goes to the fan's setting, the
+  speed it runs at to its current speed, and whether it can be reached to
+  Reachable. MatterEx reports our own updates the same way
   as a controller's writes, so a change counts only when the attributes
   differ from what this process last left them at.
   """
@@ -83,10 +84,20 @@ defmodule Huismus.Matter.Bridge.Fan do
           itho.available and itho.status == :active
         )
 
-        case Enum.find(itho.capabilities, &(&1.key == "fan_speed")).state do
-          %{value: speed} -> put(round(speed * 100), round(speed * 100))
-          nil -> last
+        # The add-on sends the set speed only when it changes, so after a
+        # restart it is unknown until then; the speed the unit runs at, from
+        # its status, stands in for it meanwhile.
+        case {percent(itho, "fan_speed"), percent(itho, "ventilation_setpoint")} do
+          {nil, nil} -> last
+          {setting, current} -> put(setting || current, current || setting)
         end
+    end
+  end
+
+  defp percent(itho, key) do
+    case Enum.find(itho.capabilities, &(&1.key == key)) do
+      %{state: %{value: value}} -> round(value * 100)
+      _unknown -> nil
     end
   end
 

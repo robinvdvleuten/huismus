@@ -11,7 +11,8 @@ defmodule Huismus.Matter.BridgeTest do
 
   # Each test has its own bridge, kept in its own directory.
   @moduletag :tmp_dir
-  @deviceinfo ~s|{"itho_devtype":"CVE-Silent","add-on_hwid":"58:2A:BD:00:00:01"}|
+  # A unit of its own, as Home keeps the states of the other tests' units.
+  @deviceinfo ~s|{"itho_devtype":"CVE-Silent","add-on_hwid":"58:2A:BD:00:00:03"}|
 
   test "a controller finds the Itho behind the bridge's aggregator", %{tmp_dir: dir} do
     # No :mdns option, so it does not announce itself on the network.
@@ -93,15 +94,20 @@ defmodule Huismus.Matter.BridgeTest do
     {:ok, addon} = connect(will_topic: "itho/lwt", will_payload: "offline", will_retain: true)
     {:ok, [0]} = MqttX.Client.subscribe(addon, "itho/cmd", qos: 0)
     :ok = MqttX.Client.publish(addon, "itho/lwt", "online")
-    :ok = MqttX.Client.publish(addon, "itho/state", "84")
     :ok = MqttX.Client.publish(addon, "itho/deviceinfo", @deviceinfo)
+
+    # Until the add-on sends the set speed, the speed the unit runs at.
+    status(addon, 30)
 
     eventually(fn ->
       assert bridged(:reachable) == true
-      assert bridged(:unique_id) == "58:2A:BD:00:00:01"
+      assert bridged(:unique_id) == "58:2A:BD:00:00:03"
       assert bridged(:node_label) == "Itho CVE-Silent"
-      assert fan() == %{fan_mode: 1, percent_setting: 33, percent_current: 33}
+      assert fan() == %{fan_mode: 1, percent_setting: 30, percent_current: 30}
     end)
+
+    :ok = MqttX.Client.publish(addon, "itho/state", "84")
+    eventually(fn -> assert fan() == %{fan_mode: 1, percent_setting: 33, percent_current: 30} end)
 
     # A controller sets a speed: the mode follows, and the Itho gets it once.
     :ok = BridgeDevice.write_attribute(:itho, :fan_control, :percent_setting, 68)
@@ -116,6 +122,7 @@ defmodule Huismus.Matter.BridgeTest do
 
     # The Itho changes by itself; nothing goes back to it.
     :ok = MqttX.Client.publish(addon, "itho/state", "128")
+    status(addon, 50)
     eventually(fn -> assert fan() == %{fan_mode: 2, percent_setting: 50, percent_current: 50} end)
     refute_receive {:mqtt, "itho/cmd", _}, 200
 
@@ -124,6 +131,11 @@ defmodule Huismus.Matter.BridgeTest do
     eventually(fn -> assert bridged(:reachable) == false end)
     :ok = BridgeDevice.write_attribute(:itho, :fan_control, :percent_setting, 100)
     eventually(fn -> assert fan() == %{fan_mode: 2, percent_setting: 50, percent_current: 50} end)
+  end
+
+  defp status(addon, setpoint) do
+    :ok =
+      MqttX.Client.publish(addon, "itho/ithostatus", ~s|{"Ventilation setpoint (%)":#{setpoint}}|)
   end
 
   # Pairs with the code the bridge gives, as a controller would.
