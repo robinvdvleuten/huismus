@@ -68,6 +68,7 @@ defmodule Huismus.Matter.Device do
   read from those paths, such as those in the latest report.
   """
   def devices(values, node_uid, only \\ nil) do
+    values = current(values)
     {devices, owners} = layout(values, node_uid)
 
     # shortcut: a node with two endpoints measuring the same kind outside a
@@ -103,6 +104,8 @@ defmodule Huismus.Matter.Device do
   or `{:error, :not_settable}`.
   """
   def command(values, node_uid, uid, key, value) do
+    values = current(values)
+
     endpoints =
       for {{endpoint, cluster, attribute}, _value} <- values,
           {^key, ^cluster, ^attribute, _unit} <- @capabilities,
@@ -127,6 +130,18 @@ defmodule Huismus.Matter.Device do
 
       nil ->
         false
+    end
+  end
+
+  # A hub drops a device by leaving its endpoints out of the node's parts
+  # list; their last values stay in what was reported, so they go here.
+  defp current(values) do
+    case values[{0, @descriptor, @parts_list}] do
+      nil ->
+        values
+
+      parts ->
+        Map.filter(values, fn {{endpoint, _, _}, _} -> endpoint == 0 or endpoint in parts end)
     end
   end
 

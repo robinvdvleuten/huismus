@@ -67,6 +67,17 @@ defmodule Huismus.Matter.DeviceTest do
     assert devices["Aqara Roller Shade Driver E1"].values == %{}
   end
 
+  test "leaves out a device the hub dropped, with the measurements on its parts" do
+    # The T1 on 6, with its parts 7 and 8, is gone from the node's parts list.
+    dropped = %{@values | {0, 0x1D, 3} => [1, 2, 4], {1, 0x1D, 3} => [2, 4]}
+    devices = by_name(Device.devices(dropped, "node"))
+
+    assert Map.keys(devices) ==
+             ["Aqara Hub M3", "Aqara Roller Shade Driver E1", "Aqara Smart Smoke Detector EU"]
+
+    assert devices["Aqara Hub M3"].capabilities == []
+  end
+
   test "lets a shade be set only when it knows its position" do
     shade = "lumi.00158d0000000001"
     # FeatureMap: Lift and PositionAwareLift.
