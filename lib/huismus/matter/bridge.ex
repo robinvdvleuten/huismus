@@ -35,11 +35,13 @@ defmodule Huismus.Matter.Bridge do
 
     children = [
       Device,
-      %{id: :node, start: {__MODULE__, :start_node, [node_opts]}}
+      %{id: :node, start: {__MODULE__, :start_node, [node_opts]}},
+      Huismus.Matter.Bridge.Fan
     ]
 
     # The node is linked to the device's reporting registry, so it stops with
     # the device; it describes the restarted device before it starts again.
+    # The fan comes last, so when it stops the controllers keep their sessions.
     Supervisor.init(children, strategy: :rest_for_one)
   end
 
@@ -55,6 +57,9 @@ defmodule Huismus.Matter.Bridge do
         %{0 => {:uint, @fan}, 1 => {:uint, 2}},
         %{0 => {:uint, @bridged_node}, 1 => {:uint, 2}}
       ])
+
+    # Off, Low, Medium and High; the Itho has no auto mode Huismus can set.
+    :ok = Device.update_attribute(:itho, :fan_control, :fan_mode_sequence, 0)
 
     MatterEx.Node.start_link(node_opts)
   end

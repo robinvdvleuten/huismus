@@ -2,9 +2,14 @@ defmodule Huismus.Matter.BridgeTest do
   # The bridge has global names and shares MatterEx's commissioning state.
   use ExUnit.Case, async: false
 
+  import Huismus.MqttCase
+
+  alias Huismus.Home
   alias Huismus.Matter.{Bridge, CASE, Commissioner, Device, Fabric, Interaction}
+  alias Huismus.Matter.Bridge.Device, as: BridgeDevice
 
   @passcode 20_202_021
+  @deviceinfo ~s|{"itho_devtype":"CVE-Silent","add-on_hwid":"58:2A:BD:00:00:01"}|
 
   test "a controller finds the Itho behind the bridge's aggregator" do
     # No :mdns option, so it does not announce itself on the network.
@@ -26,5 +31,72 @@ defmodule Huismus.Matter.BridgeTest do
     assert [%{0 => 0x002B}, %{0 => 0x0013}] = values[{2, 0x001D, 0}]
 
     assert [%{via: bridge}, %{uid: bridge, via: nil}] = Device.devices(values, "bridge")
+  end
+
+  test "the fan follows the Itho, and the Itho the fan" do
+    Process.flag(:trap_exit, true)
+    # The integration's state is shared; start without a speed.
+    Agent.update(Huismus.Itho, &%{&1 | speed: nil})
+    on_exit(fn -> Home.remove_entry("itho") end)
+    start_supervised!({Bridge, passcode: @passcode, port: 0, tcp: false})
+
+    {:ok, addon} = connect(will_topic: "itho/lwt", will_payload: "offline", will_retain: true)
+    {:ok, [0]} = MqttX.Client.subscribe(addon, "itho/cmd", qos: 0)
+    :ok = MqttX.Client.publish(addon, "itho/lwt", "online")
+    :ok = MqttX.Client.publish(addon, "itho/state", "84")
+    :ok = MqttX.Client.publish(addon, "itho/deviceinfo", @deviceinfo)
+
+    eventually(fn ->
+      assert bridged(:reachable) == true
+      assert bridged(:unique_id) == "58:2A:BD:00:00:01"
+      assert bridged(:node_label) == "Itho CVE-Silent"
+      assert fan() == %{fan_mode: 1, percent_setting: 33, percent_current: 33}
+    end)
+
+    # A controller sets a speed: the mode follows, and the Itho gets it once.
+    :ok = BridgeDevice.write_attribute(:itho, :fan_control, :percent_setting, 68)
+    assert_receive {:mqtt, "itho/cmd", ~s|{"speed":173}|}
+    eventually(fn -> assert fan() == %{fan_mode: 3, percent_setting: 68, percent_current: 68} end)
+    refute_receive {:mqtt, "itho/cmd", _}, 200
+
+    # Off, as a mode.
+    :ok = BridgeDevice.write_attribute(:itho, :fan_control, :fan_mode, 0)
+    assert_receive {:mqtt, "itho/cmd", ~s|{"speed":0}|}
+    eventually(fn -> assert fan() == %{fan_mode: 0, percent_setting: 0, percent_current: 0} end)
+
+    # The Itho changes by itself; nothing goes back to it.
+    :ok = MqttX.Client.publish(addon, "itho/state", "128")
+    eventually(fn -> assert fan() == %{fan_mode: 2, percent_setting: 50, percent_current: 50} end)
+    refute_receive {:mqtt, "itho/cmd", _}, 200
+
+    # The add-on drops off: unreachable, and a write is undone.
+    Process.exit(addon, :kill)
+    eventually(fn -> assert bridged(:reachable) == false end)
+    :ok = BridgeDevice.write_attribute(:itho, :fan_control, :percent_setting, 100)
+    eventually(fn -> assert fan() == %{fan_mode: 2, percent_setting: 50, percent_current: 50} end)
+  end
+
+  defp bridged(attribute) do
+    {:ok, value} =
+      BridgeDevice.read_attribute(:itho, :bridged_device_basic_information, attribute)
+
+    value
+  end
+
+  defp fan do
+    for attribute <- [:fan_mode, :percent_setting, :percent_current], into: %{} do
+      {:ok, value} = BridgeDevice.read_attribute(:itho, :fan_control, attribute)
+      {attribute, value}
+    end
+  end
+
+  # The fan follows through PubSub and MatterEx's reporting, apart from the test.
+  defp eventually(check, tries \\ 50) do
+    check.()
+  rescue
+    error in ExUnit.AssertionError ->
+      if tries == 1, do: reraise(error, __STACKTRACE__)
+      Process.sleep(20)
+      eventually(check, tries - 1)
   end
 end
