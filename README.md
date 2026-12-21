@@ -44,7 +44,32 @@ The page is at <http://localhost:4000>; `PORT` changes that. The broker listens 
 port 1883; `MQTT_PORT` changes that. `.env` stays out of git.
 
 The connection is not encrypted. Use the broker on your home network only. The page has
-no login, so it only listens on this computer.
+no login, so in development it only listens on this computer.
+
+## Running always on, with Docker
+
+The `Dockerfile` builds a release, which runs the page on every address, so it also works
+on your phone. The page has no login: anyone on your home network can use it, guests on
+your Wi-Fi too. Use it on a home network only.
+
+Build the image on the machine that runs it, or for its platform, such as
+`docker build --platform linux/amd64 -t huismus .` for an Intel NAS. Run it with the
+host's network, as mDNS and Matter do not pass a container's own network:
+
+```sh
+docker run -d --name huismus --network host --restart unless-stopped \
+  -v /path/to/huismus-data:/data \
+  -e SECRET_KEY_BASE=… -e PHX_HOST=192.168.1.10 \
+  -e MQTT_USERNAME=itho -e MQTT_PASSWORD=… \
+  huismus
+```
+
+- `SECRET_KEY_BASE` signs the page's cookies; make one with `mix phx.gen.secret`.
+- `PHX_HOST` is the name or address you open the page at; the page refuses another one.
+- `/data` holds `fabric` and `bridge`, with Huismus's Matter keys. The container runs as
+  `nobody`, which must be able to write there. Back the folder up.
+- `HUISMUS_INTERFACE` names the network interface the bridge announces itself on, if it
+  picks a wrong one, such as a Docker bridge.
 
 ## Connecting the add-on
 

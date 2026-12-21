@@ -78,12 +78,21 @@ if config_env() == :prod do
       You can generate one by calling: mix phx.gen.secret
       """
 
-  host = System.get_env("PHX_HOST") || "example.com"
+  # The name or address the page is opened at, such as the NAS's; LiveView
+  # refuses a page opened at another one.
+  host =
+    System.get_env("PHX_HOST") ||
+      raise """
+      environment variable PHX_HOST is missing.
+      Set it to the name or address you open Huismus at, such as 192.168.1.10.
+      """
+
+  port = String.to_integer(System.get_env("PORT", "4000"))
 
   config :huismus, :dns_cluster_query, System.get_env("DNS_CLUSTER_QUERY")
 
   config :huismus, HuismusWeb.Endpoint,
-    url: [host: host, port: 443, scheme: "https"],
+    url: [host: host, port: port, scheme: "http"],
     http: [
       # Enable IPv6 and bind on all interfaces.
       # Set it to  {0, 0, 0, 0, 0, 0, 0, 1} for local network only access.
