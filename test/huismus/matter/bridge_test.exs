@@ -5,19 +5,17 @@ defmodule Huismus.Matter.BridgeTest do
   import Huismus.MqttCase
 
   alias Huismus.Home
-  alias Huismus.Matter.{Bridge, CASE, Commissioner, Device, Fabric, Interaction}
+  alias Huismus.Matter.{Bridge, CASE, Commissioner, Device, Fabric, Interaction, SetupCode}
   alias Huismus.Matter.Bridge.Device, as: BridgeDevice
 
-  @passcode 20_202_021
+  # Each test has its own bridge, kept in its own directory.
+  @moduletag :tmp_dir
   @deviceinfo ~s|{"itho_devtype":"CVE-Silent","add-on_hwid":"58:2A:BD:00:00:01"}|
 
-  test "a controller finds the Itho behind the bridge's aggregator" do
+  test "a controller finds the Itho behind the bridge's aggregator", %{tmp_dir: dir} do
     # No :mdns option, so it does not announce itself on the network.
-    start_supervised!({Bridge, passcode: @passcode, port: 0, tcp: false})
-    fabric = Fabric.new()
-
-    {:ok, %{node_id: node_id}} =
-      Commissioner.commission({127, 0, 0, 1}, Bridge.port(), @passcode, fabric)
+    start_supervised!({Bridge, dir: dir, port: 0, tcp: false})
+    {fabric, node_id} = pair(dir)
 
     {:ok, channel} = CASE.establish({127, 0, 0, 1}, Bridge.port(), fabric, node_id)
     # Huismus reads no device types, so the test asks for them too.
@@ -33,12 +31,30 @@ defmodule Huismus.Matter.BridgeTest do
     assert [%{via: bridge}, %{uid: bridge, via: nil}] = Device.devices(values, "bridge")
   end
 
-  test "the fan follows the Itho, and the Itho the fan" do
+  test "stays paired, with the same code and id, after a restart", %{tmp_dir: dir} do
+    start_supervised!({Bridge, dir: dir, port: 0, tcp: false})
+    {:ok, code} = Bridge.setup_code(dir)
+    {fabric, node_id} = pair(dir)
+    {:ok, channel} = CASE.establish({127, 0, 0, 1}, Bridge.port(), fabric, node_id)
+    {:ok, _channel, values, _sub} = Interaction.subscribe(channel, Device.paths(), 1, 60)
+    unique_id = Device.node_uid(values, nil)
+    assert unique_id =~ ~r/^[0-9A-F]{32}$/
+
+    stop_supervised!(Bridge)
+    start_supervised!({Bridge, dir: dir, port: 0, tcp: false})
+
+    assert Bridge.setup_code(dir) == {:ok, code}
+    {:ok, channel} = CASE.establish({127, 0, 0, 1}, Bridge.port(), fabric, node_id)
+    {:ok, _channel, values, _sub} = Interaction.subscribe(channel, Device.paths(), 1, 60)
+    assert Device.node_uid(values, nil) == unique_id
+  end
+
+  test "the fan follows the Itho, and the Itho the fan", %{tmp_dir: dir} do
     Process.flag(:trap_exit, true)
     # The integration's state is shared; start without a speed.
     Agent.update(Huismus.Itho, &%{&1 | speed: nil})
     on_exit(fn -> Home.remove_entry("itho") end)
-    start_supervised!({Bridge, passcode: @passcode, port: 0, tcp: false})
+    start_supervised!({Bridge, dir: dir, port: 0, tcp: false})
 
     {:ok, addon} = connect(will_topic: "itho/lwt", will_payload: "offline", will_retain: true)
     {:ok, [0]} = MqttX.Client.subscribe(addon, "itho/cmd", qos: 0)
@@ -74,6 +90,18 @@ defmodule Huismus.Matter.BridgeTest do
     eventually(fn -> assert bridged(:reachable) == false end)
     :ok = BridgeDevice.write_attribute(:itho, :fan_control, :percent_setting, 100)
     eventually(fn -> assert fan() == %{fan_mode: 2, percent_setting: 50, percent_current: 50} end)
+  end
+
+  # Pairs with the code the bridge gives, as a controller would.
+  defp pair(dir) do
+    {:ok, code} = Bridge.setup_code(dir)
+    {:ok, %{passcode: passcode}} = SetupCode.parse(code)
+    fabric = Fabric.new()
+
+    {:ok, %{node_id: node_id}} =
+      Commissioner.commission({127, 0, 0, 1}, Bridge.port(), passcode, fabric)
+
+    {fabric, node_id}
   end
 
   defp bridged(attribute) do
