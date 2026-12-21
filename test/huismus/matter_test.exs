@@ -84,6 +84,27 @@ defmodule Huismus.MatterTest do
     assert_receive {:state_changed, %{device_id: ^id, key: "position", new: 0.5}}, 5_000
   end
 
+  test "connects again when the device goes quiet" do
+    FakeSensor.serve(@passcode) |> FakeMDNS.serve()
+    code = MatterEx.SetupPayload.manual_pairing_code(passcode: @passcode, discriminator: 3840)
+    Home.subscribe()
+
+    :ok = Matter.pair(code)
+    assert_receive {:device_updated, id}, 5_000
+
+    # As if the device let more than the subscription's max interval pass.
+    # get_state waits for the first connect, which sets the timer.
+    %{quiet_timer: {quiet, _timer}} = :sys.get_state(Huismus.Matter.Sensors)
+    send(Huismus.Matter.Sensors, {:quiet, quiet})
+
+    assert_receive {:availability_changed, %{device_id: ^id, available: false}}, 5_000
+    assert_receive {:availability_changed, %{device_id: ^id, available: true}}, 5_000
+
+    # The new subscription reports.
+    FakeSensor.update_attribute(1, :relative_humidity_measurement, :measured_value, 3330)
+    assert_receive {:state_changed, %{device_id: ^id, key: "humidity", new: 0.333}}, 5_000
+  end
+
   test "refuses a setup code that is not valid", %{conn: conn} do
     {:ok, view, _html} = live_isolated(conn, HuismusWeb.MatterLive)
     view |> form("#pair-form", setup_code: "1234-567-8901") |> render_submit()
