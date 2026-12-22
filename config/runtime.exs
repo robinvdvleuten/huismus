@@ -20,14 +20,25 @@ if System.get_env("PHX_SERVER") do
   config :huismus, HuismusWeb.Endpoint, server: true
 end
 
-# The MQTT broker the Itho add-on connects to, see README.md.
+# The MQTT broker the Itho add-on connects to, see README.md. Without a login
+# for it, Huismus runs without the Itho.
 if config_env() == :test do
   config :huismus, mqtt_port: 18_830, mqtt_username: "itho", mqtt_password: "test"
 else
-  config :huismus,
-    mqtt_port: String.to_integer(System.get_env("MQTT_PORT", "1883")),
-    mqtt_username: System.fetch_env!("MQTT_USERNAME"),
-    mqtt_password: System.fetch_env!("MQTT_PASSWORD")
+  # compose.yaml passes them empty when unset.
+  case {System.get_env("MQTT_USERNAME", ""), System.get_env("MQTT_PASSWORD", "")} do
+    {"", ""} ->
+      :ok
+
+    {username, password} when username != "" and password != "" ->
+      config :huismus,
+        mqtt_port: String.to_integer(System.get_env("MQTT_PORT", "1883")),
+        mqtt_username: username,
+        mqtt_password: password
+
+    _one_of_them ->
+      raise "set both MQTT_USERNAME and MQTT_PASSWORD, or neither to run without the Itho"
+  end
 end
 
 # Where Huismus keeps its Matter fabric. It holds private keys, so it lives

@@ -153,8 +153,10 @@ comes back while Huismus runs gets its old device id again.
 An integration is a module with the `Huismus.Integration` behaviour, listed
 in `Huismus.Integration.all/0`. The application starts each one as a child,
 so its `child_spec/1` starts every process it needs, such as the Itho
-integration's MQTT broker. When the core restarts it has forgotten every
-device, so the application restarts the integrations with it.
+integration's MQTT broker. The Itho is in it only when its MQTT login is
+set, and the Matter bridge, which shows the Itho, starts only with it. When
+the core restarts it has forgotten every device, so the application restarts
+the integrations with it.
 
 ```elixir
 @callback manifest() :: %{

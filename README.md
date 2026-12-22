@@ -13,7 +13,8 @@ Works now, through two integrations:
   to Huismus's own MQTT broker. Huismus shows its fan speed, temperature, humidity, fan
   rpm and filter state, and sets the fan speed with a slider.
 
-Huismus also shows the Itho to Apple Home, as a Matter bridge.
+Huismus also shows the Itho to Apple Home, as a Matter bridge. Without an Itho, it runs
+without that integration and the bridge.
 
 The home page shows the devices; the Integrations page shows each integration's status,
 such as pairing for Matter and whether the Itho add-on is online.
@@ -25,8 +26,8 @@ between the core and an integration.
 
 Install [mise](https://mise.jdx.dev) and run `mise install` for the Elixir, Erlang and
 Vale versions in `mise.toml`. With mise activated in your shell, it also loads `.env`;
-without it, prefix the commands below with `mise exec --`. Put a username and password in
-`.env`:
+without it, prefix the commands below with `mise exec --`. If you have an Itho with the
+add-on, choose the username and password it connects with and put them in `.env`:
 
 ```sh
 MQTT_USERNAME=itho
@@ -64,6 +65,7 @@ docker compose up -d
 
 - `SECRET_KEY_BASE` signs the page's cookies; make one with `mix phx.gen.secret`.
 - `PHX_HOST` is the name or address you open the page at; the page refuses another one.
+- `MQTT_USERNAME` and `MQTT_PASSWORD` are for the Itho add-on; leave both out without one.
 - `data` holds `fabric` and `bridge`, with Huismus's Matter keys. The container runs as
   `nobody`, which must be able to write there. Back the folder up.
 - `HUISMUS_INTERFACE` names the network interface the bridge announces itself on, if it
@@ -99,8 +101,9 @@ side only; remove Huismus in the hub's app afterwards.
 
 ## Adding Huismus to Apple Home
 
-Huismus is also a Matter bridge, which shows the Itho to Apple Home or another Matter app
-as a fan. It listens on port 5540 and announces itself with mDNS on the home network.
+With an Itho, Huismus is also a Matter bridge, which shows it to Apple Home or another
+Matter app as a fan. It listens on port 5540 and announces itself with mDNS on the home
+network.
 
 1. In the Home app, add an accessory, choose More options, and enter the setup code under
    Matter on the Integrations page.

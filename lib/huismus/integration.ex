@@ -30,10 +30,13 @@ defmodule Huismus.Integration do
   """
   @callback command(uid :: String.t(), values :: map()) :: :ok | {:error, term()}
 
-  @integrations [Huismus.Itho, Huismus.Matter]
+  @doc "The integrations that run: the Itho only when its MQTT login is set."
+  def all do
+    if Application.get_env(:huismus, :mqtt_username),
+      do: [Huismus.Itho, Huismus.Matter],
+      else: [Huismus.Matter]
+  end
 
-  def all, do: @integrations
-
-  @doc "The integration whose manifest has `id`, or nil."
-  def get(id), do: Enum.find(@integrations, &(&1.manifest().id == id))
+  @doc "The integration that runs whose manifest has `id`, or nil."
+  def get(id), do: Enum.find(all(), &(&1.manifest().id == id))
 end

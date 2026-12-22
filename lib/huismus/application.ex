@@ -26,19 +26,21 @@ defmodule Huismus.Application do
   # only when they start, so they restart with it.
   defp home do
     # Each integration starts its own processes; see Huismus.Integration.
-    # The Matter bridge comes after them, as it shows their devices; the
-    # tests start their own, off the network.
+    integrations = Huismus.Integration.all()
+
+    # The Matter bridge comes after them, as it shows the Itho, and has nothing
+    # to show without it; the tests start their own, off the network.
     bridge =
-      if Application.get_env(:huismus, :start_bridge, true),
+      if Huismus.Itho in integrations and Application.get_env(:huismus, :start_bridge, true),
         do: [{Huismus.Matter.Bridge, announce: true}],
         else: []
 
-    integrations =
-      supervisor(Huismus.Integration.Supervisor, Huismus.Integration.all() ++ bridge,
-        strategy: :one_for_one
-      )
+    children = [
+      Huismus.Home,
+      supervisor(Huismus.Integration.Supervisor, integrations ++ bridge, strategy: :one_for_one)
+    ]
 
-    supervisor(Huismus.Home.Supervisor, [Huismus.Home, integrations], strategy: :rest_for_one)
+    supervisor(Huismus.Home.Supervisor, children, strategy: :rest_for_one)
   end
 
   defp supervisor(name, children, opts) do

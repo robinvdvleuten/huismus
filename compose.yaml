@@ -9,8 +9,8 @@
 # Set these in a `.env` file next to this one, or replace them below:
 #   SECRET_KEY_BASE    generate with `mix phx.gen.secret` or `openssl rand -base64 48`
 #   PHX_HOST           hostname or IP you open in the browser
-#   MQTT_USERNAME      what the Itho add-on logs in to the broker with
-#   MQTT_PASSWORD
+#   MQTT_USERNAME      what the Itho add-on logs in to the broker with; leave
+#   MQTT_PASSWORD      both out to run without an Itho
 #   PORT               the page's port, 4000 by default
 #   HUISMUS_INTERFACE  the network interface the bridge announces itself on,
 #                      such as eth1, when it picks a wrong one
@@ -24,8 +24,8 @@ services:
     environment:
       SECRET_KEY_BASE: ${SECRET_KEY_BASE:?set SECRET_KEY_BASE}
       PHX_HOST: ${PHX_HOST:?set PHX_HOST to the host you browse to}
-      MQTT_USERNAME: ${MQTT_USERNAME:?set MQTT_USERNAME}
-      MQTT_PASSWORD: ${MQTT_PASSWORD:?set MQTT_PASSWORD}
+      MQTT_USERNAME: ${MQTT_USERNAME:-}
+      MQTT_PASSWORD: ${MQTT_PASSWORD:-}
       PORT: ${PORT:-4000}
       HUISMUS_INTERFACE: ${HUISMUS_INTERFACE:-}
     volumes:
