@@ -89,16 +89,22 @@ defmodule Huismus.Itho do
   def child_spec(_opts) do
     state = %{
       id: :state,
-      start:
-        {Agent, :start_link,
-         [fn -> %{uid: nil, online: nil, speed: nil, last_seen: nil} end, [name: __MODULE__]]}
+      start: {Agent, :start_link, [&init/0, [name: __MODULE__]]}
     }
 
+    # The add-on says it is online only when it connects, so what is remembered
+    # of it and its connection start again together.
     %{
       id: __MODULE__,
       type: :supervisor,
-      start: {Supervisor, :start_link, [[state, Broker], [strategy: :one_for_one]]}
+      start: {Supervisor, :start_link, [[state, Broker], [strategy: :one_for_all]]}
     }
+  end
+
+  defp init do
+    # After a crash Home still has the unit as it was before.
+    Home.disconnected(@entry)
+    %{uid: nil, online: nil, speed: nil, last_seen: nil}
   end
 
   def get, do: Agent.get(__MODULE__, & &1)

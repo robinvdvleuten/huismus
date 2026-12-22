@@ -11,10 +11,11 @@ defmodule Huismus.IthoTest do
   @status ~s|{"Temperature":21.4,"RelativeHumidity":48.2,"Speed status":30.5,"Ventilation setpoint (%)":30,"Fan speed (rpm)":1020,"Filter dirty":0,"CO2level (ppm)":"not available"}|
 
   setup do
+    # The integration's state is shared; start each test as after a restart.
+    Agent.update(Huismus.Itho, &%{&1 | uid: nil, online: nil, speed: nil})
+    Home.disconnected("itho")
     Home.subscribe()
     Huismus.Itho.subscribe()
-    # The integration's state is shared; start each test without a speed.
-    Agent.update(Huismus.Itho, &%{&1 | speed: nil})
     on_exit(fn -> Home.remove_entry("itho") end)
   end
 
@@ -65,13 +66,34 @@ defmodule Huismus.IthoTest do
     # In the add-on's order: online first, then what it is.
     :ok = MqttX.Client.publish(addon, "itho/lwt", "online")
     :ok = MqttX.Client.publish(addon, "itho/deviceinfo", @deviceinfo)
-    assert_receive {:device_updated, _id}
-    %{id: id} = itho()
+    assert_receive {:availability_changed, %{device_id: id, available: true}}
     assert itho().available
 
     Process.exit(addon, :kill)
     assert_receive {:availability_changed, %{device_id: ^id, available: false}}, 1_000
     refute itho().available
+  end
+
+  test "marks the unit unavailable when the integration restarts, until it is back" do
+    Process.flag(:trap_exit, true)
+    {:ok, addon} = connect()
+    :ok = MqttX.Client.publish(addon, "itho/lwt", "online")
+    :ok = MqttX.Client.publish(addon, "itho/deviceinfo", @deviceinfo)
+    assert_receive {:availability_changed, %{device_id: id, available: true}}
+
+    Process.exit(Process.whereis(Huismus.Itho), :kill)
+    assert_receive {:availability_changed, %{device_id: ^id, available: false}}, 1_000
+    MqttX.Client.disconnect(addon)
+
+    # The add-on connects again once the broker is back, which this waits for.
+    children = Supervisor.which_children(Huismus.Integration.Supervisor)
+    {_id, itho, _type, _modules} = List.keyfind(children, Huismus.Itho, 0)
+    Supervisor.which_children(itho)
+    {:ok, addon} = connect()
+    disconnect_on_exit(addon)
+    :ok = MqttX.Client.publish(addon, "itho/lwt", "online")
+    :ok = MqttX.Client.publish(addon, "itho/deviceinfo", @deviceinfo)
+    assert_receive {:availability_changed, %{device_id: ^id, available: true}}, 1_000
   end
 
   test "refuses a wrong password, a wrong username and no credentials" do

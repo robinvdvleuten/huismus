@@ -29,6 +29,8 @@ defmodule Huismus.HomeTest do
       ]
     })
 
+    # Home keeps what an earlier test left them at.
+    for uid <- ["hub", "t1", "shade"], do: Home.available(@entry, uid, true)
     :ok
   end
 
@@ -68,6 +70,16 @@ defmodule Huismus.HomeTest do
 
     Home.available(@entry, "hub", false)
     refute device("T1").available
+  end
+
+  test "an entry without a connection has no reachable devices" do
+    Home.disconnected(@entry)
+    for name <- ["Hub", "T1", "Shade"], do: refute(device(name).available)
+
+    # The devices behind the hub come back with it.
+    Home.available(@entry, "hub", true)
+    assert device("T1").available
+    refute device("Shade").available
   end
 
   test "refuses a command before it reaches the integration" do

@@ -136,6 +136,7 @@ Today an entry is named after its integration, as each integration has one.
 | `announce(entry, device)` | This device exists and looks like this. Send it at start and whenever the description changes. Sending it again does no harm. | Maps the uid to a device id, creating one if new, and stores the description, without the capabilities whose kind it does not know (4.3). Broadcasts `device_updated`. |
 | `synced(entry, uids)` | These are all of the entry's devices right now. Send it after start and when the set changes. | Marks the entry's other devices `:missing`. It deletes nothing. |
 | `report(entry, uid, values, measured_at \\ now)` | These capabilities had these values, `%{key => value}`, at this time. | Validates each value (4.3) and stores it. Broadcasts `state_changed` for each value that changed. |
+| `disconnected(entry)` | The entry has no connection. Send it at start and when the connection is lost. | Marks the entry's devices unavailable, those behind a hub through the hub, until `available` says otherwise. |
 | `available(entry, uid, boolean)` | The device can or cannot be reached. | Stores it. Broadcasts `availability_changed` when it changed. |
 
 An integration must announce a device before it reports for it, report

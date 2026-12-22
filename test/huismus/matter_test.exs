@@ -120,6 +120,20 @@ defmodule Huismus.MatterTest do
     assert [%{name: "Temperature Sensor", available: true}] = Home.devices()
   end
 
+  test "a device is unreachable when its subscription crashes and it is gone" do
+    FakeSensor.serve(@passcode) |> FakeMDNS.serve()
+    code = MatterEx.SetupPayload.manual_pairing_code(passcode: @passcode, discriminator: 3840)
+    Home.subscribe()
+
+    :ok = Matter.pair(code)
+    assert_receive {:availability_changed, %{device_id: id, available: true}}, 5_000
+
+    :ok = stop_supervised(Task)
+    Process.exit(Process.whereis(Huismus.Matter.Sensors), :kill)
+    assert_receive {:availability_changed, %{device_id: ^id, available: false}}, 5_000
+    assert [%{available: false}] = Home.devices()
+  end
+
   test "pairs the device that takes the code when another has the same short discriminator" do
     # Such as Huismus's own bridge, waiting for Apple Home with another code.
     real = FakeSensor.serve(@passcode)

@@ -47,6 +47,9 @@ defmodule Huismus.Matter.Sensors do
 
   @impl true
   def init(fabric) do
+    # After a crash Home still has the devices as the last process left them.
+    Home.disconnected(entry())
+
     state = %{
       fabric: fabric,
       channel: nil,
@@ -132,7 +135,7 @@ defmodule Huismus.Matter.Sensors do
   def handle_info({:quiet, id}, %{quiet_timer: {id, _timer}} = state) do
     Logger.warning("Matter device went quiet, connecting again")
     Channel.close(state.channel)
-    unavailable(state)
+    Home.disconnected(entry())
     state = Enum.reduce(Map.keys(state.pending), state, &finish(&2, &1, {:error, :unavailable}))
     {:noreply, connect(%{state | channel: nil})}
   end
@@ -219,7 +222,7 @@ defmodule Huismus.Matter.Sensors do
     else
       {:error, reason} ->
         Logger.warning("could not subscribe to Matter device: #{inspect(reason)}")
-        unavailable(state)
+        Home.disconnected(entry())
         Process.send_after(self(), :connect, state.retry_ms)
         %{state | retry_ms: min(state.retry_ms * 2, @max_retry_ms)}
     end
@@ -274,13 +277,6 @@ defmodule Huismus.Matter.Sensors do
   # Only the node: the core counts the devices behind it unavailable with it.
   defp available(state) do
     Home.available(entry(), Device.node_uid(state.values, state.node_uid), true)
-    state
-  end
-
-  defp unavailable(state) do
-    if state.announced != %{},
-      do: Home.available(entry(), Device.node_uid(state.values, state.node_uid), false)
-
     state
   end
 

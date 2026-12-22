@@ -1,7 +1,8 @@
 defmodule Huismus.Integration do
   @moduledoc """
   What an integration gives the core, next to the messages it sends to
-  `Huismus.Home` (`announce/2`, `synced/2`, `report/4`, `available/3`).
+  `Huismus.Home` (`announce/2`, `synced/2`, `report/4`, `available/3`,
+  `disconnected/1`).
 
   Its manifest names it and lists its own kinds, such as `itho.fan_rpm`,
   and the LiveView of its own section on the page, such as Matter pairing.

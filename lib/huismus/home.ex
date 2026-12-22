@@ -51,6 +51,12 @@ defmodule Huismus.Home do
   def available(entry, uid, available?),
     do: GenServer.call(__MODULE__, {:available, entry, uid, available?})
 
+  @doc """
+  Says `entry` has no connection, so none of its devices can be reached until
+  `available/3` says otherwise. Those behind a hub follow the hub.
+  """
+  def disconnected(entry), do: GenServer.call(__MODULE__, {:disconnected, entry})
+
   @doc "Removes every device of `entry`, for when the user removes the entry."
   def remove_entry(entry), do: GenServer.call(__MODULE__, {:remove_entry, entry})
 
@@ -179,11 +185,13 @@ defmodule Huismus.Home do
   end
 
   def handle_call({:available, entry, uid, available?}, _from, state) do
-    with {:ok, device} <- fetch(entry, uid), true <- device.available != available? do
-      :ets.insert(@devices, {device.id, %{device | available: available?}})
-      at = DateTime.utc_now()
-      broadcast({:availability_changed, %{device_id: device.id, available: available?, at: at}})
-    end
+    with {:ok, device} <- fetch(entry, uid), do: set_available(device, available?)
+    {:reply, :ok, state}
+  end
+
+  def handle_call({:disconnected, entry}, _from, state) do
+    for {_id, %{entry: ^entry, via: nil} = device} <- :ets.tab2list(@devices),
+        do: set_available(device, false)
 
     {:reply, :ok, state}
   end
@@ -221,6 +229,14 @@ defmodule Huismus.Home do
         Logger.warning("#{entry} reported for #{inspect(uid)}, which it never announced")
         :error
     end
+  end
+
+  defp set_available(%{available: available?}, available?), do: :ok
+
+  defp set_available(device, available?) do
+    :ets.insert(@devices, {device.id, %{device | available: available?}})
+    at = DateTime.utc_now()
+    broadcast({:availability_changed, %{device_id: device.id, available: available?, at: at}})
   end
 
   defp set_status(device, status) do
