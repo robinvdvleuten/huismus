@@ -51,6 +51,10 @@ defmodule Huismus.Rules.Rule do
   def parse(%{"version" => version, "kind" => kind}), do: {:error, {:unknown, {kind, version}}}
   def parse(_rule), do: {:error, {:invalid, "rule"}}
 
+  @doc "The capabilities the conditions of `rule` read, as `{device_id, key}`."
+  def reads(%__MODULE__{lines: lines}),
+    do: lines |> Enum.flat_map(&capabilities(&1.if)) |> Enum.uniq()
+
   defp target(%{"device" => device, "keys" => [_ | _] = keys} = target)
        when is_binary(device) and map_size(target) == 2 do
     if Enum.all?(keys, &is_binary/1) and Enum.uniq(keys) == keys,

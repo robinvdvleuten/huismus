@@ -68,6 +68,7 @@ docker compose up -d
 - `MQTT_USERNAME` and `MQTT_PASSWORD` are for the Itho add-on; leave both out without one.
 - `data` holds Huismus's database, with its Matter keys. The container runs as `nobody`,
   which must be able to write there. [Back it up](#backing-up).
+- `TZ` is the time zone of the times on the page and in rules, `Europe/Amsterdam` unless set.
 - `HUISMUS_INTERFACE` names the network interface the bridge announces itself on, if it
   picks a wrong one, such as a Docker bridge.
 

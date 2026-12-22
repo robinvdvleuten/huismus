@@ -12,6 +12,8 @@
 #   MQTT_USERNAME      what the Itho add-on logs in to the broker with; leave
 #   MQTT_PASSWORD      both out to run without an Itho
 #   PORT               the page's port, 4000 by default
+#   TZ                 the time zone rules and times on the page are in,
+#                      Europe/Amsterdam by default
 #   HUISMUS_INTERFACE  the network interface the bridge announces itself on,
 #                      such as eth1, when it picks a wrong one
 services:
@@ -27,6 +29,7 @@ services:
       MQTT_USERNAME: ${MQTT_USERNAME:-}
       MQTT_PASSWORD: ${MQTT_PASSWORD:-}
       PORT: ${PORT:-4000}
+      TZ: ${TZ:-Europe/Amsterdam}
       HUISMUS_INTERFACE: ${HUISMUS_INTERFACE:-}
     volumes:
       - ./data:/data

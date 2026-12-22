@@ -17,8 +17,8 @@ config :huismus, HuismusWeb.Endpoint,
   secret_key_base: "cepBxlfwHZimDuE/uFYZHJM78RMwibSlKxG5KcKOlcdIzURwOmyTo9dSE55cyrq/",
   server: false
 
-# The tests start their own Matter bridge, off the network.
-config :huismus, start_bridge: false
+# The tests start their own Matter bridge, off the network, and rules.
+config :huismus, start_bridge: false, start_rules: false
 
 # Print only warnings and errors during test
 config :logger, level: :warning

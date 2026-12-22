@@ -38,9 +38,14 @@ defmodule Huismus.Application do
         do: [{Huismus.Matter.Bridge, announce: true}],
         else: []
 
+    # The tests start their own, with a database of their own.
+    rules =
+      if Application.get_env(:huismus, :start_rules, true), do: [Huismus.Rules.Runner], else: []
+
     children = [
       Huismus.Home,
       supervisor(Huismus.Integration.Supervisor, integrations ++ bridge, strategy: :one_for_one)
+      | rules
     ]
 
     supervisor(Huismus.Home.Supervisor, children, strategy: :rest_for_one)
