@@ -5,7 +5,7 @@ This is a web application written using the Phoenix web framework.
 - Use `mix precommit` alias when you are done with all changes and fix any pending issues
 - Keep the code `mix phx.new` generated as it generated it: its files, components, comments, dependencies and config. Change it only where a feature needs that, and never remove unused generated code to tidy up. Staying close to Phoenix's defaults keeps upgrades a plain diff against a freshly generated app
 - An integration reads and controls its devices only through the protocol the device is set up with (MQTT for the Itho add-on, Matter for the Aqara hub), in that protocol's standard way. Never add a fallback through another API (such as an HTTP API of the same device) or by parsing text that was not meant as that value. A value Huismus does not know stays unknown, and the page shows it as unknown
-- Don't store anything new on disk (retained MQTT messages, device state, history) without asking first: storage is for a later version
+- The database holds the Matter keys and the device ids. Don't store anything else on disk (retained MQTT messages, device state, history) without asking first
 - Use the already included and available `:req` (`Req`) library for HTTP requests, **avoid** `:httpoison`, `:tesla`, and `:httpc`. Req is included by default and is the preferred HTTP client for Phoenix apps
 
 ### Phoenix v1.8 guidelines

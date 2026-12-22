@@ -105,19 +105,20 @@ defmodule Huismus.MatterTest do
     assert_receive {:state_changed, %{device_id: ^id, key: "humidity", new: 0.333}}, 5_000
   end
 
-  test "shows the device again after the core restarts" do
+  test "shows the device again, with its id, after the core restarts" do
     FakeSensor.serve(@passcode) |> FakeMDNS.serve()
     code = MatterEx.SetupPayload.manual_pairing_code(passcode: @passcode, discriminator: 3840)
     Home.subscribe()
 
     :ok = Matter.pair(code)
-    assert_receive {:availability_changed, %{available: true}}, 5_000
+    assert_receive {:availability_changed, %{device_id: id, available: true}}, 5_000
     flush()
 
+    # The core keeps only its device ids, as after a restart of Huismus.
     Process.exit(Process.whereis(Home), :kill)
     assert_receive {:state_changed, %{key: "humidity", old: nil, new: 0.5}}, 5_000
     assert_receive {:availability_changed, %{available: true}}, 5_000
-    assert [%{name: "Temperature Sensor", available: true}] = Home.devices()
+    assert [%{id: ^id, name: "Temperature Sensor", available: true}] = Home.devices()
   end
 
   test "a device is unreachable when its subscription crashes and it is gone" do

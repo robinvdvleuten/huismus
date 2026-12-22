@@ -4,8 +4,8 @@ defmodule Huismus.Home do
   capabilities, and the events changes fire. It knows no protocol.
 
   Integrations speak in their own device uids; the core maps each
-  `{entry, uid}` to a device id of its own, which names, rooms and history
-  will refer to. Changes are broadcast on the `"home"` topic as
+  `{entry, uid}` to a device id of its own, which names, rooms, rules and
+  history will refer to, and keeps that in the database. Changes are broadcast on the `"home"` topic as
   `{:state_changed, ...}`, `{:availability_changed, ...}`,
   `{:device_updated, id}` and `{:device_status_changed, ...}`.
 
@@ -16,7 +16,8 @@ defmodule Huismus.Home do
 
   require Logger
 
-  alias Huismus.Home.Kind
+  alias Huismus.Home.{Device, Kind}
+  alias Huismus.Repo
 
   @topic "home"
   @devices :huismus_home_devices
@@ -139,9 +140,7 @@ defmodule Huismus.Home do
 
   @impl true
   def handle_call({:announce, entry, device}, _from, state) do
-    # shortcut: device ids are made anew at every start; keep them in a
-    # registry file once names, rooms or history refer to them.
-    id = lookup_id(entry, device.uid) || new_id(entry, device.uid)
+    id = lookup_id(entry, device.uid) || load_id(entry, device.uid)
 
     available =
       case :ets.lookup(@devices, id) do
@@ -214,8 +213,11 @@ defmodule Huismus.Home do
     end
   end
 
-  defp new_id(entry, uid) do
-    id = "d" <> Base.encode32(:crypto.strong_rand_bytes(10), case: :lower, padding: false)
+  defp load_id(entry, uid) do
+    %{id: id} =
+      Repo.get_by(Device, entry: entry, uid: uid) ||
+        Repo.insert!(%Device{entry: entry, uid: uid})
+
     :ets.insert(@ids, {{entry, uid}, id})
     id
   end

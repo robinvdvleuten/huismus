@@ -1,6 +1,6 @@
 defmodule Huismus.HomeTest do
   # Huismus.Home is one process for the whole app.
-  use ExUnit.Case, async: false
+  use Huismus.DataCase, async: false
 
   alias Huismus.Home
 
@@ -95,6 +95,15 @@ defmodule Huismus.HomeTest do
 
     Home.available(@entry, "shade", false)
     assert Home.command(id, %{"position" => 0.5}) == {:error, :unavailable}
+  end
+
+  test "gives a device the id it had before, per entry" do
+    uid = "u#{System.unique_integer([:positive])}"
+    Repo.insert!(%Home.Device{id: "dbefore", entry: @entry, uid: uid})
+    Repo.insert!(%Home.Device{id: "dother", entry: "other", uid: uid})
+
+    Home.announce(@entry, %{uid: uid, name: "Known", capabilities: []})
+    assert device("Known").id == "dbefore"
   end
 
   test "marks the devices an entry no longer has as missing, and keeps their id" do
