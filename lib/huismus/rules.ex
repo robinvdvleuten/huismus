@@ -2,16 +2,17 @@ defmodule Huismus.Rules do
   @moduledoc """
   The user's rules: what to keep each device at, and when.
 
-  `Huismus.Rules.Rule` has the format, `Huismus.Rules.Engine` decides what a
-  rule wants, and `Huismus.Rules.Runner` runs them. Changes are broadcast on
-  the `"rules"` topic as `:rules_changed` when the user changed one, and as
-  `{:rule_ran, id}` when one came to a decision or finished it.
+  `Huismus.Rules.Rule` has the format, `Huismus.Rules.Engine` decides what
+  the rules want of each device, and `Huismus.Rules.Runner` runs them. Changes
+  are broadcast on the `"rules"` topic as `:rules_changed` when the user
+  changed one, and as `:rules_ran` when they came to a decision or finished
+  one.
   """
 
   import Ecto.Query
 
   alias Huismus.{Home, Repo}
-  alias Huismus.Rules.{Check, Decision, Engine, Rule, SavedRule}
+  alias Huismus.Rules.{Check, Decision, Engine, Memory, Rule, SavedRule}
 
   @topic "rules"
 
@@ -24,16 +25,27 @@ defmodule Huismus.Rules do
   @doc false
   def broadcast(message), do: Phoenix.PubSub.broadcast(Huismus.PubSub, @topic, message)
 
-  @doc "Every rule, also those that are off or that this version cannot read."
-  def list, do: Repo.all(from(r in SavedRule, order_by: r.id))
+  @doc "Every rule from the first to the last, also those that are off or cannot be read."
+  def list, do: Repo.all(from(r in SavedRule, order_by: [r.position, r.id]))
 
-  @doc "What the engine remembers of a saved rule."
-  def memory(%SavedRule{memory: nil}), do: Engine.new()
-  def memory(%SavedRule{memory: memory}), do: :erlang.binary_to_term(memory)
+  @doc "The rules of `list/0` that `Huismus.Rules.Engine` decides with."
+  def running(saved) do
+    for %{enabled: true} = saved <- saved,
+        {:ok, rule} <- [Rule.parse(saved.rule)],
+        do: {saved.id, rule}
+  end
+
+  @doc "What the engine remembers."
+  def memory do
+    case Repo.one(Memory) do
+      nil -> Engine.new()
+      %{memory: memory} -> :erlang.binary_to_term(memory)
+    end
+  end
 
   @doc """
-  Saves a new rule, given as decoded JSON, or says what is wrong with it: an
-  error of `Huismus.Rules.Rule.parse/1` or `Huismus.Rules.Check.check/3`.
+  Saves a new rule after the others, given as decoded JSON, or says what is
+  wrong with it: an error of `Huismus.Rules.Rule.parse/1` or `Huismus.Rules.Check.check/3`.
   """
   def create(json), do: save(%SavedRule{}, json)
 
@@ -44,8 +56,13 @@ defmodule Huismus.Rules do
     # In a transaction, so that two rules saved at once see each other.
     result =
       Repo.transact(fn ->
-        with {:ok, _rule} <- check(saved, json),
-             do: saved |> Ecto.Changeset.change(rule: json) |> Repo.insert_or_update()
+        with {:ok, _rule} <- check(saved, json) do
+          position = saved.position || (Repo.aggregate(SavedRule, :max, :position) || 0) + 1
+
+          saved
+          |> Ecto.Changeset.change(rule: json, position: position)
+          |> Repo.insert_or_update()
+        end
       end)
 
     changed(result)
@@ -60,17 +77,28 @@ defmodule Huismus.Rules do
          do: {:ok, rule}
   end
 
-  @doc "Turns a rule on or off. Turned on, it sets its device again."
-  def enable(%SavedRule{} = saved, enabled?) do
-    # Forced, as the runner writes the memory without this struct knowing.
-    saved
-    |> Ecto.Changeset.change(enabled: enabled?)
-    |> Ecto.Changeset.force_change(:memory, nil)
-    |> Repo.update()
-    |> changed()
+  @doc "Turns a rule on or off. Turned on, it starts afresh."
+  def enable(%SavedRule{} = saved, enabled?),
+    do: saved |> Ecto.Changeset.change(enabled: enabled?) |> Repo.update() |> changed()
+
+  @doc "Moves a rule up, before the one above it."
+  def move_up(%SavedRule{id: id}) do
+    result =
+      Repo.transact(fn ->
+        rules = list()
+        index = Enum.find_index(rules, &(&1.id == id))
+        rules = if index in [nil, 0], do: rules, else: Enum.slide(rules, index, index - 1)
+
+        for {rule, position} <- Enum.with_index(rules, 1),
+            do: rule |> Ecto.Changeset.change(position: position) |> Repo.update!()
+
+        {:ok, :moved}
+      end)
+
+    changed(result)
   end
 
-  @doc "Deletes a rule and its decisions. Its device stays as it is."
+  @doc "Deletes a rule. Its devices stay as they are, unless another rule sets them."
   def delete(%SavedRule{} = saved), do: saved |> Repo.delete(allow_stale: true) |> changed()
 
   defp changed({:ok, saved}) do
@@ -80,8 +108,8 @@ defmodule Huismus.Rules do
 
   defp changed(error), do: error
 
-  @doc "Sets the device of a rule again, after it was changed by hand or did not answer."
-  defdelegate resume(rule_id), to: Huismus.Rules.Runner
+  @doc "Sets a device again, after it was changed by hand or did not answer."
+  defdelegate resume(device_id), to: Huismus.Rules.Runner
 
   @doc """
   What `Huismus.Rules.Engine` decides on. A device that is missing or cannot
@@ -115,7 +143,7 @@ defmodule Huismus.Rules do
 
   defp same?(reported, value, _kind), do: reported == value
 
-  @doc "The latest decisions of a rule, the newest first."
-  def decisions(rule_id),
-    do: Repo.all(from(d in Decision, where: d.rule_id == ^rule_id, order_by: [desc: d.id]))
+  @doc "The latest decisions about a device, the newest first."
+  def decisions(device_id),
+    do: Repo.all(from(d in Decision, where: d.device_id == ^device_id, order_by: [desc: d.id]))
 end

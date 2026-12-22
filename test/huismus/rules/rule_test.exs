@@ -5,14 +5,15 @@ defmodule Huismus.Rules.RuleTest do
 
   @humid %{"above" => %{"of" => ["bath", "humidity"], "than" => 0.7, "margin" => 0.1}}
 
+  defp fan(speed), do: %{"itho" => %{"fan_speed" => speed}}
+
   defp rule(condition, changes \\ %{}) do
     Map.merge(
       %{
-        "version" => 1,
+        "version" => 2,
         "kind" => "while",
-        "target" => %{"device" => "itho", "keys" => ["fan_speed"]},
-        "lines" => [%{"id" => "a", "if" => condition, "set" => %{"fan_speed" => 0.8}}],
-        "otherwise" => %{"fan_speed" => 0.2}
+        "lines" => [%{"id" => "a", "if" => condition, "set" => fan(0.8)}],
+        "otherwise" => fan(0.2)
       },
       changes
     )
@@ -20,24 +21,27 @@ defmodule Huismus.Rules.RuleTest do
 
   test "reads every condition" do
     json = """
-    {"version": 1, "kind": "while",
-     "target": {"device": "itho", "keys": ["fan_speed"]},
-     "lines": [{"id": "a", "set": {"fan_speed": 0.8}, "if": {"any": [
+    {"version": 2, "kind": "while",
+     "lines": [{"id": "a", "if": {"any": [
        {"above": {"of": ["bath", "humidity"],
                   "than": {"of": ["living", "humidity"], "plus": 0.15}, "margin": 0.05}},
        {"all": [
          {"lasts": {"minutes": 15, "if":
            {"below": {"of": ["bath", "temperature"], "than": 18, "margin": 1}}}},
          {"is": {"of": ["window", "open"], "value": false}},
-         {"between": {"from": "23:00", "to": "07:00"}}]}]}}]}
+         {"between": {"from": "23:00", "to": "07:00"}}]}]},
+       "set": {"itho": {"fan_speed": 0.8}, "lamp": {"on": true, "level": 0.5}}}]}
     """
 
-    assert {:ok, %Rule{device: "itho", keys: ["fan_speed"], otherwise: nil, lines: [line]}} =
+    assert {:ok, %Rule{otherwise: otherwise, lines: [line]} = rule} =
              json |> JSON.decode!() |> Rule.parse()
+
+    assert otherwise == %{}
+    assert Rule.devices(rule) == ["itho", "lamp"]
 
     assert line == %{
              id: "a",
-             set: %{"fan_speed" => 0.8},
+             set: %{"itho" => %{"fan_speed" => 0.8}, "lamp" => %{"on" => true, "level" => 0.5}},
              if:
                {:any,
                 [
@@ -62,8 +66,8 @@ defmodule Huismus.Rules.RuleTest do
              {:error, {:unknown, "after"}}
 
     assert Rule.parse(rule(@humid, %{"until" => "morning"})) == {:error, {:unknown, "until"}}
-    assert Rule.parse(rule(@humid, %{"version" => 2})) == {:error, {:unknown, {"while", 2}}}
-    assert Rule.parse(rule(@humid, %{"kind" => "when"})) == {:error, {:unknown, {"when", 1}}}
+    assert Rule.parse(rule(@humid, %{"version" => 3})) == {:error, {:unknown, {"while", 3}}}
+    assert Rule.parse(rule(@humid, %{"kind" => "when"})) == {:error, {:unknown, {"when", 2}}}
   end
 
   test "refuses conditions that are not complete" do
@@ -80,19 +84,16 @@ defmodule Huismus.Rules.RuleTest do
         do: assert(Rule.parse(rule(%{name => arg})) == {:error, {:invalid, name}})
   end
 
-  test "refuses lines that do not set the whole target, or share an id" do
-    lamp = %{"target" => %{"device" => "lamp", "keys" => ["on", "level"]}}
-    assert Rule.parse(rule(@humid, lamp)) == {:error, {:invalid, "set"}}
+  test "refuses lines that set nothing, and those that share an id" do
+    for set <- [nil, 0.8, %{}, %{"itho" => %{}}, %{"itho" => 0.8}, fan(nil), fan([1])] do
+      line = %{"id" => "a", "if" => @humid, "set" => set}
+      assert Rule.parse(rule(@humid, %{"lines" => [line]})) == {:error, {:invalid, "set"}}
+      assert Rule.parse(rule(@humid, %{"otherwise" => set})) == {:error, {:invalid, "otherwise"}}
+    end
 
-    line = %{"id" => "a", "if" => @humid, "set" => %{"fan_speed" => 1}}
+    line = %{"id" => "a", "if" => @humid, "set" => fan(1)}
     assert Rule.parse(rule(@humid, %{"lines" => [line, line]})) == {:error, {:invalid, "id"}}
-  end
-
-  test "refuses a condition on what the rule itself sets" do
-    own = %{"of" => ["itho", "fan_speed"], "than" => 0.5, "margin" => 0}
-    assert Rule.parse(rule(%{"above" => own})) == {:error, :reads_its_target}
-
-    # Another value of the same device is fine.
-    assert {:ok, _} = Rule.parse(rule(%{"above" => %{own | "of" => ["itho", "humidity"]}}))
+    assert Rule.parse(rule(@humid, %{"lines" => []})) == {:error, {:invalid, "lines"}}
+    assert Rule.parse(rule(@humid, %{"lines" => nil})) == {:error, {:invalid, "lines"}}
   end
 end

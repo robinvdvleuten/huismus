@@ -1,13 +1,13 @@
 defmodule Huismus.Rules.Engine do
   @moduledoc """
-  Decides which line of a `Huismus.Rules.Rule` wins, and so what its device
-  should be set to. It has no clock and no processes: everything it knows is
-  in its arguments, and everything it must remember is in what it returns.
+  Decides what each device should be set to, of all `Huismus.Rules.Rule`s
+  together. It has no clock and no processes: everything it knows is in its
+  arguments, and everything it must remember is in what it returns.
 
   It looks at how things are, not at what changed, so a missed event cannot
-  leave it wrong. What is wanted changes only when another line wins or that
-  line sets something else. Whoever sets the device by hand meanwhile is
-  left alone.
+  leave it wrong. What is wanted of a device changes only when another line
+  decides on it, or that line sets something else. Whoever sets the device by
+  hand meanwhile is left alone.
 
   A value that is not known is not false. A line whose outcome is unknown
   stays as it was for 10 minutes; after that it does not hold and forgets
@@ -18,8 +18,8 @@ defmodule Huismus.Rules.Engine do
 
   @unknown_seconds 10 * 60
 
-  @doc "What a rule that never ran remembers."
-  def new, do: %{wanted: nil, lines: %{}}
+  @doc "What is remembered before any rule ran."
+  def new, do: %{lines: %{}, devices: %{}}
 
   @doc """
   What is left after Huismus was off: everything, but the time that values
@@ -33,33 +33,64 @@ defmodule Huismus.Rules.Engine do
   @doc """
   Decides again, now that the world is `%{values: values, at: at, time: time}`:
   the known values as `%{{device_id, key} => value}`, the moment as a
-  `DateTime`, and the clock on the wall as a `Time`.
+  `DateTime`, and the clock on the wall as a `Time`. `rules` are those that
+  are on, as `[{rule_id, rule}]` from the first to the last.
 
-  In the returned memory, `wanted` is `%{line: id_or_:otherwise, set: values,
-  done: false}` until `done/1`. Its `set` is nil when the device is to be
-  left as it is.
+  In the returned memory, `lines` has every line by `{rule_id, line_id}`, and
+  `devices` what is wanted of every device that a rule names:
+  `%{by: by, set: values, done: false}` until `done/2`. There `by` is the
+  line that decided, `{rule_id, :otherwise}`, or nil when nothing did. Then
+  `set` is nil too, and the device is left as it is.
   """
-  def decide(%Rule{} = rule, memory, world) do
-    lines = Map.new(rule.lines, &{&1.id, follow(&1, memory.lines[&1.id], world)})
-    winner = Enum.find(rule.lines, %{id: :otherwise, set: rule.otherwise}, &lines[&1.id].holds)
-
-    wanted =
-      case memory.wanted do
-        %{line: line, set: set} = wanted when line == winner.id and set == winner.set -> wanted
-        _ -> %{line: winner.id, set: winner.set, done: winner.set == nil}
+  def decide(rules, memory, world) do
+    lines =
+      for {rule_id, rule} <- rules, line <- rule.lines, into: %{} do
+        id = {rule_id, line.id}
+        {id, follow(line, memory.lines[id], world)}
       end
 
-    %{memory | wanted: wanted, lines: lines}
+    devices =
+      for {_rule_id, rule} <- rules,
+          device <- Rule.devices(rule),
+          into: %{},
+          do: {device, wanted(memory.devices[device], winner(device, rules, lines))}
+
+    %{lines: lines, devices: devices}
   end
 
-  @doc "Remembers that the device took what is wanted."
-  def done(memory), do: put_in(memory.wanted.done, true)
+  # Every otherwise comes after every line, so that one does not keep the
+  # rules below it from their turn.
+  defp winner(device, rules, lines) do
+    held =
+      for {rule_id, rule} <- rules,
+          line <- rule.lines,
+          lines[{rule_id, line.id}].holds,
+          do: {{rule_id, line.id}, line.set}
+
+    otherwise = for {rule_id, rule} <- rules, do: {{rule_id, :otherwise}, rule.otherwise}
+
+    Enum.find_value(held ++ otherwise, {nil, nil}, fn {by, set} ->
+      if set[device], do: {by, set[device]}
+    end)
+  end
+
+  defp wanted(%{by: by, set: set} = wanted, {by, set}), do: wanted
+  defp wanted(_wanted, {by, set}), do: %{by: by, set: set, done: set == nil}
+
+  @doc "Remembers that `device` took what is wanted of it."
+  def done(memory, device), do: put_in(memory.devices[device].done, true)
+
+  @doc "Forgets what was wanted of `device`, so that it is set again."
+  def again(memory, device), do: %{memory | devices: Map.delete(memory.devices, device)}
 
   @doc """
   Why a line holds or not: the outcome of each of its conditions, true,
   false or :unknown, with for a `lasts` since when it counts. `remembered` is
-  what `decide/3` returned for the line in this same `world`.
+  what `decide/3` returned for the line in this same `world`, or nil for one
+  of a rule that is off.
   """
+  def explain(line, nil, world), do: explain(line, %{seen: %{}}, world)
+
   def explain(%{if: {name, conditions}}, remembered, world) when name in [:all, :any] do
     for {condition, index} <- Enum.with_index(conditions),
         do: explain(condition, [index], remembered.seen, world)
@@ -74,12 +105,12 @@ defmodule Huismus.Rules.Engine do
     %{if: condition, holds: holds, since: since}
   end
 
-  # Every line is followed, also below the one that wins, so that its margins
-  # and times are right when its turn comes.
+  # Every line is followed, also below one that wins, so that its margins and
+  # times are right when its turn comes.
   defp follow(line, %{if: condition} = old, world) when condition == line.if do
     case eval(line.if, [], old.seen, world) do
       {:unknown, seen} ->
-        since = old.unknown_since || world.at
+        since = earliest(old.unknown_since || world.at, world.at)
 
         if DateTime.diff(world.at, since) < @unknown_seconds,
           do: %{old | seen: seen, unknown_since: since},
@@ -121,7 +152,7 @@ defmodule Huismus.Rules.Engine do
   defp eval({:lasts, minutes, condition}, place, seen, world) do
     case eval(condition, [:if | place], seen, world) do
       {true, seen} ->
-        seen = Map.put_new(seen, place, world.at)
+        seen = Map.put(seen, place, earliest(seen[place] || world.at, world.at))
         {DateTime.diff(world.at, seen[place]) >= minutes * 60, seen}
 
       {false, seen} ->
@@ -151,6 +182,9 @@ defmodule Huismus.Rules.Engine do
       true -> {false, seen}
     end
   end
+
+  # A clock that was set back must not leave a start in the future.
+  defp earliest(since, now), do: Enum.min([since, now], DateTime)
 
   defp eval_each(conditions, place, seen, world) do
     conditions

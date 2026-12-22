@@ -14,6 +14,7 @@ defmodule HuismusWeb.RulesLiveTest do
 
     for {uid, capabilities} <- [
           {"Fan", [%{key: "fan_speed", kind: "fan_speed"}]},
+          {"Curtain", [%{key: "position", kind: "position"}]},
           {"Bathroom", [%{key: "humidity", kind: "humidity"}, %{key: "smoke", kind: "smoke"}]}
         ] do
       Home.announce(@entry, %{uid: uid, name: uid, capabilities: capabilities})
@@ -21,8 +22,9 @@ defmodule HuismusWeb.RulesLiveTest do
     end
 
     report("Fan", %{"fan_speed" => 0.2})
+    report("Curtain", %{"position" => 0.5})
     report("Bathroom", %{"humidity" => 0.5, "smoke" => false})
-    %{fan: id("Fan"), bathroom: id("Bathroom")}
+    %{fan: id("Fan"), curtain: id("Curtain"), bathroom: id("Bathroom")}
   end
 
   defp report(uid, values), do: Home.report(@entry, uid, values)
@@ -31,17 +33,24 @@ defmodule HuismusWeb.RulesLiveTest do
   defp create(context) do
     humid = %{"of" => [context.bathroom, "humidity"], "than" => 0.7, "margin" => 0.1}
 
-    {:ok, saved} =
-      Rules.create(%{
-        "version" => 1,
-        "kind" => "while",
-        "target" => %{"device" => context.fan, "keys" => ["fan_speed"]},
-        "lines" => [%{"id" => "a", "if" => %{"above" => humid}, "set" => %{"fan_speed" => 0.8}}],
-        "otherwise" => %{"fan_speed" => 0.2}
-      })
+    line = %{"id" => "a", "if" => %{"above" => humid}, "set" => fan(context, 0.8)}
+    create([line], %{"otherwise" => fan(context, 0.2)})
+  end
 
+  defp create(lines, otherwise) do
+    json = %{"version" => 2, "kind" => "while", "lines" => lines}
+    {:ok, saved} = Rules.create(Map.merge(json, otherwise))
     saved
   end
+
+  # Smoke opens the curtain and stops the fan.
+  defp create_smoke(context) do
+    smoke = %{"is" => %{"of" => [context.bathroom, "smoke"], "value" => true}}
+    set = Map.put(fan(context, 0), context.curtain, %{"position" => 1})
+    create([%{"id" => "s", "if" => smoke, "set" => set}], %{})
+  end
+
+  defp fan(context, speed), do: %{context.fan => %{"fan_speed" => speed}}
 
   # Until the runner, which gets the same events, did its part.
   defp await(view, selector, text, tries \\ 50) do
@@ -90,6 +99,48 @@ defmodule HuismusWeb.RulesLiveTest do
     await(view, "#rule-#{id}-status", "Setting 20 %")
   end
 
+  test "shows which rule decides on each device, and moves one up", context do
+    %{id: low} = create(context)
+    %{id: smoke} = create_smoke(context)
+    start_supervised!({Runner, []})
+    {:ok, view, _html} = live(context.conn, ~p"/rules")
+    await(view, "#rule-#{smoke}-status", "Curtain: Left as it is (no line holds)")
+    assert has_element?(view, "#rule-#{smoke}-status", "Fan: Set to 20 % (rule 1, otherwise)")
+    refute has_element?(view, "#rule-#{low} button", "Move up")
+
+    report("Bathroom", %{"smoke" => true, "humidity" => 0.8})
+    await(view, "#rule-#{smoke}-status", "Curtain: Setting 100 % (line 1)")
+    assert has_element?(view, "#rule-#{smoke}-status", "Fan: Setting 80 % (rule 1, line 1)")
+    # The smoke holds, but only decides on the curtain.
+    assert has_element?(view, "#rule-#{smoke}-lines-s li:has(.badge)", "Curtain")
+    refute has_element?(view, "#rule-#{smoke}-lines-s li:has(.badge)", "Fan")
+
+    view |> element("#rule-#{smoke} button", "Move up") |> render_click()
+    await(view, "#rule-#{low}-status", "Fan: Setting 0 % (rule 1, line 1)")
+    assert has_element?(view, "#rule-#{low} h2", "2. Fan")
+    await(view, "#rule-#{low}-decisions", "Fan · Fan speed 0 % · rule 1, line 1 · not finished")
+
+    view |> element("#rule-#{smoke}-toggle") |> render_click()
+    await(view, "#rule-#{low}-status", "Fan: Setting 80 % (line 1)")
+  end
+
+  test "says which line never has its turn", context do
+    create(context)
+    %{id: id} = create(context)
+    {:ok, view, _html} = live(context.conn, ~p"/rules")
+    line = "Never has its turn: rule 1, line 1 comes first at the same times."
+    assert has_element?(view, "#rule-#{id}-lines-a", line)
+
+    assert has_element?(
+             view,
+             "#rule-#{id}-lines-otherwise",
+             "Never has its turn: rule 1, otherwise"
+           )
+
+    [%{id: first} | _] = Rules.list()
+    refute has_element?(view, "#rule-#{first}", "Never has its turn")
+  end
+
   test "still shows a rule when its devices are gone", context do
     %{id: id} = create(context)
     start_supervised!({Runner, []})
@@ -101,7 +152,7 @@ defmodule HuismusWeb.RulesLiveTest do
     assert has_element?(view, "#rule-#{id}-status", "the device cannot be reached now")
 
     {:ok, form, _html} = live(context.conn, ~p"/rules/#{id}")
-    refute has_element?(form, "#rule-target option[selected][value*='/']")
+    refute has_element?(form, "#rule-form option[selected][value*='/']")
   end
 
   test "turns a rule off and deletes it", context do
@@ -118,7 +169,9 @@ defmodule HuismusWeb.RulesLiveTest do
   end
 
   test "shows a rule of a later version, only to delete it", %{conn: conn} do
-    %{id: id} = Repo.insert!(%Rules.SavedRule{rule: %{"version" => 2, "kind" => "when"}})
+    %{id: id} =
+      Repo.insert!(%Rules.SavedRule{rule: %{"version" => 2, "kind" => "when"}, position: 1})
+
     {:ok, view, _html} = live(conn, ~p"/rules")
 
     assert has_element?(view, "#rule-#{id}", "A rule this version cannot read")
@@ -131,26 +184,49 @@ defmodule HuismusWeb.RulesLiveTest do
     form = fn params -> view |> form("#rule-form", rule: params) |> render_change() end
     humidity = "#{context.bathroom}/humidity"
 
-    form.(%{"target" => "#{context.fan}/fan_speed"})
     assert has_element?(view, "#rule-preview", "Fill in the empty fields.")
 
     [line, condition] = ids(view)
-    set = &%{"lines" => %{line => Map.merge(%{"conditions" => %{condition => &2}}, &1)}}
-    form.(set.(%{"value" => "80"}, %{"of" => humidity}))
-    form.(set.(%{}, %{"than" => "70", "until" => "70"}))
-    assert has_element?(view, "#rule-preview", "A measurement moves all the time.")
+    [first] = settings(view, line)
+    put = &form.(%{"lines" => %{line => &1}})
+    condition = &put.(%{"conditions" => %{condition => &1}})
+    setting = &put.(%{"settings" => %{&1 => &2}})
 
-    form.(set.(%{}, %{"until" => "60"}))
-    assert has_element?(view, "#rule-preview", "Saving leaves the device as it is.")
+    setting.(first, %{"of" => "#{context.fan}/fan_speed"})
+    setting.(first, %{"value" => "80"})
+    # The line cannot look at what it sets.
+    refute has_element?(view, "#line-#{line} [id^=condition] option", "Fan speed")
+    condition.(%{"of" => humidity})
+    condition.(%{"than" => "70", "until" => "70"})
+    assert has_element?(view, "#rule-preview", "A measurement moves all the time.")
+    condition.(%{"until" => "60"})
+    assert has_element?(view, "#rule-preview", "Saving changes nothing now.")
+
+    view |> element("#line-#{line} button", "Add device") |> render_click()
+    [_, second] = settings(view, line)
+    setting.(second, %{"of" => "#{context.fan}/fan_speed"})
+    setting.(second, %{"value" => "10"})
+    assert has_element?(view, "#rule-preview", "Line 1 sets the same thing twice.")
+    setting.(second, %{"of" => "#{context.curtain}/position"})
+
+    view |> element("#otherwise button", "Add device") |> render_click()
+    [otherwise] = settings(view, "otherwise")
+    form.(%{"otherwise" => %{otherwise => %{"value" => "20"}}})
+
+    assert has_element?(view, "#rule-preview", "Saving sets Fan · Fan speed 20 %.")
     report("Bathroom", %{"humidity" => 0.8})
-    assert has_element?(view, "#rule-preview", "Saving sets Fan · Fan speed to 80 %.")
+    assert has_element?(view, "#rule-preview", "Saving sets Fan · Fan speed 80 %.")
+    assert has_element?(view, "#rule-preview", "Saving sets Curtain · Open 10 %.")
     assert Rules.list() == []
 
     view |> form("#rule-form") |> render_submit()
     assert_redirect(view, ~p"/rules")
 
-    assert [%{rule: %{"lines" => [%{"id" => ^line, "set" => %{"fan_speed" => 0.8}}]}}] =
+    assert [%{rule: %{"lines" => [%{"id" => ^line, "set" => set}], "otherwise" => otherwise}}] =
              Rules.list()
+
+    assert set == Map.put(fan(context, 0.8), context.curtain, %{"position" => 0.1})
+    assert otherwise == fan(context, 0.2)
   end
 
   defp ids(view) do
@@ -160,10 +236,17 @@ defmodule HuismusWeb.RulesLiveTest do
     [line, condition]
   end
 
+  # The ids of the settings in a line, or in the otherwise.
+  defp settings(view, part) do
+    selector = if part == "otherwise", do: "#otherwise", else: "#line-#{part}"
+    html = view |> element(selector) |> render()
+    ~r/id="setting-(\w+)"/ |> Regex.scan(html, capture: :all_but_first) |> List.flatten()
+  end
+
   test "changes a rule, with a line and a condition more", context do
     saved = create(context)
     {:ok, view, _html} = live(context.conn, ~p"/rules/#{saved.id}")
-    assert has_element?(view, "#line-a-value[value='80']")
+    assert has_element?(view, "#line-a [id^=setting] input[value='80']")
 
     view |> element("#line-a button", "Add condition") |> render_click()
     assert has_element?(view, "#rule-preview", "Fill in the empty fields.")
@@ -174,12 +257,18 @@ defmodule HuismusWeb.RulesLiveTest do
     view |> element("#condition-#{second} button") |> render_click()
 
     view |> element("button", "Add line") |> render_click()
-    [added] = Regex.run(~r/line-(\w{10})-value/, render(view), capture: :all_but_first)
+    [added] = Regex.run(~r/id="line-(\w{10})"/, render(view), capture: :all_but_first)
+    # For the same devices as the line above it.
+    [setting] = settings(view, added)
     view |> element("#line-#{added} button", "Move up") |> render_click()
     [_, condition] = Regex.run(~r/\[#{added}\]\[conditions\]\[(\w+)\]/, render(view))
 
     change = fn condition_params ->
-      params = %{"value" => "100", "conditions" => %{condition => condition_params}}
+      params = %{
+        "settings" => %{setting => %{"value" => "100"}},
+        "conditions" => %{condition => condition_params}
+      }
+
       view |> form("#rule-form", rule: %{"lines" => %{added => params}}) |> render_change()
     end
 
@@ -191,21 +280,37 @@ defmodule HuismusWeb.RulesLiveTest do
              Rules.list()
   end
 
-  test "says why a rule cannot be saved", context do
-    saved = create(context)
+  test "says so when another rule decides, or the new one would go round", context do
+    create_smoke(context)
+    report("Bathroom", %{"smoke" => true})
     {:ok, view, _html} = live(context.conn, ~p"/rules/new")
-    view |> form("#rule-form", rule: %{"target" => "#{context.fan}/fan_speed"}) |> render_change()
     [line, condition] = ids(view)
+    [setting] = settings(view, line)
 
-    set = &%{"lines" => %{line => %{"value" => "80", "conditions" => %{condition => &1}}}}
-    view |> form("#rule-form", rule: set.(%{"of" => "time"})) |> render_change()
+    put = fn setting_params, condition_params ->
+      line_params = %{
+        "settings" => %{setting => setting_params},
+        "conditions" => %{condition => condition_params}
+      }
 
-    view
-    |> form("#rule-form", rule: set.(%{"from" => "23:00", "to" => "07:00"}))
-    |> render_submit()
+      view |> form("#rule-form", rule: %{"lines" => %{line => line_params}}) |> render_change()
+    end
 
-    assert has_element?(view, "#rule-error", "Another rule sets this already.")
-    assert [%{id: id}] = Rules.list()
-    assert id == saved.id
+    put.(%{"of" => "#{context.fan}/fan_speed"}, %{"of" => "#{context.bathroom}/humidity"})
+    put.(%{"value" => "80"}, %{"than" => "40", "until" => "30"})
+    assert has_element?(view, "#rule-preview", "Saving changes nothing now.")
+    assert has_element?(view, "#rule-preview", "Fan now follows rule 1, line 1.")
+
+    # The smoke rule sets the curtain, but on the smoke. This one would make
+    # the curtain follow the fan, and the fan the curtain.
+    put.(%{}, %{"of" => "#{context.curtain}/position"})
+    put.(%{}, %{"than" => "50", "until" => "50"})
+    view |> form("#rule-form") |> render_submit()
+    assert [_, %{rule: json}] = Rules.list()
+
+    fan_on = %{"of" => [context.fan, "fan_speed"], "than" => 0.5, "margin" => 0}
+    set = %{context.curtain => %{"position" => 0}}
+    back = put_in(json, ["lines"], [%{"id" => "b", "if" => %{"above" => fan_on}, "set" => set}])
+    assert Rules.create(back) == {:error, :circle}
   end
 end

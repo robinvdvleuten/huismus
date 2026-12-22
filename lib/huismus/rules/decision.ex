@@ -1,8 +1,9 @@
 defmodule Huismus.Rules.Decision do
   @moduledoc """
-  One time a rule came to want something else, to show why. `line` won, or
-  nil when none did. `lines` has the outcome of every line, "holds", "not" or
-  "unknown", and `values` what the conditions read, by device and key.
+  One time the rules came to want something else of a device, to show why.
+  The line of the rule decided. `line` is nil when it was the otherwise of
+  the rule, and both are nil when nothing decided. `values` has what the
+  lines for this device looked at, by device and key.
 
   `result` is nil until the device has it, or for good when another decision
   came first. Then it is "set", "already" when it had that value, "left" when
@@ -11,12 +12,12 @@ defmodule Huismus.Rules.Decision do
   """
   use Ecto.Schema
 
-  schema "rule_decisions" do
-    field :rule_id, :id
+  schema "device_decisions" do
+    field :device_id, :string
     field :at, :utc_datetime
+    field :rule_id, :integer
     field :line, :string
     field :set, :map
-    field :lines, :map
     field :values, :map
     field :result, :string
   end

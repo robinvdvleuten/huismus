@@ -53,15 +53,16 @@ defmodule Huismus.Rules.RunnerTest do
 
   defp humidity(context, value), do: Home.report(@entry, context.sensor, %{"humidity" => value})
 
+  defp fan(context, speed), do: %{context.itho => %{"fan_speed" => speed}}
+
   defp create(context, changes \\ %{}) do
     humid = %{"of" => [context.bathroom, "humidity"], "than" => 0.7, "margin" => 0.1}
 
     json = %{
-      "version" => 1,
+      "version" => 2,
       "kind" => "while",
-      "target" => %{"device" => context.itho, "keys" => ["fan_speed"]},
-      "lines" => [%{"id" => "a", "if" => %{"above" => humid}, "set" => %{"fan_speed" => 0.8}}],
-      "otherwise" => %{"fan_speed" => 0.2}
+      "lines" => [%{"id" => "a", "if" => %{"above" => humid}, "set" => fan(context, 0.8)}],
+      "otherwise" => fan(context, 0.2)
     }
 
     {:ok, saved} = Rules.create(Map.merge(json, changes))
@@ -72,15 +73,16 @@ defmodule Huismus.Rules.RunnerTest do
     start_supervised!({Runner, Keyword.merge([tick_ms: 20, retry_ms: 60_000], opts)})
   end
 
-  defp results(rule), do: for(d <- Rules.decisions(rule.id), do: {d.line, d.result})
+  defp results(context),
+    do: for(d <- Rules.decisions(context.itho), do: {d.line, d.result})
 
   # A decision and its result each say so.
-  defp await(rule, results, tries \\ 100) do
-    if results(rule) != results and tries > 0 do
+  defp await(context, results, tries \\ 100) do
+    if results(context) != results and tries > 0 do
       Process.sleep(20)
-      await(rule, results, tries - 1)
+      await(context, results, tries - 1)
     else
-      assert results(rule) == results
+      assert results(context) == results
     end
   end
 
@@ -96,18 +98,19 @@ defmodule Huismus.Rules.RunnerTest do
     start()
 
     # It has that speed already.
-    await(rule, [{nil, "already"}])
+    await(context, [{nil, "already"}])
     refute_sent()
 
     humidity(context, 0.72)
     assert_sent(204)
-    await(rule, [{"a", nil}, {nil, "already"}])
+    await(context, [{"a", nil}, {nil, "already"}])
     reports(context.addon, 204)
-    await(rule, [{"a", "set"}, {nil, "already"}])
+    await(context, [{"a", "set"}, {nil, "already"}])
 
-    assert [%{set: %{"fan_speed" => 0.8}, lines: %{"a" => "holds"}, values: values}, _] =
-             Rules.decisions(rule.id)
+    assert [%{set: %{"fan_speed" => 0.8}, rule_id: id, values: values}, _] =
+             Rules.decisions(context.itho)
 
+    assert id == rule.id
     assert values == %{context.bathroom => %{"humidity" => 0.72}}
 
     humidity(context, 0.65)
@@ -117,12 +120,12 @@ defmodule Huismus.Rules.RunnerTest do
   end
 
   test "leaves a setting by hand alone, also after a restart", context do
-    rule = create(context)
+    create(context)
     humidity(context, 0.8)
     start()
     assert_sent(204)
     reports(context.addon, 204)
-    await(rule, [{"a", "set"}])
+    await(context, [{"a", "set"}])
 
     reports(context.addon, 100)
     humidity(context, 0.78)
@@ -139,15 +142,15 @@ defmodule Huismus.Rules.RunnerTest do
   end
 
   test "waits for a device that cannot be reached", context do
-    rule = create(context)
+    create(context)
     start()
-    await(rule, [{nil, "already"}])
+    await(context, [{nil, "already"}])
 
     publish(context.addon, "itho/lwt", "offline")
     assert_receive {:availability_changed, %{available: false}}
     humidity(context, 0.8)
     refute_sent()
-    await(rule, [{"a", nil}, {nil, "already"}])
+    await(context, [{"a", nil}, {nil, "already"}])
 
     # Also when Huismus restarts in between.
     stop_supervised!(Runner)
@@ -157,31 +160,31 @@ defmodule Huismus.Rules.RunnerTest do
     online(context.addon, context.itho)
     assert_sent(204)
     reports(context.addon, 204)
-    await(rule, [{"a", "set"}, {nil, "already"}])
+    await(context, [{"a", "set"}, {nil, "already"}])
   end
 
   test "is done when the device has the value after a setting that did not arrive", context do
     # Online, but nobody listens.
     :ok = MqttX.Client.unsubscribe(context.addon, "itho/cmd")
     humidity(context, 0.8)
-    rule = create(context)
+    create(context)
     start()
-    await(rule, [{"a", nil}])
+    await(context, [{"a", nil}])
     refute_sent()
 
     reports(context.addon, 204)
-    await(rule, [{"a", "set"}])
+    await(context, [{"a", "set"}])
   end
 
   test "tries three times when the device does not report it, and then gives up", context do
     humidity(context, 0.8)
-    rule = create(context)
+    create(context)
 
     log =
       capture_log(fn ->
         start(retry_ms: 50)
         for _ <- 1..3, do: assert_sent(204)
-        await(rule, [{"a", "unconfirmed"}])
+        await(context, [{"a", "unconfirmed"}])
         refute_sent()
       end)
 
@@ -190,15 +193,15 @@ defmodule Huismus.Rules.RunnerTest do
 
   test "keeps a line as it was while its sensor is gone", context do
     humidity(context, 0.8)
-    rule = create(context)
+    create(context)
     start()
     assert_sent(204)
     reports(context.addon, 204)
-    await(rule, [{"a", "set"}])
+    await(context, [{"a", "set"}])
 
     Home.available(@entry, context.sensor, false)
     refute_sent()
-    assert results(rule) == [{"a", "set"}]
+    assert results(context) == [{"a", "set"}]
   end
 
   test "follows changes to the rules", context do
@@ -207,15 +210,15 @@ defmodule Huismus.Rules.RunnerTest do
     rule = create(context)
     assert_sent(204)
     reports(context.addon, 204)
-    await(rule, [{"a", "set"}])
+    await(context, [{"a", "set"}])
 
     # Another value for the line that wins is set at once.
     rule = Repo.reload!(rule)
-    json = put_in(rule.rule, ["lines", Access.at(0), "set", "fan_speed"], 0.6)
+    json = put_in(rule.rule, ["lines", Access.at(0), "set", context.itho, "fan_speed"], 0.6)
     {:ok, rule} = Rules.update(rule, json)
     assert_sent(153)
     reports(context.addon, 153)
-    await(rule, [{"a", "set"}, {"a", "set"}])
+    await(context, [{"a", "set"}, {"a", "set"}])
 
     {:ok, rule} = Rules.enable(rule, false)
     humidity(context, 0.5)
@@ -233,35 +236,77 @@ defmodule Huismus.Rules.RunnerTest do
   test "stops a rule that changes all the time", context do
     log =
       capture_log(fn ->
-        rule = create(context)
+        create(context)
         start()
-        await(rule, [{nil, "already"}])
+        await(context, [{nil, "already"}])
 
         for n <- 1..10 do
           humidity(context, if(rem(n, 2) == 1, do: 0.8, else: 0.5))
           Process.sleep(30)
         end
 
-        assert length(Rules.decisions(rule.id)) == 5
+        assert length(Rules.decisions(context.itho)) == 5
       end)
 
-    assert log |> String.split("changed too often") |> length() == 2
+    assert log |> String.split("too often in a minute") |> length() == 2
+  end
+
+  test "goes on after a while with one that changed all the time", context do
+    capture_log(fn ->
+      create(context)
+      start(changes_ms: 500)
+      await(context, [{nil, "already"}])
+
+      for n <- 1..9 do
+        humidity(context, if(rem(n, 2) == 1, do: 0.8, else: 0.5))
+        Process.sleep(10)
+      end
+
+      # The fifth is the last that counts, until the time is over.
+      assert length(results(context)) == 5
+      await_wanted(context, 0.8)
+      reports(context.addon, 204)
+      assert [{"a", "set"} | _] = await_finished(context)
+    end)
+  end
+
+  defp await_finished(context, tries \\ 100) do
+    results = results(context)
+
+    if match?([{_line, nil} | _], results) and tries > 0 do
+      Process.sleep(20)
+      await_finished(context, tries - 1)
+    else
+      results
+    end
+  end
+
+  test "does not take what a device reported before the last setting for its answer", context do
+    create(context)
+    start()
+    await(context, [{nil, "already"}])
+
+    # It still reports 20 % when that is wanted again, but is on its way to 80 %.
+    humidity(context, 0.8)
+    assert_sent(204)
+    humidity(context, 0.5)
+    assert_sent(51)
   end
 
   test "keeps the latest fifty decisions", context do
-    rule = create(context)
-    old = %Rules.Decision{rule_id: rule.id, at: ~U[2026-01-01 00:00:00Z], lines: %{}, values: %{}}
+    create(context)
+    old = %Rules.Decision{device_id: context.itho, at: ~U[2026-01-01 00:00:00Z], values: %{}}
     for _ <- 1..60, do: Repo.insert!(old)
 
     start()
-    assert_receive {:rule_ran, _}
-    decisions = Rules.decisions(rule.id)
+    assert_receive :rules_ran
+    decisions = Rules.decisions(context.itho)
     assert length(decisions) == 50
     assert hd(decisions).at != old.at
   end
 
   test "runs the other rules next to one it cannot read", context do
-    Repo.insert!(%Rules.SavedRule{rule: %{"version" => 2, "kind" => "when"}})
+    Repo.insert!(%Rules.SavedRule{rule: %{"version" => 2, "kind" => "when"}, position: 1})
     create(context)
     humidity(context, 0.8)
 
@@ -272,5 +317,101 @@ defmodule Huismus.Rules.RunnerTest do
       end)
 
     assert log =~ "cannot be read"
+  end
+
+  describe "a line that sets two devices" do
+    setup context do
+      # The curtain belongs to nobody that answers; the test does.
+      uid = "c#{System.unique_integer([:positive])}"
+      position = %{key: "position", kind: "position"}
+      Home.announce(@entry, %{uid: uid, name: "Curtain", capabilities: [position]})
+      %{id: curtain} = Enum.find(Home.devices(), &(&1.uid == uid))
+      Home.available(@entry, uid, true)
+      Home.report(@entry, uid, %{"position" => 0.5})
+
+      humid = %{"of" => [context.bathroom, "humidity"], "than" => 0.7, "margin" => 0.1}
+      set = Map.put(fan(context, 0.8), curtain, %{"position" => 0})
+      line = %{"id" => "a", "if" => %{"above" => humid}, "set" => set}
+      %{curtain: curtain, curtain_uid: uid, lines: %{"lines" => [line]}}
+    end
+
+    defp of(device), do: for(d <- Rules.decisions(device), do: {d.line, d.result})
+
+    test "sets each on its own, also when one cannot be reached", context do
+      Home.available(@entry, context.curtain_uid, false)
+      create(context, context.lines)
+      start()
+      await(context, [{nil, "already"}])
+
+      humidity(context, 0.8)
+      assert_sent(204)
+      reports(context.addon, 204)
+      await(context, [{"a", "set"}, {nil, "already"}])
+      assert of(context.curtain) == [{"a", nil}, {nil, "left"}]
+
+      # The fan is changed by hand, and stays so when the curtain returns.
+      reports(context.addon, 100)
+      Home.report(@entry, context.curtain_uid, %{"position" => 0})
+      Home.available(@entry, context.curtain_uid, true)
+      assert_receive {:availability_changed, %{available: true}}
+      refute_sent()
+      assert [{"a", "already"}, _] = of(context.curtain)
+      assert %{devices: %{}} = memory = Rules.memory()
+      assert Enum.all?(memory.devices, fn {_id, wanted} -> wanted.done end)
+    end
+
+    test "gives one back to a lower rule, and only that one", context do
+      Home.report(@entry, context.curtain_uid, %{"position" => 0})
+      top = create(context, context.lines)
+      smoke = %{"is" => %{"of" => [context.bathroom, "smoke"], "value" => false}}
+      line = %{"id" => "b", "if" => smoke, "set" => fan(context, 0.4)}
+      low = create(context, %{"lines" => [line]})
+      humidity(context, 0.8)
+      start()
+      assert_sent(204)
+      reports(context.addon, 204)
+      await(context, [{"a", "set"}])
+
+      # A rule that moves counts at once.
+      Rules.move_up(low)
+      assert_sent(102)
+      reports(context.addon, 102)
+      await(context, [{"b", "set"}, {"a", "set"}])
+      assert [{"a", "already"}] = of(context.curtain)
+
+      {:ok, _} = Rules.enable(low, false)
+      assert_sent(204)
+      {:ok, _} = Rules.delete(top)
+      refute_sent()
+      assert Rules.memory().devices == %{}
+    end
+  end
+
+  test "does not count what the user changes as changing too often", context do
+    humidity(context, 0.8)
+    rule = create(context)
+    start()
+    assert_sent(204)
+
+    Enum.reduce([0.1, 0.3, 0.5, 0.7, 0.9, 0.6], rule, fn speed, rule ->
+      json = put_in(rule.rule, ["lines", Access.at(0), "set"], fan(context, speed))
+      {:ok, rule} = Rules.update(rule, json)
+      rule
+    end)
+
+    reports(context.addon, 204)
+    reports(context.addon, 153)
+    await_wanted(context, 0.6)
+  end
+
+  defp await_wanted(context, speed, tries \\ 100) do
+    wanted = Rules.memory().devices[context.itho].set
+
+    if wanted != %{"fan_speed" => speed} and tries > 0 do
+      Process.sleep(20)
+      await_wanted(context, speed, tries - 1)
+    else
+      assert wanted == %{"fan_speed" => speed}
+    end
   end
 end

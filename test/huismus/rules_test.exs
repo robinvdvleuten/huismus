@@ -36,14 +36,11 @@ defmodule Huismus.RulesTest do
   defp above(of, than, margin \\ 0.1),
     do: %{"above" => %{"of" => of, "than" => than, "margin" => margin}}
 
-  defp rule(device, key, value, condition) do
-    %{
-      "version" => 1,
-      "kind" => "while",
-      "target" => %{"device" => device, "keys" => [key]},
-      "lines" => [%{"id" => "a", "if" => condition, "set" => %{key => value}}]
-    }
-  end
+  defp rule(device, key, value, condition),
+    do: rule([line("a", condition, %{device => %{key => value}})])
+
+  defp rule(lines), do: %{"version" => 2, "kind" => "while", "lines" => lines}
+  defp line(id, condition, set), do: %{"id" => id, "if" => condition, "set" => set}
 
   test "saves, changes, turns off and deletes a rule", %{fan: fan} do
     Rules.subscribe()
@@ -53,7 +50,7 @@ defmodule Huismus.RulesTest do
     assert_receive :rules_changed
     assert [%{rule: ^json, enabled: true}] = Rules.list()
 
-    json = put_in(json, ["otherwise"], %{"fan_speed" => 0.2})
+    json = put_in(json, ["otherwise"], %{fan => %{"fan_speed" => 0.2}})
     assert {:ok, saved} = Rules.update(saved, json)
     assert {:ok, saved} = Rules.enable(saved, false)
     assert [%{rule: ^json, enabled: false}] = Rules.list()
@@ -91,26 +88,75 @@ defmodule Huismus.RulesTest do
     assert Rules.list() == []
   end
 
-  test "refuses a second rule for the same setting", %{fan: fan, curtain: curtain} do
+  test "checks every device of a line, and the otherwise", %{fan: fan, curtain: curtain} do
     humid = above([fan, "humidity"], 0.7)
-    assert {:ok, saved} = Rules.create(rule(fan, "fan_speed", 0.8, humid))
-    assert Rules.create(rule(fan, "fan_speed", 0.5, humid)) == {:error, :target_taken}
-    assert {:ok, _} = Rules.create(rule(curtain, "position", 0, humid))
+    set = &%{fan => %{"fan_speed" => &1}, curtain => %{"position" => &2}}
 
-    # Changing a rule does not count itself.
-    assert {:ok, _} = Rules.update(saved, rule(fan, "fan_speed", 0.6, humid))
+    assert Rules.create(rule([line("a", humid, set.(0.8, 1))])) == {:error, :out_of_range}
+    json = rule([line("a", humid, set.(0.8, 0.9))])
+
+    assert Rules.create(Map.put(json, "otherwise", %{fan => %{"fan_speed" => 2}})) ==
+             {:error, :out_of_range}
+
+    assert {:ok, _} = Rules.create(json)
   end
 
-  test "refuses rules that react to each other in a circle", %{fan: fan, curtain: curtain} do
-    assert {:ok, _} = Rules.create(rule(fan, "fan_speed", 0.8, above([curtain, "position"], 0.5)))
+  test "keeps the rules in order, and moves one up", %{fan: fan} do
+    humid = above([fan, "humidity"], 0.7)
+    create = fn speed -> Rules.create(rule(fan, "fan_speed", speed, humid)) end
+    # All three set the same device; the order decides.
+    [{:ok, a}, {:ok, b}, {:ok, c}] = Enum.map([0.1, 0.2, 0.3], create)
+    ids = fn -> Enum.map(Rules.list(), & &1.id) end
+    assert ids.() == [a.id, b.id, c.id]
 
-    assert Rules.create(rule(curtain, "position", 0, above([fan, "fan_speed"], 0.5))) ==
-             {:error, :circle}
+    Rules.move_up(c)
+    assert ids.() == [a.id, c.id, b.id]
+    Rules.move_up(c)
+    Rules.move_up(c)
+    assert ids.() == [c.id, a.id, b.id]
+
+    Rules.delete(b)
+    Rules.move_up(b)
+    {:ok, d} = create.(0.4)
+    assert ids.() == [c.id, a.id, d.id]
+
+    {:ok, _} = Rules.enable(c, false)
+    assert [{id, _}, _] = Rules.running(Rules.list())
+    assert id == a.id
+  end
+
+  describe "settings that lead back to themselves" do
+    defp fan_on(of, id, fan),
+      do: line(id, above(of, 0.5), %{fan => %{"fan_speed" => 0.8}})
+
+    defp close_on(of, id, curtain),
+      do: line(id, above(of, 0.5), %{curtain => %{"position" => 0}})
+
+    test "are refused, in one line, one rule or two", %{fan: fan, curtain: curtain} do
+      speed = [fan, "fan_speed"]
+      position = [curtain, "position"]
+
+      assert Rules.create(rule([fan_on(speed, "a", fan)])) == {:error, :circle}
+
+      both = rule([fan_on(position, "a", fan), close_on(speed, "b", curtain)])
+      assert Rules.create(both) == {:error, :circle}
+
+      assert {:ok, saved} = Rules.create(rule([fan_on(position, "a", fan)]))
+      assert Rules.create(rule([close_on(speed, "a", curtain)])) == {:error, :circle}
+      # Changing a rule does not count what it was.
+      assert {:ok, _} = Rules.update(saved, rule([close_on(speed, "a", curtain)]))
+    end
+
+    test "are not those of a device that another line reads", %{fan: fan, curtain: curtain} do
+      humid = above([fan, "humidity"], 0.7)
+      close = line("b", humid, %{curtain => %{"position" => 0}})
+      assert {:ok, _} = Rules.create(rule([fan_on([curtain, "position"], "a", fan), close]))
+    end
   end
 
   test "keeps a rule of a later version, and saves others next to it", %{fan: fan} do
     later = %{"version" => 2, "kind" => "when", "anything" => [1]}
-    Repo.insert!(%Rules.SavedRule{rule: later})
+    Repo.insert!(%Rules.SavedRule{rule: later, position: 1})
 
     assert {:ok, _} =
              Rules.create(rule(fan, "fan_speed", 0.8, above([fan, "humidity"], 0.7)))

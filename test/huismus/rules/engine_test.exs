@@ -8,36 +8,48 @@ defmodule Huismus.Rules.EngineTest do
   @smoke {"alarm", "smoke"}
   @humid {:above, @humidity, 0.7, 0.1}
 
+  # One rule for one device, for what is not about several.
   defp rule(lines, otherwise \\ 0.2) do
     %Rule{
-      device: "itho",
-      keys: ["fan_speed"],
-      lines: for({id, condition, speed} <- lines, do: line(id, condition, speed)),
-      otherwise: otherwise && %{"fan_speed" => otherwise}
+      lines: for({id, condition, speed} <- lines, do: line(id, condition, fan(speed))),
+      otherwise: if(otherwise, do: fan(otherwise), else: %{})
     }
   end
 
-  defp line(id, condition, speed), do: %{id: id, if: condition, set: %{"fan_speed" => speed}}
+  defp fan(speed), do: %{"fan" => %{"fan_speed" => speed}}
+  defp curtain(position), do: %{"curtain" => %{"position" => position}}
+  defp line(id, condition, set), do: %{id: id, if: condition, set: set}
 
   # `minute` is counted from midnight.
-  defp decide(memory, rule, minute, values) do
+  defp world(minute, values) do
     at = DateTime.add(@midnight, minute, :minute)
-    Engine.decide(rule, memory, %{values: values, at: at, time: DateTime.to_time(at)})
+    %{values: values, at: at, time: DateTime.to_time(at)}
   end
 
-  # The winning line at each `{minute, values}`.
-  defp winners(rule, steps, memory \\ Engine.new()) do
+  defp decide(memory, rules, minute, values),
+    do: Engine.decide(rules(rules), memory, world(minute, values))
+
+  defp rules(%Rule{} = rule), do: [{1, rule}]
+  defp rules(rules), do: rules
+
+  # The line that decides on `device` at each `{minute, values}`.
+  defp winners(rules, steps, memory \\ Engine.new(), device \\ "fan") do
     {winners, _memory} =
       Enum.map_reduce(steps, memory, fn
         {minute, values}, memory ->
-          memory = decide(memory, rule, minute, values)
-          {memory.wanted.line, memory}
+          memory = decide(memory, rules, minute, values)
+          {by(memory, device), memory}
 
         :restart, memory ->
           {:restart, Engine.restarted(memory)}
       end)
 
     winners
+  end
+
+  # Without the rule, which is always the first in these tests.
+  defp by(memory, device) do
+    with {1, line} <- memory.devices[device].by, do: line
   end
 
   test "holds from its threshold until the margin on the other side" do
@@ -82,20 +94,125 @@ defmodule Huismus.Rules.EngineTest do
   test "asks to set the device once per winner, and leaves it alone after that" do
     rule = rule([{"a", @humid, 0.8}])
     memory = decide(Engine.new(), rule, 0, %{@humidity => 0.8})
-    assert memory.wanted == %{line: "a", set: %{"fan_speed" => 0.8}, done: false}
+    assert memory.devices["fan"] == %{by: {1, "a"}, set: %{"fan_speed" => 0.8}, done: false}
 
     # Until the device took it.
-    assert %{wanted: %{done: false}} = memory = decide(memory, rule, 1, %{@humidity => 0.8})
-    memory = Engine.done(memory)
-    assert %{wanted: %{done: true}} = memory = decide(memory, rule, 2, %{@humidity => 0.75})
+    memory = decide(memory, rule, 1, %{@humidity => 0.8})
+    refute memory.devices["fan"].done
+    memory = memory |> Engine.done("fan") |> decide(rule, 2, %{@humidity => 0.75})
+    assert memory.devices["fan"].done
+
+    # Or when the user asks for it.
+    again = memory |> Engine.again("fan") |> decide(rule, 2, %{@humidity => 0.75})
+    assert again.devices["fan"] == %{by: {1, "a"}, set: %{"fan_speed" => 0.8}, done: false}
 
     memory = decide(memory, rule, 3, %{@humidity => 0.5})
-    assert memory.wanted == %{line: :otherwise, set: %{"fan_speed" => 0.2}, done: false}
+
+    assert memory.devices["fan"] ==
+             %{by: {1, :otherwise}, set: %{"fan_speed" => 0.2}, done: false}
   end
 
   test "without an otherwise it leaves the device as it is" do
     memory = decide(Engine.new(), rule([{"a", @humid, 0.8}], nil), 0, %{@humidity => 0.5})
-    assert memory.wanted == %{line: :otherwise, set: nil, done: true}
+    assert memory.devices["fan"] == %{by: nil, set: nil, done: true}
+  end
+
+  describe "several devices and rules" do
+    @night {:between, ~T[23:00:00], ~T[07:00:00]}
+    @noon 12 * 60
+
+    defp house do
+      [
+        {1, %Rule{lines: [line("a", {:is, @smoke, true}, both(0, 1))], otherwise: %{}}},
+        {2, rule([{"a", @humid, 0.8}])},
+        {3, %Rule{lines: [line("a", @night, both(0.1, 0))], otherwise: %{}}}
+      ]
+    end
+
+    defp both(speed, position), do: Map.merge(fan(speed), curtain(position))
+
+    defp wanted(memory), do: Map.new(memory.devices, fn {id, wanted} -> {id, wanted.set} end)
+
+    test "each device follows the first line that holds and sets it" do
+      for {minute, smoke, humidity, set} <- [
+            {0, true, 0.8, both(0, 1)},
+            # The rule for the fan says nothing of the curtain, so the night does.
+            {0, false, 0.8, both(0.8, 0)},
+            # The otherwise of the rule above does not keep the night from it.
+            {0, false, 0.5, both(0.1, 0)},
+            {@noon, false, 0.5, Map.put(fan(0.2), "curtain", nil)},
+            {@noon, true, 0.5, both(0, 1)}
+          ] do
+        values = %{@smoke => smoke, @humidity => humidity}
+        assert Engine.new() |> decide(house(), minute, values) |> wanted() == set
+      end
+    end
+
+    test "sets only the device for which another line decides" do
+      dry = %{@smoke => false, @humidity => 0.5}
+      memory = decide(Engine.new(), house(), 0, dry)
+      memory = memory |> Engine.done("fan") |> Engine.done("curtain")
+
+      memory = decide(memory, house(), 1, %{dry | @humidity => 0.8})
+      assert memory.devices["fan"] == %{by: {2, "a"}, set: %{"fan_speed" => 0.8}, done: false}
+      assert memory.devices["curtain"] == %{by: {3, "a"}, set: %{"position" => 0}, done: true}
+    end
+
+    test "the first otherwise is the one that counts" do
+      rules = [{1, rule([{"a", @humid, 0.8}], 0.3)}, {2, rule([{"a", @humid, 0.8}], 0.2)}]
+      memory = decide(Engine.new(), rules, 0, %{@humidity => 0.5})
+      assert memory.devices["fan"].by == {1, :otherwise}
+    end
+
+    test "never mixes what two lines set for one device" do
+      lamp = &%{"lamp" => &1}
+      film = line("a", {:is, @smoke, true}, lamp.(%{"on" => false}))
+      evening = line("b", @night, lamp.(%{"on" => true, "level" => 0.5}))
+      rule = %Rule{lines: [film, evening], otherwise: %{}}
+
+      assert Engine.new() |> decide(rule, 0, %{@smoke => true}) |> wanted() ==
+               lamp.(%{"on" => false})
+    end
+
+    test "sets the device again when another line wants the same of it" do
+      # Someone may have changed it by hand under the line before.
+      rule = rule([{"a", {:is, @smoke, true}, 0.8}, {"b", @humid, 0.8}])
+      wet = %{@smoke => false, @humidity => 0.8}
+      memory = Engine.new() |> decide(rule, 0, wet) |> Engine.done("fan")
+
+      memory = decide(memory, rule, 1, %{wet | @smoke => true})
+      assert memory.devices["fan"] == %{by: {1, "a"}, set: %{"fan_speed" => 0.8}, done: false}
+    end
+
+    test "a rule that goes leaves its devices to the others, and comes back afresh" do
+      values = %{@smoke => true, @humidity => 0.8}
+      memory = decide(Engine.new(), house(), 0, values)
+      memory = memory |> Engine.done("fan") |> Engine.done("curtain")
+      [smoke, fan, night] = house()
+
+      memory = decide(memory, [fan, night], 1, values)
+      assert wanted(memory) == both(0.8, 0)
+
+      # No rule names the curtain any more, and nothing is kept of it.
+      memory = decide(memory, [fan], 2, values)
+      assert Map.keys(memory.devices) == ["fan"]
+      assert Map.keys(memory.lines) == [{2, "a"}]
+
+      memory = decide(memory, [smoke, fan], 3, values)
+      assert wanted(memory) == both(0, 1)
+      refute memory.devices["curtain"].done
+    end
+
+    test "another order counts at once, and changes nothing where the same line wins" do
+      [smoke, fan, night] = house()
+      values = %{@smoke => false, @humidity => 0.8}
+      memory = decide(Engine.new(), [smoke, fan, night], 0, values)
+      memory = memory |> Engine.done("fan") |> Engine.done("curtain")
+
+      memory = decide(memory, [night, smoke, fan], 0, values)
+      assert %{by: {3, "a"}, done: false} = memory.devices["fan"]
+      assert %{by: {3, "a"}, done: true} = memory.devices["curtain"]
+    end
   end
 
   test "is on between two times, also over midnight" do
@@ -129,6 +246,10 @@ defmodule Huismus.Rules.EngineTest do
 
     assert winners(rule, [{0, wet}, :restart, {12, %{}}, {14, wet}, {15, wet}]) ==
              [:otherwise, :restart, :otherwise, :otherwise, "a"]
+
+    # The clock is set back an hour.
+    assert winners(rule, [{120, wet}, {60, wet}, {74, wet}, {75, wet}]) ==
+             [:otherwise, :otherwise, :otherwise, "a"]
   end
 
   describe "a value that is not known" do
@@ -188,10 +309,11 @@ defmodule Huismus.Rules.EngineTest do
 
     test "sets what the winning line sets now" do
       wet = %{@humidity => 0.8}
-      memory = Engine.new() |> decide(rule([{"a", @humid, 0.8}]), 0, wet) |> Engine.done()
+      rule = rule([{"a", @humid, 0.8}])
+      memory = Engine.new() |> decide(rule, 0, wet) |> Engine.done("fan")
 
       memory = decide(memory, rule([{"a", @humid, 0.6}]), 1, wet)
-      assert memory.wanted == %{line: "a", set: %{"fan_speed" => 0.6}, done: false}
+      assert memory.devices["fan"] == %{by: {1, "a"}, set: %{"fan_speed" => 0.6}, done: false}
     end
 
     test "starts over with a line whose condition changed" do
@@ -203,7 +325,7 @@ defmodule Huismus.Rules.EngineTest do
 
   # Whole days with everything that goes wrong in a house. The same --seed
   # gives the same days.
-  test "ends on the right line and never undoes a setting by hand" do
+  test "ends on the right lines and never undoes a setting by hand" do
     seed = ExUnit.configuration()[:seed]
 
     faults =
@@ -217,34 +339,82 @@ defmodule Huismus.Rules.EngineTest do
   @open {"door", "open"}
   @warm {"bath", "temperature"}
   @damp {"living", "humidity"}
+  @devices ~w(fan curtain lamp)
+
+  defp day_rules do
+    lamp = &%{"lamp" => %{"on" => &1}}
+    humid = {:any, [@humid, {:lasts, 15, {:above, @damp, 0.6, 0.1}}]}
+
+    [
+      {1,
+       %Rule{
+         lines: [
+           line("smoke", {:is, @smoke, true}, Map.merge(both(0.0, 1.0), lamp.(true)))
+         ],
+         otherwise: %{}
+       }},
+      {2,
+       %Rule{
+         lines: [
+           line("humid", humid, fan(0.8)),
+           line("warm", {:all, [{:above, @warm, 25, 1}, {:is, @open, false}]}, both(0.5, 0.4))
+         ],
+         otherwise: Map.merge(fan(0.2), lamp.(false))
+       }},
+      {3, %Rule{lines: [line("open", {:is, @open, true}, both(0.1, 0.0))], otherwise: %{}}}
+    ]
+  end
+
+  # What should come out, from the conditions as they are, written without
+  # the engine. nil when nothing decides.
+  defp right(values) do
+    smoke = values[@smoke]
+    humid = values[@humidity] > 0.7 or values[@damp] > 0.6
+    warm = values[@warm] > 25 and not values[@open]
+
+    %{
+      "fan" =>
+        cond do
+          smoke -> {{1, "smoke"}, %{"fan_speed" => 0.0}}
+          humid -> {{2, "humid"}, %{"fan_speed" => 0.8}}
+          warm -> {{2, "warm"}, %{"fan_speed" => 0.5}}
+          values[@open] -> {{3, "open"}, %{"fan_speed" => 0.1}}
+          true -> {{2, :otherwise}, %{"fan_speed" => 0.2}}
+        end,
+      "curtain" =>
+        cond do
+          smoke -> {{1, "smoke"}, %{"position" => 1.0}}
+          warm -> {{2, "warm"}, %{"position" => 0.4}}
+          values[@open] -> {{3, "open"}, %{"position" => 0.0}}
+          true -> {nil, nil}
+        end,
+      "lamp" =>
+        if(smoke,
+          do: {{1, "smoke"}, %{"on" => true}},
+          else: {{2, :otherwise}, %{"on" => false}}
+        )
+    }
+  end
 
   defp day(seed) do
     :rand.seed(:exsss, seed)
 
-    rule =
-      rule([
-        {"smoke", {:is, @smoke, true}, 0.0},
-        {"humid", {:any, [@humid, {:lasts, 15, {:above, @damp, 0.6, 0.1}}]}, 0.8},
-        {"warm", {:all, [{:above, @warm, 25, 1}, {:is, @open, false}]}, 0.5}
-      ])
-
     values = %{@smoke => false, @humidity => 0.55, @damp => 0.45, @warm => 22.0, @open => false}
+    # What it has, which line the house saw decide apart from what the engine
+    # remembers, and until which minute it is gone.
+    device = %{has: nil, by: nil, by_hand: false, unreachable: 0}
 
     house = %{
       values: values,
       memory: Engine.new(),
-      fan: nil,
-      # Until which minute Huismus, the sensors and the fan are gone.
+      devices: Map.new(@devices, &{&1, device}),
+      # Until which minute Huismus and the sensors are gone.
       off: 0,
       lost: 0,
-      unreachable: 0,
-      # What the house saw win, apart from what the engine remembers.
-      line: nil,
-      by_hand: false,
       faults: []
     }
 
-    house = Enum.reduce(1..1440, house, &minute(&1, random(&2, &1), rule))
+    house = Enum.reduce(1..1440, house, &minute(&1, random(&2, &1)))
 
     # Then all is reachable and no value is between its thresholds.
     values = %{
@@ -255,20 +425,23 @@ defmodule Huismus.Rules.EngineTest do
       @open => chance(0.5)
     }
 
-    house = %{house | values: values, off: min(house.off, 1441), lost: 0, unreachable: 0}
-    house = Enum.reduce(1441..1480, house, &minute(&1, &2, rule))
+    devices = Map.new(house.devices, fn {id, device} -> {id, %{device | unreachable: 0}} end)
+    house = %{house | values: values, off: min(house.off, 1441), lost: 0, devices: devices}
+    house = Enum.reduce(1441..1480, house, &minute/2)
 
-    {line, fan} =
-      cond do
-        values[@smoke] -> {"smoke", 0.0}
-        values[@humidity] > 0.7 or values[@damp] > 0.6 -> {"humid", 0.8}
-        values[@warm] > 25 and not values[@open] -> {"warm", 0.5}
-        true -> {:otherwise, 0.2}
-      end
+    for {id, {by, set}} <- right(values), device = house.devices[id], reduce: house.faults do
+      faults ->
+        cond do
+          device.by != by ->
+            [{:wrong_line, seed, id, device.by, by} | faults]
 
-    house.faults ++
-      if(house.line != line, do: [{:wrong_line, seed, house.line, line}], else: []) ++
-      if(not house.by_hand and house.fan != fan, do: [{:not_set, seed, house.fan, fan}], else: [])
+          set != nil and not device.by_hand and device.has != set ->
+            [{:not_set, seed, id} | faults]
+
+          true ->
+            faults
+        end
+    end
   end
 
   defp random(house, now) do
@@ -282,38 +455,52 @@ defmodule Huismus.Rules.EngineTest do
 
     house = %{house | values: values}
     house = if chance(0.01), do: %{house | lost: now + Enum.random(1..30)}, else: house
-    house = if chance(0.01), do: %{house | unreachable: now + Enum.random(1..40)}, else: house
 
     house =
       if now >= house.off and chance(0.004),
         do: %{house | off: now + Enum.random(2..60)},
         else: house
 
-    # By hand counts from when the rule was done with it.
-    if now >= house.unreachable and chance(0.01),
-      do: %{house | fan: 0.33, by_hand: house.memory.wanted != nil and house.memory.wanted.done},
-      else: house
+    devices = Map.new(house.devices, fn {id, device} -> {id, random(device, id, house, now)} end)
+    %{house | devices: devices}
   end
 
-  defp minute(now, %{off: off} = house, _rule) when now < off, do: house
+  defp random(device, id, house, now) do
+    device =
+      if chance(0.01), do: %{device | unreachable: now + Enum.random(1..40)}, else: device
 
-  defp minute(now, house, rule) do
+    # By hand counts from when the rules were done with it.
+    if now >= device.unreachable and chance(0.01),
+      do: %{device | has: :by_hand, by_hand: match?(%{done: true}, house.memory.devices[id])},
+      else: device
+  end
+
+  defp minute(now, %{off: off} = house) when now < off, do: house
+
+  defp minute(now, house) do
     # The sensors report again a little after the start.
     house =
       if now == house.off,
         do: %{house | memory: Engine.restarted(house.memory), lost: max(house.lost, now + 2)},
         else: house
 
-    memory = decide(house.memory, rule, now, if(now < house.lost, do: %{}, else: house.values))
-    line = memory.wanted.line
-    house = %{house | memory: memory, by_hand: house.by_hand and line == house.line, line: line}
+    values = if now < house.lost, do: %{}, else: house.values
+    house = %{house | memory: decide(house.memory, day_rules(), now, values)}
+    Enum.reduce(@devices, house, &deliver(&1, &2, now))
+  end
 
-    if memory.wanted.done or now < house.unreachable do
-      house
+  defp deliver(id, house, now) do
+    device = house.devices[id]
+    wanted = house.memory.devices[id]
+    device = %{device | by_hand: device.by_hand and wanted.by == device.by, by: wanted.by}
+
+    if wanted.done or now < device.unreachable do
+      put_in(house.devices[id], device)
     else
-      faults = if house.by_hand, do: [{:undid_hand, now} | house.faults], else: house.faults
-      fan = memory.wanted.set["fan_speed"]
-      %{house | fan: fan, memory: Engine.done(memory), faults: faults}
+      faults = if device.by_hand, do: [{:undid_hand, id, now} | house.faults], else: house.faults
+      device = %{device | has: wanted.set}
+      memory = Engine.done(house.memory, id)
+      %{house | devices: %{house.devices | id => device}, memory: memory, faults: faults}
     end
   end
 
@@ -327,12 +514,12 @@ defmodule Huismus.Rules.EngineTest do
     rule = rule([{"a", {:all, [@humid, lasts, {:is, {"gone", "smoke"}, true}]}, 1}])
     world = &%{values: %{@humidity => &2, @smoke => false}, at: &1, time: ~T[00:00:00]}
 
-    memory = Engine.decide(rule, Engine.new(), world.(@midnight, 0.75))
+    memory = Engine.decide([{1, rule}], Engine.new(), world.(@midnight, 0.75))
     # Below the threshold, but within its margin.
     later = world.(DateTime.add(@midnight, 3, :minute), 0.65)
-    memory = Engine.decide(rule, memory, later)
+    memory = Engine.decide([{1, rule}], memory, later)
 
-    assert Engine.explain(hd(rule.lines), memory.lines["a"], later) == [
+    assert Engine.explain(hd(rule.lines), memory.lines[{1, "a"}], later) == [
              %{if: @humid, holds: true, since: nil},
              %{if: lasts, holds: false, since: @midnight},
              %{if: {:is, {"gone", "smoke"}, true}, holds: :unknown, since: nil}

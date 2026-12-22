@@ -116,19 +116,29 @@ database too.
 
 ## Rules
 
-A rule on the Rules page keeps one setting of a device as you want it. It is a list, and the
-first line that holds decides:
+A rule on the Rules page keeps devices as you want them. It is a list of lines, and each line
+can set several devices:
 
 ```text
-Itho · Fan speed
-  1. 80 % while Bathroom · Humidity is above 70 %, until below 60 %
-  2. 10 % while it is between 23:00 and 07:00
-     20 % otherwise
+1. Curtain, Itho
+   1. while Smoke alarm · Smoke is yes
+        Curtain · Open 100 %
+        Itho · Fan speed 0 %
+
+2. Itho
+   1. while Bathroom · Humidity is above 70 %, until below 60 %
+        Itho · Fan speed 80 %
+   otherwise
+        Itho · Fan speed 20 %
 ```
 
-- Huismus sets the device when another line takes over, not all the time. What you change by
+- Each device follows the first line that holds and sets it, from the top rule down. So with
+  smoke and a humid bathroom the fan stops. "Move up" changes the order.
+- An "otherwise" counts for a device when no line of any rule sets it. Without one, the device
+  is left as it is.
+- Huismus sets a device when another line takes over, not all the time. What you change by
   hand or in another app stays until then, or until you press "Set again".
-- The page shows which line holds now and why, and what the rule did before.
+- The page shows which line decides on each device now and why, and what happened before.
 - A line whose sensor cannot be reached stays as it was for ten minutes, and then does not
   hold.
 - The form shows what a rule would do right now, before you save it. A saved rule starts at

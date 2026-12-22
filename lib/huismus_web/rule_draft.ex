@@ -1,22 +1,24 @@
 defmodule HuismusWeb.RuleDraft do
   @moduledoc """
   A rule as the form has it: everything is text, in the units people use, and
-  may be missing. Lines and conditions have ids, so that the inputs keep
-  their place when one is added, moved or deleted.
+  may be missing. Lines, settings and conditions have ids, so that the inputs
+  keep their place when one is added, moved or deleted.
 
-  A line has one list of conditions, of which all or one must hold, and each
+  A line has a list of settings, each for one capability, and so has the
+  otherwise. A line also has one list of conditions, of which all or one must hold, and each
   can have to hold for a time. The format can nest further; no form makes
   such a rule, and `from_rule/2` says so.
   """
 
   alias HuismusWeb.Capability
 
-  def new,
-    do: %{"target" => "", "lines" => [line()], "otherwise" => "leave", "otherwise_value" => ""}
+  def new, do: %{"lines" => [line([setting()])], "otherwise" => []}
 
-  defp line do
-    %{"id" => id(), "value" => "", "match" => "all", "conditions" => [condition()]}
+  defp line(settings) do
+    %{"id" => id(), "settings" => settings, "match" => "all", "conditions" => [condition()]}
   end
+
+  defp setting(of \\ ""), do: %{"id" => id(), "of" => of, "value" => ""}
 
   defp condition do
     %{
@@ -42,20 +44,31 @@ defmodule HuismusWeb.RuleDraft do
       for line <- draft["lines"] do
         changes = params["lines"][line["id"]] || %{}
 
-        conditions =
-          for condition <- line["conditions"],
-              do: Map.merge(condition, changes["conditions"][condition["id"]] || %{})
-
-        line |> Map.merge(changes) |> Map.put("conditions", conditions)
+        line
+        |> Map.merge(Map.take(changes, ["match"]))
+        |> Map.update!("settings", &merge_each(&1, changes["settings"]))
+        |> Map.update!("conditions", &merge_each(&1, changes["conditions"]))
       end
 
-    draft |> Map.merge(params) |> Map.put("lines", lines)
+    %{"lines" => lines, "otherwise" => merge_each(draft["otherwise"], params["otherwise"])}
   end
 
-  def add_line(draft), do: Map.update!(draft, "lines", &(&1 ++ [line()]))
+  defp merge_each(items, changes),
+    do: Enum.map(items, &Map.merge(&1, changes[&1["id"]] || %{}))
+
+  @doc "Adds a line for the same devices as the last one."
+  def add_line(draft) do
+    settings =
+      case List.last(draft["lines"]) do
+        nil -> [setting()]
+        line -> Enum.map(line["settings"], &setting(&1["of"]))
+      end
+
+    Map.update!(draft, "lines", &(&1 ++ [line(settings)]))
+  end
 
   def delete_line(draft, id),
-    do: Map.update!(draft, "lines", fn lines -> Enum.reject(lines, &(&1["id"] == id)) end)
+    do: Map.update!(draft, "lines", &without(&1, id))
 
   @doc "Moves a line up, before the one above it."
   def raise_line(draft, id) do
@@ -65,16 +78,34 @@ defmodule HuismusWeb.RuleDraft do
     end)
   end
 
+  @doc "Adds a setting to a line, or to the otherwise when `line_id` is nil."
+  def add_setting(draft, nil) do
+    # What a line sets most often needs an otherwise.
+    of_lines = for line <- draft["lines"], setting <- line["settings"], do: setting["of"]
+    left = of_lines -- Enum.map(draft["otherwise"], & &1["of"])
+    Map.update!(draft, "otherwise", &(&1 ++ [setting(List.first(left, ""))]))
+  end
+
+  def add_setting(draft, line_id),
+    do: update_line(draft, line_id, "settings", &(&1 ++ [setting()]))
+
+  def delete_setting(draft, nil, id), do: Map.update!(draft, "otherwise", &without(&1, id))
+
+  def delete_setting(draft, line_id, id),
+    do: update_line(draft, line_id, "settings", &without(&1, id))
+
   def add_condition(draft, line_id),
-    do: update_conditions(draft, line_id, &(&1 ++ [condition()]))
+    do: update_line(draft, line_id, "conditions", &(&1 ++ [condition()]))
 
   def delete_condition(draft, line_id, id),
-    do: update_conditions(draft, line_id, fn all -> Enum.reject(all, &(&1["id"] == id)) end)
+    do: update_line(draft, line_id, "conditions", &without(&1, id))
 
-  defp update_conditions(draft, line_id, fun) do
+  defp without(items, id), do: Enum.reject(items, &(&1["id"] == id))
+
+  defp update_line(draft, line_id, field, fun) do
     Map.update!(draft, "lines", fn lines ->
       for line <- lines,
-          do: if(line["id"] == line_id, do: Map.update!(line, "conditions", fun), else: line)
+          do: if(line["id"] == line_id, do: Map.update!(line, field, fun), else: line)
     end)
   end
 
@@ -87,46 +118,50 @@ defmodule HuismusWeb.RuleDraft do
   defp of(text), do: text |> String.split("/", parts: 2) |> List.to_tuple()
 
   @doc """
-  The draft as the JSON of a rule, or `{:error, :incomplete}`, or
-  `{:error, {:until, number}}` for a line that would end before it starts.
+  The draft as the JSON of a rule, or `{:error, :incomplete}`, or an error
+  with the number of its line: `{:until, number}` when it would end before it
+  starts, `{:twice, number}` when it sets one thing twice.
   """
   def to_json(draft, capabilities) do
-    with %{kind: kind} <- chosen(draft["target"], capabilities) || {:error, :incomplete},
-         {device, key} = of(draft["target"]),
-         {:ok, lines} <- lines(draft["lines"], key, kind, capabilities),
-         {:ok, otherwise} <- otherwise(draft, key, kind) do
-      {:ok,
-       Map.merge(otherwise, %{
-         "version" => 1,
-         "kind" => "while",
-         "target" => %{"device" => device, "keys" => [key]},
-         "lines" => lines
-       })}
+    with {:ok, lines} <- lines(draft["lines"], capabilities),
+         {:ok, otherwise} <- settings(draft["otherwise"], nil, capabilities) do
+      json = %{"version" => 2, "kind" => "while", "lines" => lines}
+      {:ok, if(otherwise == %{}, do: json, else: Map.put(json, "otherwise", otherwise))}
     end
   end
 
-  defp lines(lines, key, kind, capabilities) do
+  defp lines(lines, capabilities) do
     lines
     |> Enum.with_index(1)
     |> each(fn {line, number} ->
-      with {:ok, value} <- read(kind, line["value"]),
+      with {:ok, set} <- settings(line["settings"], number, capabilities),
            {:ok, conditions} <- each(line["conditions"], &condition(&1, number, capabilities)),
            {:ok, condition} <- join(line["match"], conditions),
-           do: {:ok, %{"id" => line["id"], "if" => condition, "set" => %{key => value}}}
+           do: {:ok, %{"id" => line["id"], "if" => condition, "set" => set}}
     end)
   end
+
+  defp settings(settings, number, capabilities) do
+    with {:ok, settings} <- each(settings, &setting(&1, capabilities)) do
+      if Enum.uniq_by(settings, &elem(&1, 0)) == settings,
+        do: {:ok, Enum.reduce(settings, %{}, &put_setting/2)},
+        else: {:error, {:twice, number}}
+    end
+  end
+
+  defp setting(setting, capabilities) do
+    with %{kind: kind} <- chosen(setting["of"], capabilities) || {:error, :incomplete},
+         {:ok, value} <- read(kind, setting["value"]),
+         do: {:ok, {of(setting["of"]), value}}
+  end
+
+  defp put_setting({{device, key}, value}, set),
+    do: Map.update(set, device, %{key => value}, &Map.put(&1, key, value))
 
   defp join(_match, []), do: {:error, :incomplete}
   defp join(_match, [condition]), do: {:ok, condition}
   defp join("any", conditions), do: {:ok, %{"any" => conditions}}
   defp join(_all, conditions), do: {:ok, %{"all" => conditions}}
-
-  defp otherwise(%{"otherwise" => "set"} = draft, key, kind) do
-    with {:ok, value} <- read(kind, draft["otherwise_value"]),
-         do: {:ok, %{"otherwise" => %{key => value}}}
-  end
-
-  defp otherwise(_draft, _key, _kind), do: {:ok, %{}}
 
   defp condition(condition, number, capabilities) do
     with {:ok, json} <- simple(condition, number, capabilities),
@@ -202,19 +237,24 @@ defmodule HuismusWeb.RuleDraft do
   it. What belongs to a device that is gone is empty, to choose another.
   """
   def from_rule(rule, capabilities) do
-    with [key] <- rule.keys, true <- Enum.all?(rule.lines, &flat?(&1.if)) do
-      target = {rule.device, key}
-
+    if Enum.all?(rule.lines, &flat?(&1.if)) do
       {:ok,
        %{
-         "target" => if(capabilities[target], do: option(target), else: ""),
-         "lines" => Enum.map(rule.lines, &from_line(&1, target, capabilities)),
-         "otherwise" => if(rule.otherwise, do: "set", else: "leave"),
-         "otherwise_value" => input(target, rule.otherwise[key], capabilities)
+         "lines" => Enum.map(rule.lines, &from_line(&1, capabilities)),
+         "otherwise" => from_set(rule.otherwise, capabilities)
        }}
     else
-      _ -> :error
+      :error
     end
+  end
+
+  defp from_set(set, capabilities) do
+    for {device, values} <- set, {key, value} <- values, of = {device, key} do
+      if capabilities[of],
+        do: %{setting(option(of)) | "value" => input(of, value, capabilities)},
+        else: setting()
+    end
+    |> Enum.sort_by(&(capabilities[of(&1["of"])] || %{device: ""}).device)
   end
 
   defp flat?({name, conditions}) when name in [:all, :any], do: Enum.all?(conditions, &single?/1)
@@ -225,7 +265,7 @@ defmodule HuismusWeb.RuleDraft do
   defp single?({name, _conditions}) when name in [:all, :any], do: false
   defp single?(_condition), do: true
 
-  defp from_line(line, {_device, key} = target, capabilities) do
+  defp from_line(line, capabilities) do
     {match, conditions} =
       case line.if do
         {name, conditions} when name in [:all, :any] -> {to_string(name), conditions}
@@ -234,7 +274,7 @@ defmodule HuismusWeb.RuleDraft do
 
     %{
       "id" => line.id,
-      "value" => input(target, line.set[key], capabilities),
+      "settings" => from_set(line.set, capabilities),
       "match" => match,
       "conditions" => Enum.map(conditions, &Map.merge(condition(), from(&1, capabilities)))
     }

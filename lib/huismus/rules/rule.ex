@@ -1,26 +1,29 @@
 defmodule Huismus.Rules.Rule do
-  @moduledoc """
-  A rule that keeps a device as wanted while conditions hold. The first of
-  its lines that holds wins; `otherwise` is for when none does, and without
-  it the device is then left as it is.
+  @moduledoc ~S"""
+  A rule that keeps devices as wanted while conditions hold.
 
       {
-        "version": 1,
+        "version": 2,
         "kind": "while",
-        "target": {"device": "d1", "keys": ["fan_speed"]},
         "lines": [
           {
             "id": "a",
             "if": {"above": {"of": ["d2", "humidity"], "than": 0.7, "margin": 0.1}},
-            "set": {"fan_speed": 0.8}
+            "set": {"d1": {"fan_speed": 0.8}, "d3": {"position": 0}}
           }
         ],
-        "otherwise": {"fan_speed": 0.2}
+        "otherwise": {"d1": {"fan_speed": 0.2}}
       }
 
-  A line sets every key of the target, as they go to the device in one
-  command. Its `id` stays the same when lines are added or moved, because
-  what `Huismus.Rules.Engine` remembers belongs to the line. The conditions:
+  Each device follows the first line that holds and sets it, of all rules
+  from the first to the last. `otherwise` is for the devices that no line of
+  any rule sets now; without it they are then left as they are.
+
+  What a line sets for a device goes to it in one command, and is never mixed
+  with what another line sets for it: a brightness could turn on a lamp that
+  is to be off. The `id` of a line stays the same when lines are added or
+  moved, because what `Huismus.Rules.Engine` remembers belongs to the line.
+  The conditions:
 
     * `above` and `below`: `than` is a number, or another capability `of`
       with a number `plus` added. Once it holds, it does until the value is
@@ -34,27 +37,31 @@ defmodule Huismus.Rules.Rule do
   error as a whole, never a rule without that part.
   """
 
-  @enforce_keys [:device, :keys, :lines, :otherwise]
+  @enforce_keys [:lines, :otherwise]
   defstruct @enforce_keys
 
   @doc "Reads a rule from decoded JSON."
-  def parse(%{"version" => 1, "kind" => "while"} = rule) do
-    with :ok <- only(rule, ~w(version kind target lines otherwise)),
-         {:ok, device, keys} <- target(rule["target"]),
-         {:ok, lines} <- each(rule["lines"], &line(&1, device, keys)),
+  def parse(%{"version" => 2, "kind" => "while"} = rule) do
+    with :ok <- only(rule, ~w(version kind lines otherwise)),
+         {:ok, lines} <- lines(rule["lines"]),
          :ok <- unique_ids(lines),
-         {:ok, otherwise} <- otherwise(rule["otherwise"], keys) do
-      {:ok, %__MODULE__{device: device, keys: keys, lines: lines, otherwise: otherwise}}
+         {:ok, otherwise} <- otherwise(rule) do
+      {:ok, %__MODULE__{lines: lines, otherwise: otherwise}}
     end
   end
 
   def parse(%{"version" => version, "kind" => kind}), do: {:error, {:unknown, {kind, version}}}
   def parse(_rule), do: {:error, {:invalid, "rule"}}
 
-  @doc "The capabilities a rule or one condition reads, as `{device_id, key}`."
-  def reads(%__MODULE__{lines: lines}),
-    do: lines |> Enum.flat_map(&reads(&1.if)) |> Enum.uniq()
+  @doc "The devices a rule sets, in the order in which it names them."
+  def devices(%__MODULE__{} = rule) do
+    Enum.map(rule.lines, & &1.set)
+    |> Enum.concat([rule.otherwise])
+    |> Enum.flat_map(&(&1 |> Map.keys() |> Enum.sort()))
+    |> Enum.uniq()
+  end
 
+  @doc "The capabilities a condition reads, as `{device_id, key}`."
   def reads({name, of, {than, _plus}, _margin}) when name in [:above, :below],
     do: [of, than]
 
@@ -66,36 +73,34 @@ defmodule Huismus.Rules.Rule do
   def reads({name, conditions}) when name in [:all, :any],
     do: Enum.flat_map(conditions, &reads/1)
 
-  defp target(%{"device" => device, "keys" => [_ | _] = keys} = target)
-       when is_binary(device) and map_size(target) == 2 do
-    if Enum.all?(keys, &is_binary/1) and Enum.uniq(keys) == keys,
-      do: {:ok, device, keys},
-      else: {:error, {:invalid, "target"}}
-  end
+  defp lines([_ | _] = lines), do: each(lines, &line/1)
+  defp lines(_lines), do: {:error, {:invalid, "lines"}}
 
-  defp target(_target), do: {:error, {:invalid, "target"}}
-
-  defp line(%{"id" => id, "if" => condition, "set" => set} = line, device, keys)
-       when is_binary(id) do
+  defp line(%{"id" => id, "if" => condition, "set" => set} = line) when is_binary(id) do
     with :ok <- only(line, ~w(id if set)),
-         :ok <- sets(set, keys),
+         :ok <- set(set, "set"),
          {:ok, condition} <- condition(condition),
-         :ok <- not_on_target(condition, device, keys),
          do: {:ok, %{id: id, if: condition, set: set}}
   end
 
-  defp line(_line, _device, _keys), do: {:error, {:invalid, "line"}}
+  defp line(_line), do: {:error, {:invalid, "line"}}
 
-  defp otherwise(nil, _keys), do: {:ok, nil}
-  defp otherwise(set, keys), do: with(:ok <- sets(set, keys), do: {:ok, set})
+  defp otherwise(%{"otherwise" => set}), do: with(:ok <- set(set, "otherwise"), do: {:ok, set})
+  defp otherwise(_rule), do: {:ok, %{}}
 
-  defp sets(%{} = set, keys) do
-    if Enum.sort(Map.keys(set)) == Enum.sort(keys) and nil not in Map.values(set),
-      do: :ok,
-      else: {:error, {:invalid, "set"}}
+  # An empty one would set nothing, and yet look as if it did.
+  defp set(set, name) do
+    valid? =
+      is_map(set) and set != %{} and
+        Enum.all?(set, fn {_device, values} ->
+          is_map(values) and values != %{} and
+            Enum.all?(values, fn {_key, value} ->
+              is_number(value) or is_binary(value) or is_boolean(value)
+            end)
+        end)
+
+    if valid?, do: :ok, else: {:error, {:invalid, name}}
   end
-
-  defp sets(_set, _keys), do: {:error, {:invalid, "set"}}
 
   defp unique_ids(lines) do
     if Enum.uniq_by(lines, & &1.id) == lines, do: :ok, else: {:error, {:invalid, "id"}}
@@ -158,13 +163,6 @@ defmodule Huismus.Rules.Rule do
 
   defp capability(_of), do: {:error, {:invalid, "of"}}
 
-  # Setting the device would change the condition that set it.
-  defp not_on_target(condition, device, keys) do
-    if Enum.any?(reads(condition), fn {d, key} -> d == device and key in keys end),
-      do: {:error, :reads_its_target},
-      else: :ok
-  end
-
   defp only(map, keys) do
     case Map.keys(map) -- keys do
       [] -> :ok
@@ -172,7 +170,7 @@ defmodule Huismus.Rules.Rule do
     end
   end
 
-  defp each(list, fun) when is_list(list) do
+  defp each(list, fun) do
     result =
       Enum.reduce_while(list, [], fn item, acc ->
         case fun.(item) do
@@ -183,6 +181,4 @@ defmodule Huismus.Rules.Rule do
 
     if is_list(result), do: {:ok, Enum.reverse(result)}, else: result
   end
-
-  defp each(_not_a_list, _fun), do: {:error, {:invalid, "lines"}}
 end
