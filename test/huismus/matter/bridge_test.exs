@@ -119,6 +119,7 @@ defmodule Huismus.Matter.BridgeTest do
     :ok = BridgeDevice.write_attribute(:itho, :fan_control, :fan_mode, 0)
     assert_receive {:mqtt, "itho/cmd", ~s|{"speed":0}|}
     eventually(fn -> assert fan() == %{fan_mode: 0, percent_setting: 0, percent_current: 0} end)
+    :ok = MqttX.Client.publish(addon, "itho/state", "0")
 
     # The Itho changes by itself; nothing goes back to it.
     :ok = MqttX.Client.publish(addon, "itho/state", "128")
@@ -131,6 +132,41 @@ defmodule Huismus.Matter.BridgeTest do
     eventually(fn -> assert bridged(:reachable) == false end)
     :ok = BridgeDevice.write_attribute(:itho, :fan_control, :percent_setting, 100)
     eventually(fn -> assert fan() == %{fan_mode: 2, percent_setting: 50, percent_current: 50} end)
+  end
+
+  test "a controller's speed survives other devices' reports", %{tmp_dir: dir} do
+    Agent.update(Huismus.Itho, &%{&1 | speed: nil})
+    on_exit(fn -> for entry <- ["itho", "test"], do: Home.remove_entry(entry) end)
+    start_supervised!({Bridge, dir: dir, port: 0, tcp: false})
+
+    deviceinfo = String.replace(@deviceinfo, "00:03", "00:04")
+    capability = %{key: "temperature", kind: "temperature"}
+    :ok = Home.announce("test", %{uid: "t1", name: "T1", capabilities: [capability]})
+
+    {:ok, addon} = connect()
+    disconnect_on_exit(addon)
+    {:ok, [0]} = MqttX.Client.subscribe(addon, "itho/cmd", qos: 0)
+    :ok = MqttX.Client.publish(addon, "itho/lwt", "online")
+    :ok = MqttX.Client.publish(addon, "itho/deviceinfo", deviceinfo)
+    :ok = MqttX.Client.publish(addon, "itho/state", "51")
+    eventually(fn -> assert fan().percent_setting == 20 end)
+
+    # The write comes while the fan still has the report to look at.
+    :sys.suspend(Bridge.Fan)
+    :ok = Home.report("test", "t1", %{"temperature" => 20.1})
+    :ok = BridgeDevice.write_attribute(:itho, :fan_control, :percent_setting, 80)
+    :sys.resume(Bridge.Fan)
+    assert_receive {:mqtt, "itho/cmd", ~s|{"speed":204}|}
+
+    # The add-on has yet to say it set the speed.
+    :ok = Home.report("test", "t1", %{"temperature" => 20.2})
+    %{pending: {80, settle}} = :sys.get_state(Bridge.Fan)
+    assert fan().percent_setting == 80
+
+    # It never does, so the fan goes back to what the Itho does.
+    send(Bridge.Fan, {:settle, settle})
+    :sys.get_state(Bridge.Fan)
+    assert fan().percent_setting == 20
   end
 
   defp status(addon, setpoint) do
