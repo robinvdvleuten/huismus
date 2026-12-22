@@ -51,9 +51,20 @@ defmodule Huismus.Rules.Rule do
   def parse(%{"version" => version, "kind" => kind}), do: {:error, {:unknown, {kind, version}}}
   def parse(_rule), do: {:error, {:invalid, "rule"}}
 
-  @doc "The capabilities the conditions of `rule` read, as `{device_id, key}`."
+  @doc "The capabilities a rule or one condition reads, as `{device_id, key}`."
   def reads(%__MODULE__{lines: lines}),
-    do: lines |> Enum.flat_map(&capabilities(&1.if)) |> Enum.uniq()
+    do: lines |> Enum.flat_map(&reads(&1.if)) |> Enum.uniq()
+
+  def reads({name, of, {than, _plus}, _margin}) when name in [:above, :below],
+    do: [of, than]
+
+  def reads({name, of, _than, _margin}) when name in [:above, :below], do: [of]
+  def reads({:is, of, _value}), do: [of]
+  def reads({:between, _from, _to}), do: []
+  def reads({:lasts, _minutes, condition}), do: reads(condition)
+
+  def reads({name, conditions}) when name in [:all, :any],
+    do: Enum.flat_map(conditions, &reads/1)
 
   defp target(%{"device" => device, "keys" => [_ | _] = keys} = target)
        when is_binary(device) and map_size(target) == 2 do
@@ -149,21 +160,10 @@ defmodule Huismus.Rules.Rule do
 
   # Setting the device would change the condition that set it.
   defp not_on_target(condition, device, keys) do
-    if Enum.any?(capabilities(condition), fn {d, key} -> d == device and key in keys end),
+    if Enum.any?(reads(condition), fn {d, key} -> d == device and key in keys end),
       do: {:error, :reads_its_target},
       else: :ok
   end
-
-  defp capabilities({name, of, {than, _plus}, _margin}) when name in [:above, :below],
-    do: [of, than]
-
-  defp capabilities({name, of, _than, _margin}) when name in [:above, :below], do: [of]
-  defp capabilities({:is, of, _value}), do: [of]
-  defp capabilities({:between, _from, _to}), do: []
-  defp capabilities({:lasts, _minutes, condition}), do: capabilities(condition)
-
-  defp capabilities({name, conditions}) when name in [:all, :any],
-    do: Enum.flat_map(conditions, &capabilities/1)
 
   defp only(map, keys) do
     case Map.keys(map) -- keys do

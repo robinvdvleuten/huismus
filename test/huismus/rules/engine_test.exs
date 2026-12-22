@@ -321,4 +321,21 @@ defmodule Huismus.Rules.EngineTest do
 
   defp walk(value, step, low, high),
     do: (value + (:rand.uniform() - 0.5) * step) |> max(low) |> min(high)
+
+  test "explains each condition, and since when it counts" do
+    lasts = {:lasts, 5, {:is, @smoke, false}}
+    rule = rule([{"a", {:all, [@humid, lasts, {:is, {"gone", "smoke"}, true}]}, 1}])
+    world = &%{values: %{@humidity => &2, @smoke => false}, at: &1, time: ~T[00:00:00]}
+
+    memory = Engine.decide(rule, Engine.new(), world.(@midnight, 0.75))
+    # Below the threshold, but within its margin.
+    later = world.(DateTime.add(@midnight, 3, :minute), 0.65)
+    memory = Engine.decide(rule, memory, later)
+
+    assert Engine.explain(hd(rule.lines), memory.lines["a"], later) == [
+             %{if: @humid, holds: true, since: nil},
+             %{if: lasts, holds: false, since: @midnight},
+             %{if: {:is, {"gone", "smoke"}, true}, holds: :unknown, since: nil}
+           ]
+  end
 end

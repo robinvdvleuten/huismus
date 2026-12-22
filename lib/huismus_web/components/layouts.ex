@@ -35,12 +35,13 @@ defmodule HuismusWeb.Layouts do
 
   def app(assigns) do
     ~H"""
-    <header class="navbar px-4 sm:px-6 lg:px-8">
+    <header class="navbar flex-wrap gap-x-4 px-4 sm:px-6 lg:px-8">
       <div class="flex-1">
         <.link navigate={~p"/"} class="text-sm font-semibold">Huismus</.link>
       </div>
       <nav class="flex flex-none items-center gap-4 text-sm">
         <.link navigate={~p"/"}>{gettext("Devices")}</.link>
+        <.link navigate={~p"/rules"}>{gettext("Rules")}</.link>
         <.link navigate={~p"/integrations"}>{gettext("Integrations")}</.link>
         <.theme_toggle />
       </nav>

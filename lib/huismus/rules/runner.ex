@@ -29,12 +29,11 @@ defmodule Huismus.Rules.Runner do
 
   @kept_decisions 50
 
-  # How far a device may report from what it was set to, as part of its range:
-  # it rounds, and a curtain stops almost where it should.
-  @tolerance 0.02
-
   @doc "Starts the runner. `:tick_ms` and `:retry_ms` are for tests."
   def start_link(opts), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
+
+  @doc "Sets the device of a rule again, after it was changed by hand or did not answer."
+  def resume(rule_id), do: GenServer.cast(__MODULE__, {:resume, rule_id})
 
   @impl true
   def init(opts) do
@@ -83,6 +82,19 @@ defmodule Huismus.Rules.Runner do
   # Everything else is an event of Home.
   def handle_info(_home_event, state), do: {:noreply, run(state)}
 
+  @impl true
+  def handle_cast({:resume, id}, state) do
+    case state.running[id] do
+      nil ->
+        {:noreply, state}
+
+      # The user asks for it, so it does not count as changing too often.
+      run ->
+        run = %{run | memory: %{run.memory | wanted: nil}, changes: []}
+        {:noreply, run(put_in(state.running[id], run))}
+    end
+  end
+
   defp load(state) do
     running =
       for %{enabled: true} = saved <- Rules.list(), run = load(saved, state), into: %{} do
@@ -98,12 +110,10 @@ defmodule Huismus.Rules.Runner do
         %{run | rule: rule}
 
       {{:ok, rule}, _run} ->
-        memory = if saved.memory, do: :erlang.binary_to_term(saved.memory), else: Engine.new()
-
         %{
           id: saved.id,
           rule: rule,
-          memory: memory,
+          memory: Rules.memory(saved),
           # The setting that is on its way: its process, how often it was
           # tried, when to try again and what went wrong.
           task: nil,
@@ -127,12 +137,7 @@ defmodule Huismus.Rules.Runner do
 
   defp run(state) do
     devices = Map.new(Home.devices(), &{&1.id, &1})
-
-    world = %{
-      values: values(devices),
-      at: DateTime.utc_now(),
-      time: NaiveDateTime.to_time(NaiveDateTime.local_now())
-    }
+    world = Rules.world(Map.values(devices))
 
     running =
       Map.new(state.running, fn {id, run} ->
@@ -140,14 +145,6 @@ defmodule Huismus.Rules.Runner do
       end)
 
     %{state | running: running}
-  end
-
-  # A device that is missing or cannot be reached has no known values.
-  defp values(devices) do
-    for {id, %{available: true, status: :active} = device} <- devices,
-        %{state: %{value: value}} = capability when value != nil <- device.capabilities,
-        into: %{},
-        do: {{id, capability.key}, value}
   end
 
   defp decide(run, world) do
@@ -189,7 +186,7 @@ defmodule Huismus.Rules.Runner do
         run
 
       # After another setting, what it reports may still be from before that.
-      has?(device, set) and run.sent in [nil, set] ->
+      Rules.has?(device, set) and run.sent in [nil, set] ->
         finish(run, if(run.sent, do: "set", else: "already"))
 
       now() < run.retry_at ->
@@ -213,22 +210,6 @@ defmodule Huismus.Rules.Runner do
         }
     end
   end
-
-  defp has?(device, set) do
-    Enum.all?(set, fn {key, value} ->
-      case Enum.find(device.capabilities, &(&1.key == key)) do
-        %{state: %{value: reported}, kind: kind} -> same?(reported, value, kind)
-        _ -> false
-      end
-    end)
-  end
-
-  defp same?(reported, value, kind) when is_number(reported) and is_number(value) do
-    range = if kind.min && kind.max, do: kind.max - kind.min, else: 0
-    abs(reported - value) <= max(range * @tolerance, kind.step || 0)
-  end
-
-  defp same?(reported, value, _kind), do: reported == value
 
   defp answered(state, ref, answer) do
     case Enum.find(state.running, fn {_id, run} -> match?({^ref, _wanted}, run.task) end) do

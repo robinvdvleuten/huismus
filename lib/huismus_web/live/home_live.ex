@@ -6,6 +6,7 @@ defmodule HuismusWeb.HomeLive do
   use HuismusWeb, :live_view
 
   alias Huismus.Home
+  alias HuismusWeb.Capability
 
   @impl true
   def mount(_params, _session, socket) do
@@ -62,7 +63,7 @@ defmodule HuismusWeb.HomeLive do
           <.link navigate={~p"/integrations"} class="link">{gettext("Add one under Integrations.")}</.link>
         </p>
         <.list>
-          <:item :for={device <- @devices} title={device.name || gettext("Unnamed device")}>
+          <:item :for={device <- @devices} title={Capability.device_name(device)}>
             <div class="space-y-2">
               <span class="flex flex-wrap items-center gap-x-3">
                 <span :if={device.status == :missing} class="badge badge-warning">
@@ -76,7 +77,7 @@ defmodule HuismusWeb.HomeLive do
                   id={"#{device.id}-#{capability.key}"}
                   class={capability.kind.category == :diagnostic && "text-base-content/70"}
                 >
-                  {Gettext.gettext(HuismusWeb.Gettext, capability.kind.name)}: {format(
+                  {Capability.name(capability.kind)}: {Capability.format(
                     capability.kind,
                     capability.state && capability.state.value
                   )}
@@ -106,7 +107,7 @@ defmodule HuismusWeb.HomeLive do
                         "[--range-fill:0] [&::-moz-range-thumb]:opacity-0 [&::-webkit-slider-thumb]:opacity-0"
                     ]
                   }
-                  aria-label={Gettext.gettext(HuismusWeb.Gettext, capability.kind.name)}
+                  aria-label={Capability.name(capability.kind)}
                   aria-valuetext={unknown?(capability) && gettext("Unknown")}
                 />
               </.form>
@@ -122,16 +123,4 @@ defmodule HuismusWeb.HomeLive do
   defp devices, do: Enum.sort_by(Home.devices(), &{&1.via != nil, &1.name, &1.id})
 
   defp slider?(capability), do: capability.kind.ui == :slider and capability.kind.settable
-
-  defp format(_kind, nil), do: "–"
-  defp format(%{type: :boolean}, true), do: gettext("yes")
-  defp format(%{type: :boolean}, false), do: gettext("no")
-  defp format(%{unit: :ratio} = kind, value), do: number(value * 100, kind.decimals) <> " %"
-  defp format(%{unit: :celsius} = kind, value), do: number(value, kind.decimals) <> " °C"
-  defp format(%{unit: :rpm} = kind, value), do: number(value, kind.decimals) <> " rpm"
-  defp format(%{type: :number} = kind, value), do: number(value, kind.decimals)
-  defp format(_kind, value), do: to_string(value)
-
-  defp number(value, decimals) when decimals in [nil, 0], do: Integer.to_string(round(value))
-  defp number(value, decimals), do: :erlang.float_to_binary(value / 1, decimals: decimals)
 end

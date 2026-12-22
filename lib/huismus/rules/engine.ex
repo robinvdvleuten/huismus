@@ -55,6 +55,25 @@ defmodule Huismus.Rules.Engine do
   @doc "Remembers that the device took what is wanted."
   def done(memory), do: put_in(memory.wanted.done, true)
 
+  @doc """
+  Why a line holds or not: the outcome of each of its conditions, true,
+  false or :unknown, with for a `lasts` since when it counts. `remembered` is
+  what `decide/3` returned for the line in this same `world`.
+  """
+  def explain(%{if: {name, conditions}}, remembered, world) when name in [:all, :any] do
+    for {condition, index} <- Enum.with_index(conditions),
+        do: explain(condition, [index], remembered.seen, world)
+  end
+
+  def explain(%{if: condition}, remembered, world),
+    do: [explain(condition, [], remembered.seen, world)]
+
+  defp explain(condition, place, seen, world) do
+    {holds, seen} = eval(condition, place, seen, world)
+    since = if match?({:lasts, _minutes, _condition}, condition), do: seen[place]
+    %{if: condition, holds: holds, since: since}
+  end
+
   # Every line is followed, also below the one that wins, so that its margins
   # and times are right when its turn comes.
   defp follow(line, %{if: condition} = old, world) when condition == line.if do

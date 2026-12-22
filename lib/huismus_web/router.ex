@@ -18,6 +18,9 @@ defmodule HuismusWeb.Router do
     pipe_through :browser
 
     live "/", HomeLive
+    live "/rules", RulesLive
+    live "/rules/new", RuleLive
+    live "/rules/:id", RuleLive
     live "/integrations", IntegrationsLive
   end
 

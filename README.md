@@ -16,7 +16,8 @@ Works now, through two integrations:
 Huismus also shows the Itho to Apple Home, as a Matter bridge. Without an Itho, it runs
 without that integration and the bridge.
 
-The home page shows the devices; the Integrations page shows each integration's status,
+The home page shows the devices; the [Rules](#rules) page sets them by itself, such as the
+fan when the bathroom is humid; the Integrations page shows each integration's status,
 such as pairing for Matter and whether the Itho add-on is online.
 
 [docs/device-model.md](docs/device-model.md) describes the device model and the contract
@@ -112,6 +113,26 @@ picks the wrong one, set `HUISMUS_INTERFACE`, such as `en0`.
 
 The bridge keeps its setup code and the keys of the apps it is paired with in the
 database too.
+
+## Rules
+
+A rule on the Rules page keeps one setting of a device as you want it. It is a list, and the
+first line that holds decides:
+
+```text
+Itho · Fan speed
+  1. 80 % while Bathroom · Humidity is above 70 %, until below 60 %
+  2. 10 % while it is between 23:00 and 07:00
+     20 % otherwise
+```
+
+- Huismus sets the device when another line takes over, not all the time. What you change by
+  hand or in another app stays until then, or until you press "Set again".
+- The page shows which line holds now and why, and what the rule did before.
+- A line whose sensor cannot be reached stays as it was for ten minutes, and then does not
+  hold.
+- The form shows what a rule would do right now, before you save it. A saved rule starts at
+  once, so turn off what sets the same device in another app.
 
 ## Backing up
 

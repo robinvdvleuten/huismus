@@ -11,9 +11,13 @@ defmodule Huismus.Rules do
   import Ecto.Query
 
   alias Huismus.{Home, Repo}
-  alias Huismus.Rules.{Check, Decision, Rule, SavedRule}
+  alias Huismus.Rules.{Check, Decision, Engine, Rule, SavedRule}
 
   @topic "rules"
+
+  # How far a device may report from what it was set to, as part of its range:
+  # it rounds, and a curtain stops almost where it should.
+  @tolerance 0.02
 
   def subscribe, do: Phoenix.PubSub.subscribe(Huismus.PubSub, @topic)
 
@@ -22,6 +26,10 @@ defmodule Huismus.Rules do
 
   @doc "Every rule, also those that are off or that this version cannot read."
   def list, do: Repo.all(from(r in SavedRule, order_by: r.id))
+
+  @doc "What the engine remembers of a saved rule."
+  def memory(%SavedRule{memory: nil}), do: Engine.new()
+  def memory(%SavedRule{memory: memory}), do: :erlang.binary_to_term(memory)
 
   @doc """
   Saves a new rule, given as decoded JSON, or says what is wrong with it: an
@@ -36,14 +44,20 @@ defmodule Huismus.Rules do
     # In a transaction, so that two rules saved at once see each other.
     result =
       Repo.transact(fn ->
-        others = for %{id: id} = other when id != saved.id <- list(), do: Rule.parse(other.rule)
-
-        with {:ok, rule} <- Rule.parse(json),
-             :ok <- Check.check(rule, Home.devices(), for({:ok, other} <- others, do: other)),
+        with {:ok, _rule} <- check(saved, json),
              do: saved |> Ecto.Changeset.change(rule: json) |> Repo.insert_or_update()
       end)
 
     changed(result)
+  end
+
+  @doc "The rule in `json` when it could be saved as `saved`, or what is wrong with it."
+  def check(%SavedRule{} = saved, json) do
+    others = for %{id: id} = other when id != saved.id <- list(), do: Rule.parse(other.rule)
+
+    with {:ok, rule} <- Rule.parse(json),
+         :ok <- Check.check(rule, Home.devices(), for({:ok, other} <- others, do: other)),
+         do: {:ok, rule}
   end
 
   @doc "Turns a rule on or off. Turned on, it sets its device again."
@@ -65,6 +79,41 @@ defmodule Huismus.Rules do
   end
 
   defp changed(error), do: error
+
+  @doc "Sets the device of a rule again, after it was changed by hand or did not answer."
+  defdelegate resume(rule_id), to: Huismus.Rules.Runner
+
+  @doc """
+  What `Huismus.Rules.Engine` decides on. A device that is missing or cannot
+  be reached has no known values.
+  """
+  def world(devices) do
+    values =
+      for %{available: true, status: :active} = device <- devices,
+          %{state: %{value: value}} = capability when value != nil <- device.capabilities,
+          into: %{},
+          do: {{device.id, capability.key}, value}
+
+    time = NaiveDateTime.to_time(NaiveDateTime.local_now())
+    %{values: values, at: DateTime.utc_now(), time: time}
+  end
+
+  @doc "Whether `device` reports what is in `set`, or close to it."
+  def has?(device, set) do
+    Enum.all?(set, fn {key, value} ->
+      case Enum.find(device.capabilities, &(&1.key == key)) do
+        %{state: %{value: reported}, kind: kind} -> same?(reported, value, kind)
+        _ -> false
+      end
+    end)
+  end
+
+  defp same?(reported, value, kind) when is_number(reported) and is_number(value) do
+    range = if kind.min && kind.max, do: kind.max - kind.min, else: 0
+    abs(reported - value) <= max(range * @tolerance, kind.step || 0)
+  end
+
+  defp same?(reported, value, _kind), do: reported == value
 
   @doc "The latest decisions of a rule, the newest first."
   def decisions(rule_id),

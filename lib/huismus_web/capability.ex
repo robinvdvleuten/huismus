@@ -1,0 +1,90 @@
+defmodule HuismusWeb.Capability do
+  @moduledoc """
+  Capabilities and their values as text, in the unit people use: a ratio is
+  stored as 0.7 and shown and typed as 70 %.
+  """
+  use Gettext, backend: HuismusWeb.Gettext
+
+  @doc """
+  Every capability of `devices` by `{device_id, key}`, with its `device`,
+  `kind`, `value` and `name`. Two of one device that share a name, such as
+  the fan speed that is set and the one that is measured, get their unit.
+  """
+  def index(devices) do
+    for device <- devices, capability <- device.capabilities, into: %{} do
+      name = name(capability.kind)
+      same = Enum.count(device.capabilities, &(name(&1.kind) == name))
+      unit = unit(capability.kind)
+
+      {{device.id, capability.key},
+       %{
+         device: device_name(device),
+         kind: capability.kind,
+         value: capability.state && capability.state.value,
+         name: if(same > 1 and unit, do: "#{name} (#{unit})", else: name)
+       }}
+    end
+  end
+
+  def device_name(device), do: device.name || gettext("Unnamed device")
+
+  def name(kind), do: Gettext.gettext(HuismusWeb.Gettext, kind.name)
+
+  @doc "A value as it is measured, with the decimals of its kind."
+  def format(_kind, nil), do: "–"
+  def format(%{type: :boolean}, true), do: gettext("yes")
+  def format(%{type: :boolean}, false), do: gettext("no")
+
+  def format(%{type: :number} = kind, value),
+    do: value |> shown(kind) |> decimals(kind.decimals) |> with_unit(kind)
+
+  def format(_kind, value), do: to_string(value)
+
+  @doc "A value as someone chose it: 70 %, not 70.0 %."
+  def exact(%{type: :number} = kind, value), do: kind |> to_input(value) |> with_unit(kind)
+  def exact(kind, value), do: format(kind, value)
+
+  @doc "A value for an input, without its unit."
+  def to_input(_kind, nil), do: nil
+
+  def to_input(%{type: :number} = kind, value) do
+    (shown(value, kind) / 1)
+    |> :erlang.float_to_binary([{:decimals, 4}, :compact])
+    |> String.replace_suffix(".0", "")
+  end
+
+  def to_input(_kind, value), do: to_string(value)
+
+  @doc "Reads what was typed or chosen in an input."
+  def from_input(%{type: :number} = kind, text) do
+    case Float.parse(text) do
+      {number, ""} -> {:ok, stored(number, kind)}
+      _ -> :error
+    end
+  end
+
+  def from_input(%{type: :boolean}, "true"), do: {:ok, true}
+  def from_input(%{type: :boolean}, "false"), do: {:ok, false}
+
+  def from_input(%{type: :enum, values: values}, text),
+    do: if(text in values, do: {:ok, text}, else: :error)
+
+  def from_input(_kind, _text), do: :error
+
+  def unit(%{unit: :ratio}), do: "%"
+  def unit(%{unit: :celsius}), do: "°C"
+  def unit(%{unit: :rpm}), do: "rpm"
+  def unit(_kind), do: nil
+
+  defp shown(value, %{unit: :ratio}), do: value * 100
+  defp shown(value, _kind), do: value
+
+  # Rounded, as 7 / 100 is not exactly what a device means by 0.07.
+  defp stored(number, %{unit: :ratio}), do: Float.round(number / 100, 6)
+  defp stored(number, _kind), do: number
+
+  defp with_unit(text, kind), do: if(unit = unit(kind), do: "#{text} #{unit}", else: text)
+
+  defp decimals(value, decimals) when decimals in [nil, 0], do: Integer.to_string(round(value))
+  defp decimals(value, decimals), do: :erlang.float_to_binary(value / 1, decimals: decimals)
+end
