@@ -16,6 +16,9 @@ defmodule Huismus.Matter.FakeSensor do
   """
   def serve(passcode) do
     ExUnit.Callbacks.start_supervised!(__MODULE__)
+    # Home keeps the states of the other tests' sensors by their unique id.
+    unique_id = Base.encode16(:crypto.strong_rand_bytes(8))
+    :ok = update_attribute(0, :basic_information, :unique_id, unique_id)
     serve_node(passcode)
   end
 

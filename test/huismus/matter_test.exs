@@ -35,8 +35,8 @@ defmodule Huismus.MatterTest do
 
     # After a restart only the file in the data dir is left, and it is enough.
     flush()
-    :ok = Supervisor.terminate_child(Huismus.Supervisor, Matter)
-    {:ok, _pid} = Supervisor.restart_child(Huismus.Supervisor, Matter)
+    :ok = Supervisor.terminate_child(Huismus.Integration.Supervisor, Matter)
+    {:ok, _pid} = Supervisor.restart_child(Huismus.Integration.Supervisor, Matter)
     assert_receive {:device_updated, ^id}, 5_000
     assert [%{id: ^id}] = Home.devices()
 
@@ -103,6 +103,21 @@ defmodule Huismus.MatterTest do
     # The new subscription reports.
     FakeSensor.update_attribute(1, :relative_humidity_measurement, :measured_value, 3330)
     assert_receive {:state_changed, %{device_id: ^id, key: "humidity", new: 0.333}}, 5_000
+  end
+
+  test "shows the device again after the core restarts" do
+    FakeSensor.serve(@passcode) |> FakeMDNS.serve()
+    code = MatterEx.SetupPayload.manual_pairing_code(passcode: @passcode, discriminator: 3840)
+    Home.subscribe()
+
+    :ok = Matter.pair(code)
+    assert_receive {:availability_changed, %{available: true}}, 5_000
+    flush()
+
+    Process.exit(Process.whereis(Home), :kill)
+    assert_receive {:state_changed, %{key: "humidity", old: nil, new: 0.5}}, 5_000
+    assert_receive {:availability_changed, %{available: true}}, 5_000
+    assert [%{name: "Temperature Sensor", available: true}] = Home.devices()
   end
 
   test "pairs the device that takes the code when another has the same short discriminator" do
