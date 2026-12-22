@@ -148,7 +148,8 @@ defmodule Huismus.Rules.Runner do
         {id, Map.merge(delivery, fresh)}
       end)
 
-    decisions = for {id, _delivery} <- changed, do: decision(id, memory, state.rules, world)
+    known = Engine.known(world, memory)
+    decisions = for {id, _delivery} <- changed, do: decision(id, memory, state.rules, known)
     if memory != state.memory, do: record(memory, decisions)
 
     deliveries = state.deliveries |> Map.merge(waiting) |> Map.merge(changed)

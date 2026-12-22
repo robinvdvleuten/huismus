@@ -140,7 +140,8 @@ can set several devices:
   hand or in another app stays until then, or until you press "Set again".
 - The page shows which line decides on each device now and why, and what happened before.
 - A line whose sensor cannot be reached stays as it was for ten minutes, and then does not
-  hold.
+  hold. Smoke is different: it stays on until the alarm itself reports that it is over. If the
+  alarm is broken, turn off the rules that read it.
 - The form shows what a rule would do right now, before you save it. A saved rule starts at
   once, so turn off what sets the same device in another app.
 

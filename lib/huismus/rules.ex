@@ -113,17 +113,20 @@ defmodule Huismus.Rules do
 
   @doc """
   What `Huismus.Rules.Engine` decides on. A device that is missing or cannot
-  be reached has no known values.
+  be reached has no known values. `alarms` are those of a latching
+  `Huismus.Home.Kind` that are on.
   """
   def world(devices) do
-    values =
+    known =
       for %{available: true, status: :active} = device <- devices,
           %{state: %{value: value}} = capability when value != nil <- device.capabilities,
-          into: %{},
-          do: {{device.id, capability.key}, value}
+          do: {{device.id, capability.key}, value, capability.kind}
+
+    values = for {of, value, _kind} <- known, into: %{}, do: {of, value}
+    alarms = for {of, true, %{latching: true}} <- known, do: of
 
     time = NaiveDateTime.to_time(NaiveDateTime.local_now())
-    %{values: values, at: DateTime.utc_now(), time: time}
+    %{values: values, alarms: alarms, at: DateTime.utc_now(), time: time}
   end
 
   @doc "Whether `device` reports what is in `set`, or close to it."

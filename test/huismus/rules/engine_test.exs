@@ -23,7 +23,8 @@ defmodule Huismus.Rules.EngineTest do
   # `minute` is counted from midnight.
   defp world(minute, values) do
     at = DateTime.add(@midnight, minute, :minute)
-    %{values: values, at: at, time: DateTime.to_time(at)}
+    alarms = if values[@smoke], do: [@smoke], else: []
+    %{values: values, alarms: alarms, at: at, time: DateTime.to_time(at)}
   end
 
   defp decide(memory, rules, minute, values),
@@ -296,6 +297,55 @@ defmodule Huismus.Rules.EngineTest do
     end
   end
 
+  describe "an alarm that is gone" do
+    test "stays on until it reports that it is off, also after a restart" do
+      steps = [
+        {0, %{@smoke => true}},
+        {1, %{}},
+        {60, %{}},
+        :restart,
+        {5000, %{}},
+        {5060, %{}},
+        {5061, %{@smoke => false}},
+        {5062, %{}}
+      ]
+
+      assert winners(rule([{"a", {:is, @smoke, true}, 0}]), steps) ==
+               ["a", "a", "a", :restart, "a", "a", :otherwise, :otherwise]
+    end
+
+    test "counts for every condition that reads it" do
+      quiet = {:is, @smoke, false}
+      long = {:lasts, 30, {:is, @smoke, true}}
+      steps = [{0, %{@smoke => true}}, {1, %{}}, {29, %{}}, {30, %{}}]
+
+      assert winners(rule([{"a", long, 0}]), steps) == [:otherwise, :otherwise, :otherwise, "a"]
+      assert winners(rule([{"a", quiet, 0.8}]), steps) == List.duplicate(:otherwise, 4)
+    end
+
+    test "does not hold the other values of its line" do
+      both = {:all, [{:is, @smoke, true}, @humid]}
+      steps = [{0, %{@smoke => true, @humidity => 0.8}}, {1, %{}}, {10, %{}}, {11, %{}}]
+      assert winners(rule([{"a", both, 0}]), steps) == ["a", "a", "a", :otherwise]
+    end
+
+    test "that was off is unknown, like any other value" do
+      quiet = rule([{"a", {:is, @smoke, false}, 0.8}])
+      steps = [{0, %{@smoke => false}}, {1, %{}}, {10, %{}}, {11, %{}}]
+      assert winners(quiet, steps) == ["a", "a", "a", :otherwise]
+    end
+
+    test "is forgotten when no rule that is on reads it" do
+      smoke = rule([{"a", {:is, @smoke, true}, 0}])
+      memory = decide(Engine.new(), smoke, 0, %{@smoke => true})
+      memory = decide(memory, smoke, 30, %{})
+      assert by(memory, "fan") == "a"
+
+      memory = decide(memory, [], 31, %{})
+      assert winners(smoke, [{32, %{}}], memory) == [:otherwise]
+    end
+  end
+
   describe "a rule that is changed while it runs" do
     test "keeps what it knows of a line that moves" do
       living = {"living", "humidity"}
@@ -411,6 +461,8 @@ defmodule Huismus.Rules.EngineTest do
       # Until which minute Huismus and the sensors are gone.
       off: 0,
       lost: 0,
+      # What the smoke alarm reported last.
+      smoke: false,
       faults: []
     }
 
@@ -486,6 +538,13 @@ defmodule Huismus.Rules.EngineTest do
 
     values = if now < house.lost, do: %{}, else: house.values
     house = %{house | memory: decide(house.memory, day_rules(), now, values)}
+    house = %{house | smoke: Map.get(values, @smoke, house.smoke)}
+
+    house =
+      if house.smoke == (house.memory.devices["fan"].by == {1, "smoke"}),
+        do: house,
+        else: %{house | faults: [{:smoke, now} | house.faults]}
+
     Enum.reduce(@devices, house, &deliver(&1, &2, now))
   end
 
@@ -512,7 +571,8 @@ defmodule Huismus.Rules.EngineTest do
   test "explains each condition, and since when it counts" do
     lasts = {:lasts, 5, {:is, @smoke, false}}
     rule = rule([{"a", {:all, [@humid, lasts, {:is, {"gone", "smoke"}, true}]}, 1}])
-    world = &%{values: %{@humidity => &2, @smoke => false}, at: &1, time: ~T[00:00:00]}
+    values = &%{@humidity => &1, @smoke => false}
+    world = &%{values: values.(&2), alarms: [], at: &1, time: ~T[00:00:00]}
 
     memory = Engine.decide([{1, rule}], Engine.new(), world.(@midnight, 0.75))
     # Below the threshold, but within its margin.

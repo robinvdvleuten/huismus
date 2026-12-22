@@ -319,6 +319,29 @@ defmodule Huismus.Rules.RunnerTest do
     assert log =~ "cannot be read"
   end
 
+  test "keeps an alarm that is gone over a restart", context do
+    alarm = {context.bathroom, "smoke"}
+    smoke = %{"is" => %{"of" => [context.bathroom, "smoke"], "value" => true}}
+    create(context, %{"lines" => [%{"id" => "s", "if" => smoke, "set" => fan(context, 0.8)}]})
+    Home.report(@entry, context.sensor, %{"smoke" => true})
+    start()
+    assert_sent(204)
+    reports(context.addon, 204)
+    await(context, [{"s", "set"}])
+
+    Home.available(@entry, context.sensor, false)
+    stop_supervised!(Runner)
+    start()
+    refute_sent()
+    assert %{alarms: [^alarm]} = Rules.memory()
+    assert results(context) == [{"s", "set"}]
+
+    Home.report(@entry, context.sensor, %{"smoke" => false})
+    Home.available(@entry, context.sensor, true)
+    assert_sent(51)
+    assert %{alarms: []} = Rules.memory()
+  end
+
   describe "a line that sets two devices" do
     setup context do
       # The curtain belongs to nobody that answers; the test does.

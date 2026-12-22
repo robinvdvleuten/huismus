@@ -5,6 +5,10 @@ defmodule Huismus.Home.Kind do
   Core kinds have an id without a dot; an integration's own kinds are named
   `<integration>.<name>`. A released kind never changes meaning: add a new
   kind and migrate instead.
+
+  A kind that is `latching` is an alarm that must not end because its device
+  is gone: once on, it counts as on until the device reports that it is off.
+  It is a boolean that is on when it is true.
   """
   use Gettext, backend: HuismusWeb.Gettext
 
@@ -17,6 +21,7 @@ defmodule Huismus.Home.Kind do
     values: nil,
     state_class: nil,
     settable: false,
+    latching: false,
     category: :default,
     sensitive: false,
     ui: :sensor
@@ -74,7 +79,7 @@ defmodule Huismus.Home.Kind do
       settable: true,
       ui: :slider
     },
-    %{id: "smoke", name: gettext_noop("Smoke"), type: :boolean, ui: :alarm},
+    %{id: "smoke", name: gettext_noop("Smoke"), type: :boolean, latching: true, ui: :alarm},
     %{
       id: "problem",
       name: gettext_noop("Problem"),

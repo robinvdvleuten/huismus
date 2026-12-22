@@ -99,6 +99,26 @@ defmodule HuismusWeb.RulesLiveTest do
     await(view, "#rule-#{id}-status", "Setting 20 %")
   end
 
+  test "says that an alarm stays on when it cannot be reached", context do
+    %{id: id} = create_smoke(context)
+    start_supervised!({Runner, []})
+    {:ok, view, _html} = live(context.conn, ~p"/rules")
+    report("Bathroom", %{"smoke" => true})
+    await(view, "#rule-#{id}-status", "Curtain: Setting 100 % (line 1)")
+    refute has_element?(view, "#rule-#{id}-lines-s", "is not known now")
+
+    Home.available(@entry, "Bathroom", false)
+    await(view, "#rule-#{id}-lines-s", "Bathroom · Smoke is not known now. It stays on")
+    assert has_element?(view, "#rule-#{id}-lines-s", "Holds:")
+    assert has_element?(view, "#rule-#{id}-lines-s", "now yes")
+
+    # Off is how to end it when the alarm is broken.
+    view |> element("#rule-#{id}-toggle") |> render_click()
+    await(view, "#rule-#{id}-lines-s", "now unknown")
+    view |> element("#rule-#{id}-toggle") |> render_click()
+    await(view, "#rule-#{id}-status", "Curtain: Left as it is (no line holds)")
+  end
+
   test "shows which rule decides on each device, and moves one up", context do
     %{id: low} = create(context)
     %{id: smoke} = create_smoke(context)

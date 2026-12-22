@@ -27,7 +27,10 @@ defmodule HuismusWeb.RuleComponents do
   attr :capabilities, :map, required: true, doc: "from `HuismusWeb.Capability.index/1`"
 
   def rule_lines(assigns) do
-    assigns = assign(assigns, assigns.rules[assigns.rule_id])
+    assigns =
+      assigns
+      |> assign(assigns.rules[assigns.rule_id])
+      |> assign(:known, Engine.known(assigns.world, assigns.memory))
 
     ~H"""
     <ol id={@id} class="space-y-3 text-sm">
@@ -39,14 +42,14 @@ defmodule HuismusWeb.RuleComponents do
         <p class="text-base-content/70">{number}. {joined(line.if)}</p>
         <ul class="mt-1 space-y-1">
           <li
-            :for={why <- Engine.explain(line, @memory.lines[{@rule_id, line.id}], @world)}
+            :for={why <- Engine.explain(line, @memory.lines[{@rule_id, line.id}], @known)}
             class="flex gap-2"
           >
             <.holds :if={@on} holds={why.holds} />
             <span>
               {condition_text(why.if, @capabilities)}
               <span class="whitespace-nowrap text-base-content/70">
-                ({now_text(why.if, @world, @capabilities)}<span :if={why.since}>, {gettext(
+                ({now_text(why.if, @known, @capabilities)}<span :if={why.since}>, {gettext(
                   "since %{time}",
                   time: local_time(why.since)
                 )}</span>)
@@ -54,6 +57,11 @@ defmodule HuismusWeb.RuleComponents do
             </span>
           </li>
         </ul>
+        <p :for={alarm <- lost_alarms(line, @memory, @world)} class="mt-1 text-warning">
+          {gettext("%{alarm} is not known now. It stays on until the device reports that it is off.",
+            alarm: capability_text(alarm, @capabilities)
+          )}
+        </p>
         <p :if={note = unknown_note(@memory.lines[{@rule_id, line.id}])} class="mt-1 text-warning">
           {note}
         </p>
@@ -144,6 +152,12 @@ defmodule HuismusWeb.RuleComponents do
   end
 
   defp unknown_note(_remembered), do: nil
+
+  defp lost_alarms(line, memory, world) do
+    for of <- Enum.uniq(Rule.reads(line.if)),
+        of in memory.alarms and not is_map_key(world.values, of),
+        do: of
+  end
 
   # What always decides on `device` before the line `by` can, or nil.
   defp same_before(device, by, rules) do

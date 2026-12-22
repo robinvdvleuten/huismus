@@ -12,6 +12,9 @@ defmodule Huismus.Rules.Engine do
   A value that is not known is not false. A line whose outcome is unknown
   stays as it was for 10 minutes; after that it does not hold and forgets
   what it knew, so a sensor that died does not leave the fan on high.
+
+  An alarm is the exception, as one that burnt out has not ended. It stays on
+  until its device reports that it is off, or no rule that is on reads it.
   """
 
   alias Huismus.Rules.Rule
@@ -19,7 +22,7 @@ defmodule Huismus.Rules.Engine do
   @unknown_seconds 10 * 60
 
   @doc "What is remembered before any rule ran."
-  def new, do: %{lines: %{}, devices: %{}}
+  def new, do: %{lines: %{}, devices: %{}, alarms: []}
 
   @doc """
   What is left after Huismus was off: everything, but the time that values
@@ -33,16 +36,21 @@ defmodule Huismus.Rules.Engine do
   @doc """
   Decides again, now that the world is `%{values: values, at: at, time: time}`:
   the known values as `%{{device_id, key} => value}`, the moment as a
-  `DateTime`, and the clock on the wall as a `Time`. `rules` are those that
-  are on, as `[{rule_id, rule}]` from the first to the last.
+  `DateTime`, and the clock on the wall as a `Time`. Its `alarms` are the
+  `{device_id, key}` of the latching alarms that are on. `rules` are those
+  that are on, as `[{rule_id, rule}]` from the first to the last.
 
   In the returned memory, `lines` has every line by `{rule_id, line_id}`, and
   `devices` what is wanted of every device that a rule names:
   `%{by: by, set: values, done: false}` until `done/2`. There `by` is the
   line that decided, `{rule_id, :otherwise}`, or nil when nothing did. Then
-  `set` is nil too, and the device is left as it is.
+  `set` is nil too, and the device is left as it is. `alarms` has the alarms
+  that count as on, see `known/2`.
   """
   def decide(rules, memory, world) do
+    alarms = alarms(rules, memory.alarms, world)
+    world = known(world, %{alarms: alarms})
+
     lines =
       for {rule_id, rule} <- rules, line <- rule.lines, into: %{} do
         id = {rule_id, line.id}
@@ -55,8 +63,17 @@ defmodule Huismus.Rules.Engine do
           into: %{},
           do: {device, wanted(memory.devices[device], winner(device, rules, lines))}
 
-    %{lines: lines, devices: devices}
+    %{lines: lines, devices: devices, alarms: alarms}
   end
+
+  defp alarms(rules, before, world) do
+    read = for {_rule_id, rule} <- rules, line <- rule.lines, of <- Rule.reads(line.if), do: of
+    for of <- Enum.uniq(before ++ world.alarms), of in read, world.values[of] != false, do: of
+  end
+
+  @doc "`world` with the alarms in `memory` that are not known any more, but count as on."
+  def known(world, memory),
+    do: %{world | values: Map.merge(Map.new(memory.alarms, &{&1, true}), world.values)}
 
   # Every otherwise comes after every line, so that one does not keep the
   # rules below it from their turn.
@@ -87,7 +104,7 @@ defmodule Huismus.Rules.Engine do
   Why a line holds or not: the outcome of each of its conditions, true,
   false or :unknown, with for a `lasts` since when it counts. `remembered` is
   what `decide/3` returned for the line in this same `world`, or nil for one
-  of a rule that is off.
+  of a rule that is off. Give the world of `known/2`.
   """
   def explain(line, nil, world), do: explain(line, %{seen: %{}}, world)
 
