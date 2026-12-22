@@ -39,7 +39,7 @@ defmodule Huismus.RulesTest do
   defp rule(device, key, value, condition),
     do: rule([line("a", condition, %{device => %{key => value}})])
 
-  defp rule(lines), do: %{"version" => 2, "kind" => "while", "lines" => lines}
+  defp rule(lines), do: %{"version" => 1, "kind" => "while", "lines" => lines}
   defp line(id, condition, set), do: %{"id" => id, "if" => condition, "set" => set}
 
   test "saves, changes, turns off and deletes a rule", %{fan: fan} do

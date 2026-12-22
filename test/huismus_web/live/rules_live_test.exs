@@ -38,7 +38,7 @@ defmodule HuismusWeb.RulesLiveTest do
   end
 
   defp create(lines, otherwise) do
-    json = %{"version" => 2, "kind" => "while", "lines" => lines}
+    json = %{"version" => 1, "kind" => "while", "lines" => lines}
     {:ok, saved} = Rules.create(Map.merge(json, otherwise))
     saved
   end

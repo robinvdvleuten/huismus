@@ -125,7 +125,7 @@ defmodule HuismusWeb.RuleDraft do
   def to_json(draft, capabilities) do
     with {:ok, lines} <- lines(draft["lines"], capabilities),
          {:ok, otherwise} <- settings(draft["otherwise"], nil, capabilities) do
-      json = %{"version" => 2, "kind" => "while", "lines" => lines}
+      json = %{"version" => 1, "kind" => "while", "lines" => lines}
       {:ok, if(otherwise == %{}, do: json, else: Map.put(json, "otherwise", otherwise))}
     end
   end

@@ -21,7 +21,7 @@ defmodule HuismusWeb.RuleDraftTest do
 
   defp json(lines, otherwise \\ %{}) do
     Map.merge(otherwise, %{
-      "version" => 2,
+      "version" => 1,
       "kind" => "while",
       "lines" => lines
     })

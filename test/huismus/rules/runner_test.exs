@@ -59,7 +59,7 @@ defmodule Huismus.Rules.RunnerTest do
     humid = %{"of" => [context.bathroom, "humidity"], "than" => 0.7, "margin" => 0.1}
 
     json = %{
-      "version" => 2,
+      "version" => 1,
       "kind" => "while",
       "lines" => [%{"id" => "a", "if" => %{"above" => humid}, "set" => fan(context, 0.8)}],
       "otherwise" => fan(context, 0.2)

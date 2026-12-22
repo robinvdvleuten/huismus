@@ -3,7 +3,7 @@ defmodule Huismus.Rules.Rule do
   A rule that keeps devices as wanted while conditions hold.
 
       {
-        "version": 2,
+        "version": 1,
         "kind": "while",
         "lines": [
           {
@@ -41,7 +41,7 @@ defmodule Huismus.Rules.Rule do
   defstruct @enforce_keys
 
   @doc "Reads a rule from decoded JSON."
-  def parse(%{"version" => 2, "kind" => "while"} = rule) do
+  def parse(%{"version" => 1, "kind" => "while"} = rule) do
     with :ok <- only(rule, ~w(version kind lines otherwise)),
          {:ok, lines} <- lines(rule["lines"]),
          :ok <- unique_ids(lines),

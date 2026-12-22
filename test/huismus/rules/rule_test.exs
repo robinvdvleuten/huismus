@@ -10,7 +10,7 @@ defmodule Huismus.Rules.RuleTest do
   defp rule(condition, changes \\ %{}) do
     Map.merge(
       %{
-        "version" => 2,
+        "version" => 1,
         "kind" => "while",
         "lines" => [%{"id" => "a", "if" => condition, "set" => fan(0.8)}],
         "otherwise" => fan(0.2)
@@ -21,7 +21,7 @@ defmodule Huismus.Rules.RuleTest do
 
   test "reads every condition" do
     json = """
-    {"version": 2, "kind": "while",
+    {"version": 1, "kind": "while",
      "lines": [{"id": "a", "if": {"any": [
        {"above": {"of": ["bath", "humidity"],
                   "than": {"of": ["living", "humidity"], "plus": 0.15}, "margin": 0.05}},
@@ -66,8 +66,8 @@ defmodule Huismus.Rules.RuleTest do
              {:error, {:unknown, "after"}}
 
     assert Rule.parse(rule(@humid, %{"until" => "morning"})) == {:error, {:unknown, "until"}}
-    assert Rule.parse(rule(@humid, %{"version" => 3})) == {:error, {:unknown, {"while", 3}}}
-    assert Rule.parse(rule(@humid, %{"kind" => "when"})) == {:error, {:unknown, {"when", 2}}}
+    assert Rule.parse(rule(@humid, %{"version" => 2})) == {:error, {:unknown, {"while", 2}}}
+    assert Rule.parse(rule(@humid, %{"kind" => "when"})) == {:error, {:unknown, {"when", 1}}}
   end
 
   test "refuses conditions that are not complete" do
