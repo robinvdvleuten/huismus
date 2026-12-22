@@ -96,7 +96,7 @@ ENV LC_ALL=en_US.UTF-8
 WORKDIR "/app"
 RUN chown nobody /app
 
-# Huismus's Matter keys, kept on a volume so they outlive the container
+# Huismus's database, kept on a volume so it outlives the container
 ENV HUISMUS_DATA_DIR=/data
 RUN mkdir /data && chown nobody /data
 

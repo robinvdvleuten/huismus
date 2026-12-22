@@ -3,8 +3,8 @@ defmodule Huismus.Matter do
   Huismus's Matter controller: its fabric, the device it paired, and the
   subscription to that device's sensors.
 
-  The fabric lives in one file in the data dir. Pairing and unpairing talk to
-  the device from the caller's process; this process only keeps the file and
+  The fabric lives in the database. Pairing and unpairing talk to the device
+  from the caller's process; this process only keeps the database and
   the subscription in step, so the page stays responsive meanwhile.
   """
   @behaviour Huismus.Integration
@@ -107,11 +107,9 @@ defmodule Huismus.Matter do
 
   @impl true
   def init(nil) do
-    path = Path.join(Application.fetch_env!(:huismus, :data_dir), "fabric")
-
-    with {:ok, fabric} <- Fabric.load_or_create(path) do
+    with {:ok, fabric} <- Fabric.load_or_create() do
       run_sensors(fabric)
-      {:ok, %{path: path, fabric: fabric}}
+      {:ok, %{fabric: fabric}}
     end
   end
 
@@ -124,7 +122,7 @@ defmodule Huismus.Matter do
   defp save(state, device) do
     fabric = %{state.fabric | device: device}
 
-    case Fabric.save(fabric, state.path) do
+    case Fabric.save(fabric) do
       :ok ->
         run_sensors(fabric)
         {:reply, :ok, %{state | fabric: fabric}}

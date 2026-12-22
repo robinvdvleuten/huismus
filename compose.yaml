@@ -1,9 +1,9 @@
-# Runs Huismus with its Matter keys in ./data, using the image CI publishes
+# Runs Huismus with its database in ./data, using the image CI publishes
 # from main. To run local changes, build it with
 # `docker build -t ghcr.io/robinvdvleuten/huismus:latest .` first.
 #
-# ./data holds the keys of Huismus's Matter controller and bridge. The
-# container runs as nobody, so create it first and back it up:
+# The database holds the keys of Huismus's Matter controller and bridge. The
+# container runs as nobody, so create ./data first, and back it up:
 #   mkdir data && sudo chown 65534:65534 data && sudo chmod 700 data
 #
 # Set these in a `.env` file next to this one, or replace them below:

@@ -66,8 +66,8 @@ docker compose up -d
 - `SECRET_KEY_BASE` signs the page's cookies; make one with `mix phx.gen.secret`.
 - `PHX_HOST` is the name or address you open the page at; the page refuses another one.
 - `MQTT_USERNAME` and `MQTT_PASSWORD` are for the Itho add-on; leave both out without one.
-- `data` holds `fabric` and `bridge`, with Huismus's Matter keys. The container runs as
-  `nobody`, which must be able to write there. Back the folder up.
+- `data` holds Huismus's database, with its Matter keys. The container runs as `nobody`,
+  which must be able to write there. [Back it up](#backing-up).
 - `HUISMUS_INTERFACE` names the network interface the bridge announces itself on, if it
   picks a wrong one, such as a Docker bridge.
 
@@ -90,11 +90,7 @@ nothing on the hub needs a reset.
 2. Enter that code under Matter on the Integrations page and press Pair. Huismus finds the hub with
    mDNS, so this computer must be on the hub's network or get its mDNS through.
 
-Huismus keeps its Matter identity in one file, `fabric`, in its data dir:
-`~/Library/Application Support/huismus` on macOS, or `HUISMUS_DATA_DIR`. The file holds
-private keys and is readable by its owner only. Back it up: Huismus on another machine
-with the same file is the same controller, and needs no new pairing. Without the file,
-Huismus cannot reach the hub any more; remove Huismus in the hub's app and pair again.
+Huismus keeps the keys of this pairing in its database; see [Backing up](#backing-up).
 
 Unpair removes Huismus from the hub. If the hub cannot be reached, Forget clears Huismus's
 side only; remove Huismus in the hub's app afterwards.
@@ -113,9 +109,24 @@ network.
 The bridge announces only IPv4 addresses, of the interfaces on a local network. If it
 picks the wrong one, set `HUISMUS_INTERFACE`, such as `en0`.
 
-It keeps what it is in `bridge` in the data dir: its setup code and the keys of the apps
-it is paired with, readable by its owner only. Back it up with `fabric`. Without it, the
-Home app cannot reach Huismus any more; remove Huismus there and add it again.
+The bridge keeps its setup code and the keys of the apps it is paired with in the
+database too.
+
+## Backing up
+
+Everything Huismus keeps is in one SQLite database, `huismus.db` in its data dir:
+`HUISMUS_DATA_DIR`, `./data` with `compose.yaml`, or
+`~/Library/Application Support/huismus` on macOS in development. It holds private keys and
+is readable by its owner only.
+
+Stop Huismus, copy the folder, and start it again: a copy made while it runs can miss the
+latest changes. With the database, Huismus on another machine is the same controller and
+the same bridge, and needs no new pairing. Without it, remove Huismus in the hub's app and
+in the Home app, and pair both again.
+
+Versions before the database kept these keys in `fabric` and `bridge` in the same folder.
+Huismus takes them over the first time it starts with a database, and leaves them there.
+Remove them once everything works: they hold the same keys.
 
 ## Development
 
@@ -124,6 +135,9 @@ reports their values and takes commands through it, starts its own processes, an
 a manifest with its own kinds and its own section of the Integrations page
 (`Huismus.Integration`). See
 [docs/device-model.md](docs/device-model.md).
+
+After an update that changes the database, `mix ecto.migrate` brings it up to date; the
+release does that itself when it starts.
 
 `mix precommit` compiles without warnings, formats the code and runs the tests.
 

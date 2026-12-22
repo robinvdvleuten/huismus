@@ -41,14 +41,15 @@ else
   end
 end
 
-# Where Huismus keeps its Matter fabric. It holds private keys, so it lives
-# outside the repository; back it up, see README.md.
 if config_env() == :test do
-  config :huismus,
-    data_dir: Path.join(System.tmp_dir!(), "huismus-test-#{System.unique_integer([:positive])}"),
-    # The fake responder of the tests; see test/support/fake_mdns.ex.
-    mdns: {{127, 0, 0, 1}, 15_353}
+  # The fake responder of the tests; see test/support/fake_mdns.ex.
+  config :huismus, mdns: {{127, 0, 0, 1}, 15_353}
 else
+  # Where Huismus keeps its database. It holds Matter's private keys, so it
+  # lives outside the repository; back it up, see README.md.
+  data_dir = System.get_env("HUISMUS_DATA_DIR", :filename.basedir(:user_data, "huismus"))
+  config :huismus, Huismus.Repo, database: Path.join(data_dir, "huismus.db")
+
   # The network interface the Matter bridge announces itself on, such as en0,
   # when the one it picks is wrong. compose.yaml passes it empty when unset.
   interface =
@@ -57,9 +58,7 @@ else
       name -> name
     end
 
-  config :huismus,
-    data_dir: System.get_env("HUISMUS_DATA_DIR", :filename.basedir(:user_data, "huismus")),
-    interface: interface
+  config :huismus, data_dir: data_dir, interface: interface
 end
 
 config :huismus, HuismusWeb.Endpoint,

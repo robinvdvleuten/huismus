@@ -35,6 +35,10 @@ huismus-*.tar
 npm-debug.log
 /assets/node_modules/
 
+# Database files
+*.db
+*.db-*
+
 # Vale packages are installed by `vale sync`; only our own style is tracked.
 .vale/styles/*
 !.vale/styles/Huismus/

@@ -3,13 +3,14 @@ defmodule Huismus.Matter.Fabric do
   Huismus's own Matter fabric: the root certificate authority every device it
   commissions trusts, and Huismus's own identity in it.
 
-  Losing this loses every pairing Huismus made, so it lives in one file, kept
-  outside the repository and readable only by its owner. Restoring that file
-  restores the pairings. Devices keep the fabrics of their other controllers,
-  such as the Aqara app, so those never depend on this file.
+  Losing this loses every pairing Huismus made. It is kept in the database;
+  restoring that restores the pairings. Devices keep the fabrics of their other controllers,
+  such as the Aqara app, so those never depend on it.
   """
 
-  alias Huismus.Matter.Certificate
+  alias Huismus.Matter.{Certificate, Storage}
+
+  @key "huismus/fabric"
 
   # Keeps the keys out of logs and crash reports.
   @derive {Inspect, except: [:root_private_key, :private_key, :ipk]}
@@ -103,42 +104,22 @@ defmodule Huismus.Matter.Fabric do
   def operational_ipk(%__MODULE__{} = fabric),
     do: MatterEx.Crypto.KDF.hkdf(compressed_id(fabric), fabric.ipk, "GroupKey v1.0", 16)
 
-  @doc """
-  Reads the fabric from `path`, or creates one there when the file is missing.
-  """
-  def load_or_create(path) do
-    case File.read(path) do
+  @doc "Reads Huismus's fabric from the database, or makes it when there is none."
+  def load_or_create do
+    case Storage.get(@key) do
       {:ok, binary} ->
         # Not :safe: that refuses atoms no loaded module has made yet, such as
-        # :fabric_index at boot. The file is our own and readable by us only.
+        # :fabric_index at boot. Only Huismus writes this value.
         {:ok, :erlang.binary_to_term(binary)}
 
-      {:error, :enoent} ->
+      :error ->
         fabric = new()
-        with :ok <- save(fabric, path), do: {:ok, fabric}
-
-      {:error, reason} ->
-        {:error, reason}
+        with :ok <- save(fabric), do: {:ok, fabric}
     end
   end
 
-  @doc """
-  Writes the fabric to `path`, readable by its owner only. It replaces the
-  old file in one step, so a crash halfway never leaves half a fabric. The
-  new file is on disk before that step, so a power cut never leaves an
-  empty one.
-  """
-  def save(%__MODULE__{} = fabric, path) do
-    temporary = path <> ".tmp"
-
-    # chmod before the keys go in, so they are never readable by others.
-    with :ok <- File.mkdir_p(Path.dirname(path)),
-         :ok <- File.write(temporary, ""),
-         :ok <- File.chmod(temporary, 0o600),
-         :ok <- File.write(temporary, :erlang.term_to_binary(fabric), [:sync]) do
-      File.rename(temporary, path)
-    end
-  end
+  @doc "Writes the fabric to the database, in place of the one there."
+  def save(%__MODULE__{} = fabric), do: Storage.put(@key, :erlang.term_to_binary(fabric))
 
   defp keypair, do: :crypto.generate_key(:ecdh, :prime256v1)
 

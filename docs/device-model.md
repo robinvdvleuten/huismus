@@ -112,8 +112,8 @@ There are two ids:
   merged with or replaced by another without losing them. Integrations
   never see it.
 
-Today the core makes device ids anew at every start; a registry file that
-keeps them comes with user names and rooms **(not built yet)**.
+Today the core makes device ids anew at every start; a table in the database
+that keeps them comes next **(not built yet)**.
 
 A device that is unavailable makes the devices that point to it with `via`
 unavailable too. Availability is `nil` until the integration reports it,
@@ -357,7 +357,7 @@ messages above.
   as presets: the capability lists them, with labels.
 - **`sensitive` on a kind or parameter**, for codes and PINs: the core
   never logs, broadcasts or stores them in the clear.
-- **A registry file** with the device ids and the user's names, rooms and
+- **A table** with the device ids and the user's names, rooms and
   hidden flags per device and per capability. It keeps the settings of a
   device or capability that disappears until the user removes it.
 - **A command may answer `:queued`**, for sleepy devices that apply it when

@@ -1,9 +1,7 @@
 defmodule Huismus.Matter.FabricTest do
-  use ExUnit.Case, async: true
+  use Huismus.DataCase, async: false
 
   alias Huismus.Matter.Fabric
-
-  @moduletag :tmp_dir
 
   test "issues certificates for the fabric's node ids" do
     fabric = Fabric.new()
@@ -16,13 +14,11 @@ defmodule Huismus.Matter.FabricTest do
     assert fabric_id == fabric.fabric_id
   end
 
-  test "keeps the fabric in a file only its owner can read", %{tmp_dir: dir} do
-    path = Path.join([dir, "matter", "fabric"])
+  test "makes the fabric once" do
+    Repo.delete_all(Huismus.Matter.Storage)
 
-    assert {:ok, fabric} = Fabric.load_or_create(path)
-    assert {:ok, ^fabric} = Fabric.load_or_create(path)
-
-    assert Bitwise.band(File.stat!(path).mode, 0o777) == 0o600
+    assert {:ok, fabric} = Fabric.load_or_create()
+    assert {:ok, ^fabric} = Fabric.load_or_create()
   end
 
   test "keeps its keys out of logs" do

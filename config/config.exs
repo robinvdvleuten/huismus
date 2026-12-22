@@ -8,7 +8,15 @@
 import Config
 
 config :huismus,
+  ecto_repos: [Huismus.Repo],
   generators: [timestamp_type: :utc_datetime]
+
+config :huismus, Huismus.Repo,
+  # A pairing that was saved must survive a power cut.
+  synchronous: :full,
+  # SQLite has one writer at a time, and connections that open a database
+  # together can lock each other out. The page reads from memory.
+  pool_size: 1
 
 # Configure the endpoint
 config :huismus, HuismusWeb.Endpoint,

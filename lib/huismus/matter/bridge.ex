@@ -7,32 +7,31 @@ defmodule Huismus.Matter.Bridge do
   it. MatterEx keeps its commissioning state under one global name, so one
   device-side node per VM: the bridge or `Huismus.Matter.FakeSensor`.
 
-  What makes the bridge the same one after a restart is kept in `bridge` in
-  the data dir: its setup code, its unique id, and the fabrics of the
-  controllers that paired with it. The fabrics hold private keys; MatterEx
-  writes them 0600 in a 0700 directory.
+  What makes the bridge the same one after a restart is kept in the database,
+  by `Huismus.Matter.Storage`: its setup code, its unique id, and the fabrics
+  of the controllers that paired with it.
   """
   use Supervisor
 
   require Logger
 
   alias Huismus.Matter.Bridge.Device
+  alias Huismus.Matter.Storage
 
   @fan 0x002B
   @bridged_node 0x0013
   @setup "huismus/setup"
 
   @doc """
-  Starts the bridge. `:dir` is where it keeps what it is (`bridge` in the
-  data dir by default). With `announce: true` it advertises itself with mDNS
-  on `addresses/0`. Other options go to `MatterEx.Node`, such as `:port`
-  (5540 by default).
+  Starts the bridge. With `announce: true` it advertises itself with mDNS on
+  `addresses/0`. Other options go to `MatterEx.Node`, such as `:port` (5540 by
+  default).
   """
   def start_link(opts \\ []), do: Supervisor.start_link(__MODULE__, opts, name: __MODULE__)
 
   @doc "The 11-digit code a controller pairs with, once the bridge has started."
-  def setup_code(dir \\ dir()) do
-    with {:ok, setup} <- read(storage(dir)) do
+  def setup_code do
+    with {:ok, setup} <- read() do
       {:ok,
        MatterEx.SetupPayload.manual_pairing_code(
          passcode: setup.passcode,
@@ -83,10 +82,8 @@ defmodule Huismus.Matter.Bridge do
 
   @impl true
   def init(opts) do
-    {dir, opts} = Keyword.pop_lazy(opts, :dir, &dir/0)
     {announce?, opts} = Keyword.pop(opts, :announce, false)
-    storage = storage(dir)
-    setup = setup(storage)
+    setup = setup()
 
     node_opts =
       Keyword.merge(
@@ -96,7 +93,7 @@ defmodule Huismus.Matter.Bridge do
           passcode: setup.passcode,
           salt: setup.salt,
           iterations: 1000,
-          storage: storage
+          storage: {Storage, []}
         ],
         opts
       )
@@ -167,20 +164,16 @@ defmodule Huismus.Matter.Bridge do
      )}
   end
 
-  defp dir, do: Path.join(Application.fetch_env!(:huismus, :data_dir), "bridge")
-
-  defp storage(dir), do: {MatterEx.Storage.FileSystem, dir: dir}
-
-  defp read(storage) do
-    case MatterEx.Storage.get(storage, @setup) do
+  defp read do
+    case Storage.get(@setup) do
       {:ok, binary} -> {:ok, :erlang.binary_to_term(binary, [:safe])}
       :error -> {:error, :not_started}
     end
   end
 
   # Made once: a new passcode or unique id would lose every pairing.
-  defp setup(storage) do
-    case read(storage) do
+  defp setup do
+    case read() do
       {:ok, setup} ->
         setup
 
@@ -194,7 +187,7 @@ defmodule Huismus.Matter.Bridge do
           unique_id: Base.encode16(:crypto.strong_rand_bytes(16))
         }
 
-        :ok = MatterEx.Storage.put(storage, @setup, :erlang.term_to_binary(setup))
+        :ok = Storage.put(@setup, :erlang.term_to_binary(setup))
         setup
     end
   end

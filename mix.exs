@@ -41,6 +41,9 @@ defmodule Huismus.MixProject do
   defp deps do
     [
       {:phoenix, "~> 1.8.19"},
+      {:phoenix_ecto, "~> 4.5"},
+      {:ecto_sql, "~> 3.13"},
+      {:ecto_sqlite3, ">= 0.0.0"},
       {:phoenix_html, "~> 4.1"},
       {:phoenix_live_reload, "~> 1.2", only: :dev},
       {:phoenix_live_view, "~> 1.2.0"},
@@ -83,10 +86,14 @@ defmodule Huismus.MixProject do
     [
       setup: [
         "deps.get",
+        "ecto.setup",
         "assets.setup",
         "assets.build",
         "cmd git config core.hooksPath .githooks"
       ],
+      "ecto.setup": ["ecto.create", "ecto.migrate"],
+      "ecto.reset": ["ecto.drop", "ecto.setup"],
+      test: ["ecto.create --quiet", "ecto.migrate --quiet", "test"],
       "assets.setup": ["tailwind.install --if-missing", "esbuild.install --if-missing"],
       "assets.build": ["compile", "tailwind huismus", "esbuild huismus"],
       "assets.deploy": [
