@@ -1,7 +1,8 @@
 defmodule Huismus.Rules.Check do
   @moduledoc """
   Checks a rule against the devices there are and the other rules, when it is
-  saved. Rules may set the same device, as their order decides. A saved rule is not checked again: a device that is gone may return.
+  saved. Rules may set the same device, as their order decides. A saved rule is
+  not checked again: a device that is gone may return.
   """
 
   alias Huismus.Home.Kind
@@ -22,9 +23,7 @@ defmodule Huismus.Rules.Check do
 
   defp set(set, kinds) do
     all(settings(set), fn {of, value} ->
-      with {:ok, kind} <- kind(of, kinds) do
-        if kind.settable, do: Kind.check(kind, value), else: {:error, :not_settable}
-      end
+      with {:ok, kind} <- kind(of, kinds), do: Kind.check_command(kind, value)
     end)
   end
 

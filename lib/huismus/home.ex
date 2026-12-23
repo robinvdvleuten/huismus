@@ -88,7 +88,8 @@ defmodule Huismus.Home do
   """
   def command(device_id, values) do
     with {:ok, device} <- find(device_id),
-         :ok <- check_command(device, values) do
+         :ok <- check_command(device, values),
+         :ok <- if(device.available, do: :ok, else: {:error, :unavailable}) do
       Huismus.Integration.get(device.entry).command(device.uid, values)
     end
   end
@@ -102,14 +103,9 @@ defmodule Huismus.Home do
 
   defp check_command(device, values) do
     Enum.find_value(values, :ok, fn {key, value} ->
-      capability = Enum.find(device.capabilities, &(&1.key == key))
-
-      cond do
-        capability == nil -> {:error, :unknown_capability}
-        not capability.kind.settable -> {:error, :not_settable}
-        value == nil -> {:error, :invalid_value}
-        not device.available -> {:error, :unavailable}
-        true -> with :ok <- Kind.check(capability.kind, value), do: nil
+      case Enum.find(device.capabilities, &(&1.key == key)) do
+        nil -> {:error, :unknown_capability}
+        capability -> with :ok <- Kind.check_command(capability.kind, value), do: nil
       end
     end)
   end

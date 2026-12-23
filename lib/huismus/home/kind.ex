@@ -128,6 +128,14 @@ defmodule Huismus.Home.Kind do
     end
   end
 
+  @doc """
+  Checks a value to set, as `check/2` does. It is `{:error, :not_settable}` for
+  a kind that only reports, and nil is not a value to set.
+  """
+  def check_command(%{settable: false}, _value), do: {:error, :not_settable}
+  def check_command(%{}, nil), do: {:error, :invalid_value}
+  def check_command(kind, value), do: check(kind, value)
+
   defp type?(:number, value), do: is_number(value)
   defp type?(:boolean, value), do: is_boolean(value)
   defp type?(type, value) when type in [:enum, :string], do: is_binary(value)
