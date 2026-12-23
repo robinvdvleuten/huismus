@@ -32,7 +32,6 @@ defmodule Huismus.Matter.BridgeTest do
   end
 
   test "shows its setup code on the page until a controller pairs", %{conn: conn} do
-    # The page reads the bridge in the data dir, so this one is kept there.
     start_supervised!({Bridge, port: 0, tcp: false})
     {:ok, code} = Bridge.setup_code()
     <<a::binary-4, b::binary-3, c::binary-4>> = code

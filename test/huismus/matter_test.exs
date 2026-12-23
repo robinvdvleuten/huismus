@@ -33,7 +33,7 @@ defmodule Huismus.MatterTest do
     assert_receive {:state_changed, %{device_id: ^id, key: "humidity", new: 0.618}}, 5_000
     assert has_element?(view, "##{id}-humidity", "61.8 %")
 
-    # After a restart only the file in the data dir is left, and it is enough.
+    # After a restart only the database is left, and it is enough.
     flush()
     :ok = Supervisor.terminate_child(Huismus.Integration.Supervisor, Matter)
     {:ok, _pid} = Supervisor.restart_child(Huismus.Integration.Supervisor, Matter)

@@ -43,7 +43,6 @@ defmodule HuismusWeb.RulesLiveTest do
     saved
   end
 
-  # Smoke opens the curtain and stops the fan.
   defp create_smoke(context) do
     smoke = %{"is" => %{"of" => [context.bathroom, "smoke"], "value" => true}}
     set = Map.put(fan(context, 0), context.curtain, %{"position" => 1})

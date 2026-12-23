@@ -205,7 +205,6 @@ defmodule HuismusWeb.RulesLive do
     """
   end
 
-  # The device does not have what a rule set.
   defp resumable?(%{done: true, set: set}, device) when set != nil,
     do: Home.reachable?(device) and not Rules.has?(device, set)
 
@@ -269,7 +268,6 @@ defmodule HuismusWeb.RulesLive do
     end)
   end
 
-  # Of all its devices together.
   defp decisions(rule, decisions) do
     rule
     |> Rule.devices()

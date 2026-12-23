@@ -300,7 +300,6 @@ defmodule HuismusWeb.RuleComponents do
 
   defp than_text(of, number, capabilities), do: value_text(of, number, capabilities)
 
-  # What the condition looks at, as it is now.
   defp now_text(condition, world, capabilities) do
     case Rule.reads(condition) do
       [] ->

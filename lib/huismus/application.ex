@@ -28,7 +28,6 @@ defmodule Huismus.Application do
   # Home forgets its devices when it stops, and the integrations announce them
   # only when they start, so they restart with it.
   defp home do
-    # Each integration starts its own processes; see Huismus.Integration.
     integrations = Huismus.Integration.all()
 
     # The Matter bridge comes after them, as it shows the Itho, and has nothing

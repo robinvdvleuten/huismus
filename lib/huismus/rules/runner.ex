@@ -78,7 +78,6 @@ defmodule Huismus.Rules.Runner do
   def handle_info({:DOWN, ref, :process, _pid, reason}, state),
     do: {:noreply, answered(state, ref, {:error, reason})}
 
-  # Everything else is an event of Home.
   def handle_info(_home_event, state), do: {:noreply, run(state)}
 
   @impl true

@@ -144,8 +144,7 @@ defmodule HuismusWeb.HomeLive do
     """
   end
 
-  # Every area with its devices, and last the devices without an area. In each
-  # the hubs come first, then the devices behind them.
+  # The hubs come first, then the devices behind them.
   defp load(socket) do
     devices =
       Home.devices()

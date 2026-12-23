@@ -547,7 +547,6 @@ defmodule HuismusWeb.RuleLive do
   defp value_options(%{type: :boolean}), do: [{gettext("yes"), "true"}, {gettext("no"), "false"}]
   defp value_options(%{type: :enum, values: values}), do: values
 
-  # Not what the line sets itself.
   defp condition_options(capabilities, line) do
     set = Enum.map(line["settings"], & &1["of"])
     of_devices = Map.reject(capabilities, fn {of, _} -> RuleDraft.option(of) in set end)
