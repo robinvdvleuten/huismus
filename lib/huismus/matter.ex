@@ -61,8 +61,9 @@ defmodule Huismus.Matter do
     with %Fabric{device: nil} = fabric <- fabric(),
          {:ok, setup} <- SetupCode.parse(code),
          found = Discovery.commissionable(setup.short_discriminator),
-         {:ok, device} <- commission(found, setup.passcode, fabric) do
-      GenServer.call(__MODULE__, {:paired, device})
+         {:ok, device} <- commission(found, setup.passcode, fabric),
+         :ok <- keep(fabric, device) do
+      :ok
     else
       %Fabric{} ->
         {:error, :already_paired}
@@ -84,13 +85,30 @@ defmodule Huismus.Matter do
     end)
   end
 
+  # A device that is not saved would keep a controller that does not know it.
+  defp keep(fabric, device) do
+    with {:error, _reason} = error <- GenServer.call(__MODULE__, {:paired, device}) do
+      with {:error, reason} <- remove(fabric, device) do
+        Logger.warning(
+          "the device still has Huismus; remove it in the device's own app: #{inspect(reason)}"
+        )
+      end
+
+      error
+    end
+  end
+
+  defp remove(fabric, device) do
+    with {:ok, address, port} <- Discovery.operational(fabric, device.node_id),
+         do: Commissioner.remove(address, port, fabric, device)
+  end
+
   @doc "Removes Huismus's fabric from the device, then forgets the device."
   def unpair do
     fabric = fabric()
 
     with %{} = device <- fabric.device || {:error, :not_paired},
-         {:ok, address, port} <- Discovery.operational(fabric, device.node_id),
-         :ok <- Commissioner.remove(address, port, fabric, device) do
+         :ok <- remove(fabric, device) do
       GenServer.call(__MODULE__, :unpaired)
     end
   end

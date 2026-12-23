@@ -145,6 +145,24 @@ defmodule Huismus.MatterTest do
     assert Matter.pair(code) == :ok
   end
 
+  test "undoes a pairing it cannot save" do
+    FakeSensor.serve(@passcode) |> FakeMDNS.serve()
+    code = MatterEx.SetupPayload.manual_pairing_code(passcode: @passcode, discriminator: 3840)
+
+    # As on a full disk; the sandbox takes the trigger away again.
+    Huismus.Repo.query!("""
+    CREATE TRIGGER full_disk BEFORE INSERT ON matter_storage
+    BEGIN SELECT RAISE(ABORT, 'disk is full'); END
+    """)
+
+    assert {:error, %Exqlite.Error{message: "disk is full"}} = Matter.pair(code)
+    assert Matter.device() == nil
+
+    # Else the device keeps a controller that does not know it.
+    assert FakeSensor.read_attribute(0, :operational_credentials, :commissioned_fabrics) ==
+             {:ok, 0}
+  end
+
   test "refuses a setup code that is not valid", %{conn: conn} do
     {:ok, view, _html} = live_isolated(conn, HuismusWeb.MatterLive)
     view |> form("#pair-form", setup_code: "1234-567-8901") |> render_submit()
