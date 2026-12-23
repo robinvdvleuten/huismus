@@ -106,6 +106,12 @@ defmodule Huismus.HomeTest do
     assert device("Known").id == "dbefore"
   end
 
+  test "sends nothing to a device its entry no longer has" do
+    %{id: id} = device("Shade")
+    Home.synced(@entry, ["hub", "t1"])
+    assert Home.command(id, %{"position" => 0.5}) == {:error, :unavailable}
+  end
+
   test "marks the devices an entry no longer has as missing, and keeps their id" do
     %{id: id} = device("T1")
     Home.synced(@entry, ["hub"])

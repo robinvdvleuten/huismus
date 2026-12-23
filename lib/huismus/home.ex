@@ -89,7 +89,7 @@ defmodule Huismus.Home do
   def command(device_id, values) do
     with {:ok, device} <- find(device_id),
          :ok <- check_command(device, values),
-         :ok <- if(device.available, do: :ok, else: {:error, :unavailable}) do
+         :ok <- if(reachable?(device), do: :ok, else: {:error, :unavailable}) do
       Huismus.Integration.get(device.entry).command(device.uid, values)
     end
   end

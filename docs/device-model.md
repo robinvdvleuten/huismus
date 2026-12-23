@@ -197,7 +197,7 @@ with a warning. The other checks:
 | The value has the kind's type | Drops the value and logs a warning | `{:error, :invalid_value}` |
 | Within `min`/`max` and in `values` | Keeps the value and logs a warning: a device may overshoot | `{:error, :out_of_range}` |
 | The capability is settable | — | `{:error, :not_settable}` |
-| The device is available | — | `{:error, :unavailable}` |
+| The device can be reached: available and not missing | — | `{:error, :unavailable}` |
 | Not older than the stored value | Ignores the value | — |
 
 `nil` is a valid reported value: not known yet. It is not a valid command.
