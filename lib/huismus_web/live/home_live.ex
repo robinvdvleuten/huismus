@@ -38,12 +38,10 @@ defmodule HuismusWeb.HomeLive do
     {:noreply, put_flash(socket, :error, command_error(reason))}
   end
 
-  defp unknown?(capability), do: is_nil(capability.state && capability.state.value)
+  defp unknown?(capability), do: capability.state.value == nil
 
   defp slider_form(device, capability) do
-    value = capability.state && capability.state.value
-
-    to_form(%{"device" => device.id, "key" => capability.key, "value" => value},
+    to_form(%{"device" => device.id, "key" => capability.key, "value" => capability.state.value},
       id: "#{device.id}-#{capability.key}"
     )
   end
@@ -86,7 +84,7 @@ defmodule HuismusWeb.HomeLive do
                   >
                     {Capability.name(capability.kind)}: {Capability.format(
                       capability.kind,
-                      capability.state && capability.state.value
+                      capability.state.value
                     )}
                   </span>
                 </span>

@@ -22,7 +22,12 @@ defmodule Huismus.IthoTest do
   defp itho, do: Enum.find(Home.devices(), &(&1.uid == "58:2A:BD:00:00:01"))
 
   defp values(device),
-    do: for(c <- device.capabilities, c.state, into: %{}, do: {c.key, c.state.value})
+    do:
+      for(
+        %{key: key, state: %{value: value}} when value != nil <- device.capabilities,
+        into: %{},
+        do: {key, value}
+      )
 
   test "announces the unit and reports what the add-on publishes" do
     {:ok, addon} = connect()

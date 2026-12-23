@@ -127,7 +127,7 @@ defmodule Huismus.Matter.Bridge.Fan do
 
   defp percent(itho, key) do
     case Enum.find(itho.capabilities, &(&1.key == key)) do
-      %{state: %{value: value}} -> round(value * 100)
+      %{state: %{value: value}} when value != nil -> round(value * 100)
       _unknown -> nil
     end
   end

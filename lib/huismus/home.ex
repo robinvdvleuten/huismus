@@ -25,6 +25,8 @@ defmodule Huismus.Home do
   @ids :huismus_home_ids
   @states :huismus_home_states
 
+  @never_reported %{value: nil, last_changed: nil, last_reported: nil}
+
   def start_link(_opts), do: GenServer.start_link(__MODULE__, nil, name: __MODULE__)
 
   def subscribe, do: Phoenix.PubSub.subscribe(Huismus.PubSub, @topic)
@@ -117,7 +119,8 @@ defmodule Huismus.Home do
   (`own_name`) or else the `announced_name`, its `area` or nil, its `status`
   (`:active` or `:missing`), `available`, which is false behind a hub that cannot be
   reached, and its capabilities with their `key`, their `Kind` narrowed by
-  the capability, and their `state`.
+  the capability, and their `state`. The `value` in it is nil while it is not
+  known, such as before the first report.
   """
   def devices do
     devices = for {_id, device} <- :ets.tab2list(@devices), device.status != :removed, do: device
@@ -129,7 +132,7 @@ defmodule Huismus.Home do
 
       capabilities =
         for capability <- device.capabilities,
-            do: Map.put(capability, :state, state(device.id, capability.key))
+            do: Map.put(capability, :state, state(device.id, capability.key) || @never_reported)
 
       %{device | capabilities: capabilities, available: available}
     end

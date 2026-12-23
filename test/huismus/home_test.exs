@@ -61,7 +61,7 @@ defmodule Huismus.HomeTest do
              last_reported: DateTime.add(at, 60)
            }
 
-    assert battery.state == nil
+    assert battery.state.value == nil
   end
 
   test "counts a device unreachable when its hub is" do

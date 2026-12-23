@@ -20,7 +20,7 @@ defmodule HuismusWeb.Capability do
        %{
          device: place_name(device),
          kind: capability.kind,
-         value: capability.state && capability.state.value,
+         value: capability.state.value,
          name: if(same > 1 and unit, do: "#{name} (#{unit})", else: name)
        }}
     end
