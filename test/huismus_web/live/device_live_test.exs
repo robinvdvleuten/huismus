@@ -43,6 +43,32 @@ defmodule HuismusWeb.DeviceLiveTest do
     assert has_element?(view, "#area-#{area.id} li", "Sensor T1")
   end
 
+  test "shows what the device reports, and keeps what is typed meanwhile", context do
+    %{conn: conn, first: id} = context
+    uid = Enum.find(Home.devices(), &(&1.id == id)).uid
+    Home.available(@entry, uid, true)
+    Home.report(@entry, uid, %{"humidity" => 0.5})
+
+    above = %{"above" => %{"of" => [id, "humidity"], "than" => 0.7, "margin" => 0.1}}
+    # A rule for a device of another entry, that looks at this one.
+    Home.announce(@entry, %{uid: "fan", name: "Fan", capabilities: [fan_speed()]})
+    set = %{id("fan") => %{"fan_speed" => 1}}
+    lines = [%{"id" => "a", "if" => above, "set" => set}]
+    {:ok, rule} = Huismus.Rules.save(%{"version" => 1, "kind" => "while", "lines" => lines})
+
+    {:ok, view, _html} = live(conn, ~p"/devices/#{id}")
+    assert has_element?(view, "#value-humidity", ~r/50\.0 % *\n? *· \d\d:\d\d/)
+    assert has_element?(view, "#device-rules a[href='/rules#rule-#{rule.id}']", "rule 1")
+
+    view |> form("#device-form", device: %{name: "Bath"}) |> render_change()
+    Home.available(@entry, uid, false)
+    assert has_element?(view, "#device-now", "Cannot be reached")
+    assert has_element?(view, "#value-humidity", ~r/unknown.*50\.0 % at/s)
+    assert has_element?(view, "#device-form input[value=Bath]")
+  end
+
+  defp fan_speed, do: %{key: "fan_speed", kind: "fan_speed"}
+
   test "asks for the name of a new area", %{conn: conn, first: first} do
     view = save(conn, first, %{name: "", area_id: "new", new_area: " "})
     assert has_element?(view, "#device-form", "can't be blank")

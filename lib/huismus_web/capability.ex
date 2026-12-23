@@ -57,8 +57,15 @@ defmodule HuismusWeb.Capability do
   def text(%{no: no}, false) when no != nil, do: Gettext.gettext(HuismusWeb.Gettext, no)
   def text(kind, value), do: "#{name(kind)} #{format(kind, value)}"
 
+  @doc "A value in words, for next to the name of its capability: \"No smoke\", \"55.1 %\"."
+  def words(%{type: type, id: id} = kind, value)
+      when value != nil and (type == :boolean or id == "position"),
+      do: text(kind, value)
+
+  def words(kind, value), do: format(kind, value)
+
   @doc "A value as it is measured, with the decimals of its kind."
-  def format(_kind, nil), do: "–"
+  def format(_kind, nil), do: gettext("unknown")
   def format(%{type: :boolean}, true), do: gettext("yes")
   def format(%{type: :boolean}, false), do: gettext("no")
 

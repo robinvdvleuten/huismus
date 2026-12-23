@@ -5,11 +5,12 @@ defmodule HuismusWeb.HomeLive do
   """
   use HuismusWeb, :live_view
 
-  import HuismusWeb.RuleComponents, only: [index: 1, by_text: 3]
+  import HuismusWeb.DeviceComponents
+  import HuismusWeb.RuleComponents, only: [index: 1]
 
   alias Huismus.{Home, Rules}
   alias Huismus.Rules.Rule
-  alias HuismusWeb.{Attention, Capability, Clock, ControlComponent}
+  alias HuismusWeb.{Attention, Capability}
 
   @impl true
   def mount(_params, _session, socket) do
@@ -136,14 +137,7 @@ defmodule HuismusWeb.HomeLive do
                   {gettext("Connected")}
                 </span>
               </p>
-              <.live_component
-                :for={capability <- Enum.filter(device.capabilities, &slider?/1)}
-                module={ControlComponent}
-                id={"#{device.id}-#{capability.key}"}
-                device={device}
-                capability={capability}
-                by={decided_text(device, @wanted[device.id], capability.key, @rules)}
-              />
+              <.controls device={device} wanted={@wanted} rules={@rules} />
             </li>
           </ul>
         </section>
@@ -152,49 +146,9 @@ defmodule HuismusWeb.HomeLive do
     """
   end
 
-  attr :device, :map, required: true
-
-  # What it had is not what it has, but better than nothing.
-  defp lost(assigns) do
-    ~H"""
-    <p class="flex items-center gap-2">
-      <.icon name="hero-exclamation-triangle-mini" class="size-4 flex-none text-warning" />
-      {if @device.status == :missing, do: gettext("Missing"), else: gettext("Cannot be reached")}
-    </p>
-    <p id={"#{@device.id}-last"} class="text-base-content/70">
-      {case for %{state: %{value: value}} = capability <- @device.capabilities,
-                value != nil and Attention.important?(capability),
-                do: Capability.text(capability.kind, value) do
-        [] ->
-          gettext("Unknown now.")
-
-        texts ->
-          gettext("Unknown now. %{values} at %{time}.",
-            values: Enum.join(texts, " · "),
-            time: Clock.local(Attention.last_heard(@device))
-          )
-      end}
-    </p>
-    """
-  end
-
   defp heading([_only]), do: gettext("Devices")
   defp heading(_groups), do: gettext("No area")
 
   defp measured(device),
-    do: Enum.filter(device.capabilities, &(Attention.important?(&1) and not slider?(&1)))
-
-  defp slider?(capability), do: capability.kind.ui == :slider and capability.kind.settable
-
-  # Who gave the device what it has.
-  defp decided_text(device, %{by: by, set: set, done: done}, key, rules)
-       when is_map_key(set, key) do
-    known? = Enum.any?(device.capabilities, &(&1.key == key and &1.state.value != nil))
-
-    if done and known? and not Rules.has?(device, set),
-      do: gettext("changed by hand or another app"),
-      else: by_text(by, nil, rules)
-  end
-
-  defp decided_text(_device, _wanted, _key, _rules), do: nil
+    do: Enum.filter(device.capabilities, &(Attention.important?(&1) and not control?(&1)))
 end
