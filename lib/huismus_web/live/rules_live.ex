@@ -81,7 +81,7 @@ defmodule HuismusWeb.RulesLive do
         {@page_title}
         <:subtitle>
           {gettext(
-            "Each device follows the first line that holds and sets it, from the top rule down. An “otherwise” only counts when no line of any rule does."
+            "Each device follows the first line that holds, from the top rule down. An “otherwise” counts when no line of any rule does."
           )}
         </:subtitle>
         <:actions>
@@ -104,7 +104,12 @@ defmodule HuismusWeb.RulesLive do
       >
         <%= if item = @rules[saved.id] do %>
           <div class="flex items-start justify-between gap-4">
-            <h2 class="font-semibold">{number}. {devices_text(item.rule, @capabilities)}</h2>
+            <h2 class="flex-1 font-semibold">
+              <.link navigate={~p"/rules/#{saved.id}"} class="flex items-center gap-1">
+                {number}. {devices_text(item.rule, @capabilities)}
+                <.icon name="hero-chevron-right-mini" class="size-5 flex-none opacity-70" />
+              </.link>
+            </h2>
             <input
               type="checkbox"
               id={"rule-#{saved.id}-toggle"}
@@ -115,25 +120,27 @@ defmodule HuismusWeb.RulesLive do
               aria-label={gettext("On: %{rule}", rule: devices_text(item.rule, @capabilities))}
             />
           </div>
-          <ul id={"rule-#{saved.id}-status"} class="space-y-1 text-sm">
-            <li :if={!saved.enabled}>{gettext("Off")}</li>
+          <p :if={!saved.enabled} id={"rule-#{saved.id}-off"} class="text-sm">{gettext("Off")}</p>
+          <ul
+            :if={saved.enabled and statuses(saved.id, item.rule, assigns) != []}
+            id={"rule-#{saved.id}-status"}
+            class="space-y-2 rounded-box bg-base-200 p-3 text-sm"
+          >
             <li
-              :for={id <- Rule.devices(item.rule)}
-              :if={saved.enabled}
+              :for={{id, text} <- statuses(saved.id, item.rule, assigns)}
               class="flex flex-wrap items-center gap-2"
             >
               <span>
-                {device_text(id, @capabilities)}: {status(id, assigns)}
-                <span class="text-base-content/70">
-                  ({by_text(@wanted[id] && @wanted[id].by, saved.id, @rules)})
-                </span>
+                {if match?([_, _ | _], Rule.devices(item.rule)),
+                  do: "#{device_text(id, @capabilities)}: #{text}",
+                  else: text}
               </span>
               <button
                 :if={resumable?(@wanted[id], @devices[id])}
                 type="button"
                 phx-click="resume"
                 phx-value-device={id}
-                class="btn btn-xs"
+                class="btn"
               >
                 {gettext("Set again")}
               </button>
@@ -180,22 +187,16 @@ defmodule HuismusWeb.RulesLive do
             <pre class="mt-2 overflow-x-auto">{Jason.encode!(saved.rule, pretty: true)}</pre>
           </details>
         <% end %>
-        <div class="flex flex-wrap gap-2">
-          <.button :if={item} navigate={~p"/rules/#{saved.id}"} class="btn btn-sm">
-            {gettext("Change")}
-          </.button>
-          <.button :if={number > 1} phx-click="move_up" phx-value-id={saved.id} class="btn btn-sm">
+        <div :if={number > 1 or !item} class="flex flex-wrap justify-end gap-2">
+          <.button :if={number > 1} phx-click="move_up" phx-value-id={saved.id} class="btn btn-ghost">
             {gettext("Move up")}
           </.button>
           <.button
+            :if={!item}
             phx-click="delete"
             phx-value-id={saved.id}
-            data-confirm={
-              gettext(
-                "Delete this rule? Its devices stay as they are, unless another rule sets them."
-              )
-            }
-            class="btn btn-sm btn-ghost"
+            data-confirm={gettext("Delete this rule?")}
+            class="btn btn-ghost"
           >
             {gettext("Delete")}
           </.button>
@@ -210,62 +211,64 @@ defmodule HuismusWeb.RulesLive do
 
   defp resumable?(_wanted, _device), do: false
 
-  defp status(id, %{wanted: wanted, now: now, devices: devices} = assigns) do
-    if wanted[id],
-      do: status(id, wanted[id], now.devices[id], devices[id], assigns),
-      else: gettext("Starting")
+  # Only of a device this rule decides on, and that does not have what the
+  # rule wants: the lines say the rest.
+  defp statuses(rule_id, rule, assigns) do
+    for id <- Rule.devices(rule),
+        %{by: {^rule_id, _line}} = now <- [assigns.now.devices[id]],
+        text = status(id, assigns.wanted[id], now, assigns.devices[id], assigns),
+        do: {id, text}
   end
 
   defp status(id, wanted, now, device, assigns) do
-    value = wanted.set && values_text(id, wanted.set, assigns.capabilities)
+    value = values_text(id, now.set, assigns.capabilities)
     reachable? = Home.reachable?(device)
 
     cond do
       # For a moment, or for a minute when it changed too often.
-      now == nil or {now.by, now.set} != {wanted.by, wanted.set} ->
-        gettext("About to change")
-
-      wanted.set == nil ->
-        gettext("Left as it is")
+      wanted == nil or {now.by, now.set} != {wanted.by, wanted.set} ->
+        gettext("About to set: %{value}", value: value)
 
       not reachable? and not wanted.done ->
-        gettext("Sets %{value} when the device can be reached", value: value)
+        gettext("Waits until the device can be reached: %{value}", value: value)
 
       not wanted.done ->
-        gettext("Setting %{value}", value: value)
+        gettext("Setting: %{value}", value: value)
 
       not reachable? ->
-        gettext("Set to %{value}; the device cannot be reached now", value: value)
+        gettext("Cannot be reached. It was set before that.")
 
       not resumable?(wanted, device) ->
-        gettext("Set to %{value}", value: value)
+        nil
 
       true ->
-        case List.first(assigns.decisions[id] || []) do
-          %{result: "refused"} ->
-            gettext("The device refused %{value}", value: value)
+        case {List.first(assigns.decisions[id] || []), reported_text(device, wanted.set)} do
+          {%{result: "refused"}, _reported} ->
+            gettext("The device refused: %{value}", value: value)
 
-          %{result: "unconfirmed"} ->
-            gettext("The device did not confirm %{value}", value: value)
+          {%{result: "unconfirmed"}, _reported} ->
+            gettext("The device did not confirm: %{value}", value: value)
 
-          _ ->
+          # Such as the Itho after a restart, until its speed changes.
+          {_decision, nil} ->
+            gettext("Set before. The device has not said since what it has.")
+
+          {_decision, reported} ->
             gettext(
-              "Changed to %{value} by someone or another app; stays so until another line decides",
-              value: reported_text(id, wanted.set, assigns.capabilities)
+              "Now: %{value}, changed by hand or another app. It stays so until another line decides.",
+              value: reported
             )
         end
     end
   end
 
-  defp values_text(id, set, capabilities) do
-    Enum.map_join(set, ", ", fn {key, value} -> value_text({id, key}, value, capabilities) end)
-  end
+  defp reported_text(device, set) do
+    texts =
+      for %{key: key, kind: kind, state: %{value: value}} when value != nil <- device.capabilities,
+          is_map_key(set, key),
+          do: Capability.text(kind, value)
 
-  defp reported_text(id, set, capabilities) do
-    Enum.map_join(set, ", ", fn {key, _value} ->
-      %{kind: kind, value: value} = capabilities[{id, key}]
-      Capability.format(kind, value)
-    end)
+    if texts != [], do: Enum.join(texts, ", ")
   end
 
   defp decisions(rule, decisions) do
@@ -280,7 +283,7 @@ defmodule HuismusWeb.RulesLive do
     what =
       if decision.set,
         do: set_text(decision.device_id, decision.set, capabilities),
-        else: "#{device_text(decision.device_id, capabilities)} · #{gettext("left as it is")}"
+        else: "#{device_text(decision.device_id, capabilities)}: #{gettext("left as it is")}"
 
     [
       what,
@@ -301,7 +304,7 @@ defmodule HuismusWeb.RulesLive do
     for {device_id, values} <- decision.values,
         {key, value} <- values,
         capability = capabilities[{device_id, key}] do
-      "#{Capability.full_name(capability)} #{Capability.format(capability.kind, value)}"
+      "#{Capability.full_name(capability)} #{Capability.words(capability.kind, value)}"
     end
     |> Enum.sort()
     |> Enum.join(", ")

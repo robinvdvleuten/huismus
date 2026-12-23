@@ -40,22 +40,25 @@ defmodule HuismusWeb.Capability do
 
   @doc """
   A capability and its value in words, as it stands on its own: "Humidity
-  55.1 %", "No smoke" or "45 % open".
+  55.1 %", "No smoke" or "45 % open". `show` is how to write a number:
+  `format/2` for what is measured, `exact/2` for what someone chose.
   """
-  def text(%{id: "position"}, nil), do: gettext("Position unknown")
+  def text(kind, value, show \\ &format/2)
 
-  def text(%{id: "position"} = kind, value) do
+  def text(%{id: "position"}, nil, _show), do: gettext("Position unknown")
+
+  def text(%{id: "position"} = kind, value, show) do
     case round(value * 100) do
       0 -> gettext("Closed")
       100 -> gettext("Open")
-      _ -> gettext("%{value} open", value: format(kind, value))
+      _ -> gettext("%{value} open", value: show.(kind, value))
     end
   end
 
-  def text(kind, nil), do: gettext("%{name} unknown", name: name(kind))
-  def text(%{yes: yes}, true) when yes != nil, do: Gettext.gettext(HuismusWeb.Gettext, yes)
-  def text(%{no: no}, false) when no != nil, do: Gettext.gettext(HuismusWeb.Gettext, no)
-  def text(kind, value), do: "#{name(kind)} #{format(kind, value)}"
+  def text(kind, nil, _show), do: gettext("%{name} unknown", name: name(kind))
+  def text(%{yes: yes}, true, _show) when yes != nil, do: Gettext.gettext(HuismusWeb.Gettext, yes)
+  def text(%{no: no}, false, _show) when no != nil, do: Gettext.gettext(HuismusWeb.Gettext, no)
+  def text(kind, value, show), do: "#{name(kind)} #{show.(kind, value)}"
 
   @doc "A value in words, for next to the name of its capability: \"No smoke\", \"55.1 %\"."
   def words(%{type: type, id: id} = kind, value)

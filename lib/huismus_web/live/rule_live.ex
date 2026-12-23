@@ -85,6 +85,12 @@ defmodule HuismusWeb.RuleLive do
     end
   end
 
+  def handle_event("delete", _params, socket) do
+    # Nothing to do when it was just deleted on another page.
+    with %{id: id} = saved when id != nil <- saved(socket.assigns.id), do: Rules.delete(saved)
+    {:noreply, push_navigate(socket, to: ~p"/rules")}
+  end
+
   defp change(socket, fun),
     do: socket |> assign(draft: fun.(socket.assigns.draft), error: nil) |> load()
 
@@ -290,6 +296,20 @@ defmodule HuismusWeb.RuleLive do
             navigate={if @id, do: ~p"/rules#rule-#{@id}", else: ~p"/rules"}
             class="btn btn-ghost"
           >{gettext("Cancel")}</.button>
+          <button
+            :if={@id}
+            type="button"
+            id="delete-rule"
+            phx-click="delete"
+            data-confirm={
+              gettext(
+                "Delete this rule? Its devices stay as they are, unless another rule sets them."
+              )
+            }
+            class="btn btn-ghost ml-auto"
+          >
+            {gettext("Delete")}
+          </button>
         </div>
       </form>
     </Layouts.app>

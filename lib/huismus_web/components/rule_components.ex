@@ -1,7 +1,7 @@
 defmodule HuismusWeb.RuleComponents do
   @moduledoc """
-  Shows a rule in words, with why each line holds or not. The overview shows
-  saved rules with it, and the form what a rule would do before it is saved.
+  Shows a rule in words, with why each line holds or not, and has the words
+  for what a rule sets and which line decides.
   """
   use HuismusWeb, :html
 
@@ -32,6 +32,8 @@ defmodule HuismusWeb.RuleComponents do
       |> assign(assigns.rules[assigns.rule_id])
       |> assign(:known, Engine.known(assigns.world, assigns.memory))
 
+    assigns = assign(assigns, :named, match?([_, _ | _], Rule.devices(assigns.rule)))
+
     ~H"""
     <ol id={@id} class="space-y-3 text-sm">
       <li
@@ -39,12 +41,11 @@ defmodule HuismusWeb.RuleComponents do
         id={"#{@id}-#{line.id}"}
         class={["border-l-4 pl-3", line_class(@memory, {@rule_id, line.id})]}
       >
-        <p class="text-base-content/70">{number}. {joined(line.if)}</p>
-        <ul class="mt-1 space-y-1">
-          <li
-            :for={why <- Engine.explain(@rule_id, line, @memory, @world)}
-            class="flex gap-2"
-          >
+        <p :if={text = line_heading(line.if, number, @rule.lines)} class="text-base-content/70">
+          {text}
+        </p>
+        <ul class="space-y-1">
+          <li :for={why <- Engine.explain(@rule_id, line, @memory, @world)} class="flex gap-2">
             <.holds :if={@on} holds={why.holds} />
             <span>
               {condition_text(why.if, @capabilities)}
@@ -57,42 +58,55 @@ defmodule HuismusWeb.RuleComponents do
             </span>
           </li>
         </ul>
-        <p :for={alarm <- lost_alarms(line, @memory, @world)} class="mt-1 text-warning">
+        <.warning :for={alarm <- lost_alarms(line, @memory, @world)}>
           {gettext("%{alarm} is not known now. It stays on until the device reports that it is off.",
             alarm: capability_text(alarm, @capabilities)
           )}
-        </p>
-        <p :if={note = unknown_note(@memory.lines[{@rule_id, line.id}])} class="mt-1 text-warning">
-          {note}
-        </p>
-        <.settings
-          set={line.set}
-          by={{@rule_id, line.id}}
-          rules={@rules}
-          memory={@memory}
-          capabilities={@capabilities}
-        />
+        </.warning>
+        <.warning :if={note = unknown_note(@memory.lines[{@rule_id, line.id}])}>{note}</.warning>
+        <.settings set={line.set} by={{@rule_id, line.id}} {settings_assigns(assigns)} />
       </li>
       <li
         :if={@rule.otherwise != %{}}
         id={"#{@id}-otherwise"}
         class={["border-l-4 pl-3", line_class(@memory, {@rule_id, :otherwise})]}
       >
-        <p class="text-base-content/70">{gettext("otherwise")}</p>
-        <.settings
-          set={@rule.otherwise}
-          by={{@rule_id, :otherwise}}
-          rules={@rules}
-          memory={@memory}
-          capabilities={@capabilities}
-        />
+        <p class="text-base-content/70">{gettext("Otherwise")}</p>
+        <.settings set={@rule.otherwise} by={{@rule_id, :otherwise}} {settings_assigns(assigns)} />
       </li>
     </ol>
     """
   end
 
+  defp settings_assigns(assigns), do: Map.take(assigns, [:named, :rules, :memory, :capabilities])
+
+  # The number is how other texts call the line.
+  defp line_heading(condition, number, lines) do
+    line = if match?([_, _ | _], lines), do: gettext("Line %{number}", number: number)
+
+    case {line, condition} do
+      {nil, {:all, [_, _ | _]}} -> gettext("While all of these hold")
+      {nil, {:any, [_, _ | _]}} -> gettext("While one of these holds")
+      {line, {:all, [_, _ | _]}} -> gettext("%{line}, while all of these hold", line: line)
+      {line, {:any, [_, _ | _]}} -> gettext("%{line}, while one of these holds", line: line)
+      {line, _condition} -> line
+    end
+  end
+
+  slot :inner_block, required: true
+
+  defp warning(assigns) do
+    ~H"""
+    <p class="mt-1 flex gap-2">
+      <.icon name="hero-exclamation-triangle-mini" class="mt-0.5 size-4 flex-none text-warning" />
+      <span>{render_slot(@inner_block)}</span>
+    </p>
+    """
+  end
+
   attr :set, :map, required: true
   attr :by, :any, required: true
+  attr :named, :boolean, required: true, doc: "whether to say which device it is"
   attr :rules, :map, required: true
   attr :memory, :map, required: true
   attr :capabilities, :map, required: true
@@ -101,15 +115,28 @@ defmodule HuismusWeb.RuleComponents do
     ~H"""
     <ul class="mt-1 space-y-1">
       <li :for={{device, values} <- by_name(@set, @capabilities)}>
-        <strong>{set_text(device, values, @capabilities)}</strong>
-        <span :if={wins?(@memory, device, @by)} class="badge badge-primary badge-sm ml-1">
-          {gettext("Now")}
-        </span>
-        <span :if={before = same_before(device, @by, @rules)} class="block text-warning">
-          {gettext("Never has its turn: %{line} comes first at the same times.",
-            line: by_text(before, elem(@by, 0), @rules)
-          )}
-        </span>
+        <strong>
+          {if @named,
+            do: set_text(device, values, @capabilities),
+            else: values_text(device, values, @capabilities)}
+        </strong>
+        <%= cond do %>
+          <% before = same_before(device, @by, @rules) -> %>
+            <.warning>
+              {gettext("Never has its turn: %{line} comes first at the same times.",
+                line: by_text(before, elem(@by, 0), @rules)
+              )}
+            </.warning>
+          <% wins?(@memory, device, @by) -> %>
+            <span class="badge badge-neutral badge-sm ml-1">{gettext("Decides")}</span>
+          <% @memory.lines[@by][:holds] == true -> %>
+            <span class="ml-1 text-base-content/70">
+              {gettext("but %{line} comes first",
+                line: by_text(@memory.devices[device].by, elem(@by, 0), @rules)
+              )}
+            </span>
+          <% true -> %>
+        <% end %>
       </li>
     </ul>
     """
@@ -192,13 +219,16 @@ defmodule HuismusWeb.RuleComponents do
     end
   end
 
-  defp joined({:all, [_, _ | _]}), do: gettext("while all of these hold")
-  defp joined({:any, [_, _ | _]}), do: gettext("while one of these holds")
-  defp joined(_condition), do: gettext("while")
+  @doc "The devices of a rule, such as \"Fan and 1 more\"."
+  def devices_text(rule, capabilities) do
+    case rule |> Rule.devices() |> Enum.map(&device_text(&1, capabilities)) |> Enum.sort() do
+      [device] ->
+        device
 
-  @doc "The devices of a rule, such as \"Fan, Curtain\"."
-  def devices_text(rule, capabilities),
-    do: rule |> Rule.devices() |> Enum.map_join(", ", &device_text(&1, capabilities))
+      [device | more] ->
+        gettext("%{device} and %{count} more", device: device, count: length(more))
+    end
+  end
 
   @doc "The name of a device."
   def device_text(device, capabilities) do
@@ -207,15 +237,18 @@ defmodule HuismusWeb.RuleComponents do
     end)
   end
 
-  @doc "What is set for a device, such as \"Fan · Fan speed 80 %\"."
-  def set_text(device, values, capabilities) do
-    texts =
-      for {key, value} <- values, of = {device, key} do
-        name = if capability = capabilities[of], do: "#{capability.name} "
-        "#{name}#{value_text(of, value, capabilities)}"
-      end
+  @doc "What is set for a device, such as \"Fan: Fan speed 80 %\"."
+  def set_text(device, values, capabilities),
+    do: "#{device_text(device, capabilities)}: #{values_text(device, values, capabilities)}"
 
-    "#{device_text(device, capabilities)} · #{Enum.join(texts, ", ")}"
+  @doc "What is set without its device, such as \"Fan speed 80 %\"."
+  def values_text(device, values, capabilities) do
+    Enum.map_join(values, ", ", fn {key, value} ->
+      case capabilities[{device, key}] do
+        nil -> inspect(value)
+        capability -> Capability.text(capability.kind, value, &Capability.exact/2)
+      end
+    end)
   end
 
   defp capability_text(of, capabilities) do
@@ -225,8 +258,8 @@ defmodule HuismusWeb.RuleComponents do
     end
   end
 
-  @doc "A value of a capability as someone chose it, such as \"80 %\"."
-  def value_text(of, value, capabilities) do
+  # As someone chose it: 80 %, not 80.0 %.
+  defp value_text(of, value, capabilities) do
     case capabilities[of] do
       nil -> inspect(value)
       capability -> Capability.exact(capability.kind, value)
@@ -250,10 +283,16 @@ defmodule HuismusWeb.RuleComponents do
   end
 
   defp condition_text({:is, of, value}, capabilities) do
-    gettext("%{what} is %{value}",
-      what: capability_text(of, capabilities),
-      value: value_text(of, value, capabilities)
-    )
+    case capabilities[of] do
+      %{kind: %{type: :boolean} = kind} = capability ->
+        "#{capability.device}: #{Capability.text(kind, value)}"
+
+      _ ->
+        gettext("%{what} is %{value}",
+          what: capability_text(of, capabilities),
+          value: value_text(of, value, capabilities)
+        )
+    end
   end
 
   defp condition_text({:between, from, to}, _capabilities),
@@ -303,17 +342,17 @@ defmodule HuismusWeb.RuleComponents do
   defp now_text(condition, world, capabilities) do
     case Rule.reads(condition) do
       [] ->
-        gettext("now %{value}", value: clock(world.time))
+        gettext("now: %{value}", value: clock(world.time))
 
       reads ->
-        gettext("now %{value}",
+        gettext("now: %{value}",
           value: Enum.map_join(reads, ", ", &read_text(world.values[&1], capabilities[&1]))
         )
     end
   end
 
   defp read_text(value, capability) when value == nil or capability == nil, do: gettext("unknown")
-  defp read_text(value, capability), do: Capability.format(capability.kind, value)
+  defp read_text(value, capability), do: Capability.words(capability.kind, value)
 
   defp clock(time), do: Calendar.strftime(time, "%H:%M")
 end

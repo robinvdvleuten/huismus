@@ -61,24 +61,35 @@ defmodule HuismusWeb.RulesLiveTest do
     end
   end
 
+  # No status: the device has what the rule wants.
+  defp await_set(view, id, tries \\ 50) do
+    if has_element?(view, "#rule-#{id}-status") and tries > 0 do
+      Process.sleep(20)
+      await_set(view, id, tries - 1)
+    else
+      refute has_element?(view, "#rule-#{id}-status")
+    end
+  end
+
   test "shows which line holds and why, and what the rule did", context do
     %{id: id} = create(context)
     start_supervised!({Runner, []})
     {:ok, view, _html} = live(context.conn, ~p"/rules")
 
-    await(view, "#rule-#{id}-status", "Set to 20 %")
-    assert has_element?(view, "#rule-#{id}-lines-otherwise .badge", "Now")
+    await_set(view, id)
+    assert has_element?(view, "#rule-#{id}-lines-otherwise .badge", "Decides")
 
     line = "#rule-#{id}-lines-a"
     assert has_element?(view, line, "Bathroom · Humidity is above 70 %, until below 60 %")
-    assert has_element?(view, line, "now 50.0 %")
+    assert has_element?(view, line, "now: 50.0 %")
     assert has_element?(view, line, "Does not hold")
 
     report("Bathroom", %{"humidity" => 0.72})
-    await(view, "#{line} .badge", "Now")
+    await(view, "#{line} .badge", "Decides")
+    await(view, "#rule-#{id}-status", "Setting: Fan speed 80 %")
     # Nothing answers for this fan, so it says itself what it is set to.
     report("Fan", %{"fan_speed" => 0.8})
-    await(view, "#rule-#{id}-status", "Set to 80 %")
+    await_set(view, id)
     assert has_element?(view, "#rule-#{id}-decisions", "Bathroom · Humidity 72.0 %")
 
     Home.available(@entry, "Bathroom", false)
@@ -89,20 +100,23 @@ defmodule HuismusWeb.RulesLiveTest do
     %{id: id} = create(context)
     start_supervised!({Runner, []})
     {:ok, view, _html} = live(context.conn, ~p"/rules")
-    await(view, "#rule-#{id}-status", "Set to 20 %")
-    refute has_element?(view, "button", "Set again")
+    await_set(view, id)
 
     report("Fan", %{"fan_speed" => 0.5})
-    await(view, "#rule-#{id}-status", "Changed to 50 %")
+    await(view, "#rule-#{id}-status", "Now: Fan speed 50 %, changed by hand or another app.")
     view |> element("button", "Set again") |> render_click()
-    await(view, "#rule-#{id}-status", "Setting 20 %")
+    await(view, "#rule-#{id}-status", "Setting: Fan speed 20 %")
 
     report("Fan", %{"fan_speed" => 0.2})
-    await(view, "#rule-#{id}-status", "Set to 20 %")
+    await_set(view, id)
+    # As after a restart, when the device has not said yet what it has.
+    report("Fan", %{"fan_speed" => nil})
+    await(view, "#rule-#{id}-status", "The device has not said since what it has.")
+
     report("Fan", %{"fan_speed" => 0.5})
     # Its integration no longer has it, so there is nothing to set.
     Home.synced(@entry, ["Curtain", "Bathroom"])
-    await(view, "#rule-#{id}-status", "the device cannot be reached now")
+    await(view, "#rule-#{id}-status", "Cannot be reached.")
     refute has_element?(view, "button", "Set again")
   end
 
@@ -110,45 +124,50 @@ defmodule HuismusWeb.RulesLiveTest do
     %{id: id} = create_smoke(context)
     start_supervised!({Runner, []})
     {:ok, view, _html} = live(context.conn, ~p"/rules")
+    line = "#rule-#{id}-lines-s"
+    assert has_element?(view, line, ~r/Bathroom: Smoke\s+\(now: No smoke\)/)
     report("Bathroom", %{"smoke" => true})
-    await(view, "#rule-#{id}-status", "Curtain: Setting 100 % (line 1)")
-    refute has_element?(view, "#rule-#{id}-lines-s", "is not known now")
+    await(view, "#rule-#{id}-status", "Curtain: Setting: Open")
+    refute has_element?(view, line, "is not known now")
 
     Home.available(@entry, "Bathroom", false)
-    await(view, "#rule-#{id}-lines-s", "Bathroom · Smoke is not known now. It stays on")
-    assert has_element?(view, "#rule-#{id}-lines-s", "Holds:")
-    assert has_element?(view, "#rule-#{id}-lines-s", "now yes")
+    await(view, line, "Bathroom · Smoke is not known now. It stays on")
+    assert has_element?(view, line, "Holds:")
+    assert has_element?(view, line, "now: Smoke")
 
     # Off is how to end it when the alarm is broken.
     view |> element("#rule-#{id}-toggle") |> render_click()
-    await(view, "#rule-#{id}-lines-s", "now unknown")
+    await(view, line, "now: unknown")
     view |> element("#rule-#{id}-toggle") |> render_click()
-    await(view, "#rule-#{id}-status", "Curtain: Left as it is (no line holds)")
+    await_set(view, id)
+    refute has_element?(view, "#{line} .badge")
   end
 
-  test "shows which rule decides on each device, and moves one up", context do
+  test "says which line comes first, and moves a rule up", context do
     %{id: low} = create(context)
     %{id: smoke} = create_smoke(context)
     start_supervised!({Runner, []})
     {:ok, view, _html} = live(context.conn, ~p"/rules")
-    await(view, "#rule-#{smoke}-status", "Curtain: Left as it is (no line holds)")
-    assert has_element?(view, "#rule-#{smoke}-status", "Fan: Set to 20 % (rule 1, otherwise)")
+    await_set(view, smoke)
     refute has_element?(view, "#rule-#{low} button", "Move up")
 
     report("Bathroom", %{"smoke" => true, "humidity" => 0.8})
-    await(view, "#rule-#{smoke}-status", "Curtain: Setting 100 % (line 1)")
-    assert has_element?(view, "#rule-#{smoke}-status", "Fan: Setting 80 % (rule 1, line 1)")
+    await(view, "#rule-#{smoke}-status", "Curtain: Setting: Open")
     # The smoke holds, but only decides on the curtain.
-    assert has_element?(view, "#rule-#{smoke}-lines-s li:has(.badge)", "Curtain")
-    refute has_element?(view, "#rule-#{smoke}-lines-s li:has(.badge)", "Fan")
+    refute has_element?(view, "#rule-#{smoke}-status", "Fan")
+    setting = "#rule-#{smoke}-lines-s li"
+    assert has_element?(view, "#{setting}:has(.badge)", "Curtain")
+    refute has_element?(view, "#{setting}:has(.badge)", "Fan")
+    assert has_element?(view, setting, "but rule 1, line 1 comes first")
 
     view |> element("#rule-#{smoke} button", "Move up") |> render_click()
-    await(view, "#rule-#{low}-status", "Fan: Setting 0 % (rule 1, line 1)")
+    await(view, "#rule-#{smoke}-status", "Fan: Setting: Fan speed 0 %")
     assert has_element?(view, "#rule-#{low} h2", "2. Fan")
-    await(view, "#rule-#{low}-decisions", "Fan · Fan speed 0 % · rule 1, line 1 · not finished")
+    assert has_element?(view, "#rule-#{smoke} h2", "1. Curtain and 1 more")
+    await(view, "#rule-#{low}-decisions", "Fan: Fan speed 0 % · rule 1, line 1 · not finished")
 
     view |> element("#rule-#{smoke}-toggle") |> render_click()
-    await(view, "#rule-#{low}-status", "Fan: Setting 80 % (line 1)")
+    await(view, "#rule-#{low}-status", "Setting: Fan speed 80 %")
   end
 
   test "says which line never has its turn", context do
@@ -172,11 +191,11 @@ defmodule HuismusWeb.RulesLiveTest do
     %{id: id} = create(context)
     start_supervised!({Runner, []})
     {:ok, view, _html} = live(context.conn, ~p"/rules")
-    await(view, "#rule-#{id}-status", "Set to 20 %")
+    await_set(view, id)
 
     Home.remove_entry(@entry)
     await(view, "#rule-#{id}-lines-a", "a device that is gone is above 0.7")
-    assert has_element?(view, "#rule-#{id}-status", "the device cannot be reached now")
+    assert has_element?(view, "#rule-#{id}-status", "Cannot be reached.")
 
     {:ok, form, _html} = live(context.conn, ~p"/rules/#{id}")
     refute has_element?(form, "#rule-form option[selected][value*='/']")
@@ -187,10 +206,12 @@ defmodule HuismusWeb.RulesLiveTest do
     {:ok, view, _html} = live(context.conn, ~p"/rules")
 
     view |> element("#rule-#{id}-toggle") |> render_click()
-    await(view, "#rule-#{id}-status", "Off")
+    await(view, "#rule-#{id}-off", "Off")
     assert [%{enabled: false}] = Rules.list()
 
-    view |> element("button", "Delete") |> render_click()
+    {:ok, form, _html} = live(context.conn, ~p"/rules/#{id}")
+    form |> element("#delete-rule") |> render_click()
+    assert_redirect(form, ~p"/rules")
     assert render(view) =~ "No rules yet."
     assert Rules.list() == []
   end
@@ -202,8 +223,10 @@ defmodule HuismusWeb.RulesLiveTest do
     {:ok, view, _html} = live(conn, ~p"/rules")
 
     assert has_element?(view, "#rule-#{id}", "A rule this version cannot read")
-    refute has_element?(view, "#rule-#{id} a", "Change")
+    refute has_element?(view, "#rule-#{id} a")
     assert {:error, {:live_redirect, %{to: "/rules"}}} = live(conn, ~p"/rules/#{id}")
+    view |> element("#rule-#{id} button", "Delete") |> render_click()
+    assert Rules.list() == []
   end
 
   test "makes a rule, and shows what it would do first", context do
@@ -240,10 +263,10 @@ defmodule HuismusWeb.RulesLiveTest do
     [otherwise] = settings(view, "otherwise")
     form.(%{"otherwise" => %{otherwise => %{"value" => "20"}}})
 
-    assert has_element?(view, "#rule-preview", "Saving sets Fan · Fan speed 20 %.")
+    assert has_element?(view, "#rule-preview", "Saving sets Fan: Fan speed 20 %.")
     report("Bathroom", %{"humidity" => 0.8})
-    assert has_element?(view, "#rule-preview", "Saving sets Fan · Fan speed 80 %.")
-    assert has_element?(view, "#rule-preview", "Saving sets Curtain · Open 10 %.")
+    assert has_element?(view, "#rule-preview", "Saving sets Fan: Fan speed 80 %.")
+    assert has_element?(view, "#rule-preview", "Saving sets Curtain: 10 % open.")
     assert Rules.list() == []
 
     view |> form("#rule-form") |> render_submit()
