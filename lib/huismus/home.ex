@@ -4,10 +4,11 @@ defmodule Huismus.Home do
   capabilities, and the events changes fire. It knows no protocol.
 
   Integrations speak in their own device uids; the core maps each
-  `{entry, uid}` to a device id of its own, which names, rooms, rules and
-  history will refer to, and keeps that in the database. Changes are broadcast on the `"home"` topic as
-  `{:state_changed, ...}`, `{:availability_changed, ...}`,
-  `{:device_updated, id}` and `{:device_status_changed, ...}`.
+  `{entry, uid}` to a device id of its own, which rules refer to, and keeps
+  that in the database with the name and the area the user gave the device.
+  Changes are broadcast on the `"home"` topic as `{:state_changed, ...}`,
+  `{:availability_changed, ...}`, `{:device_updated, id}`,
+  `{:device_status_changed, ...}` and `:areas_changed`.
 
   Writes go through this process, so they keep their order; reads come
   straight from its ETS tables, so a busy integration never blocks the page.
@@ -16,7 +17,7 @@ defmodule Huismus.Home do
 
   require Logger
 
-  alias Huismus.Home.{Device, Kind}
+  alias Huismus.Home.{Area, Device, Kind}
   alias Huismus.Repo
 
   @topic "home"
@@ -62,6 +63,23 @@ defmodule Huismus.Home do
   def remove_entry(entry), do: GenServer.call(__MODULE__, {:remove_entry, entry})
 
   @doc """
+  Gives a device the user's own `name` and an `area_id`. Without a name it is
+  called as its integration announces it.
+  """
+  def describe(device_id, attrs), do: GenServer.call(__MODULE__, {:describe, device_id, attrs})
+
+  @doc "Every area by name, also those without a device."
+  def areas, do: Area |> Repo.all() |> Enum.sort_by(&String.downcase(&1.name))
+
+  @doc "Adds an area, or gives the one that has this name already."
+  def add_area(name), do: GenServer.call(__MODULE__, {:add_area, name})
+
+  def rename_area(area_id, name), do: GenServer.call(__MODULE__, {:rename_area, area_id, name})
+
+  @doc "Deletes an area. Its devices stay, without an area."
+  def delete_area(area_id), do: GenServer.call(__MODULE__, {:delete_area, area_id})
+
+  @doc """
   Sets capabilities of a device, as `%{key => value}`, through the
   integration it belongs to. Every value is checked first; when one fails,
   nothing is sent. Runs in the caller, so a slow device never blocks the core.
@@ -95,8 +113,9 @@ defmodule Huismus.Home do
   end
 
   @doc """
-  Every device that is not removed. Each has its `status` (`:active` or
-  `:missing`), `available`, which is false behind a hub that cannot be
+  Every device that is not removed. Each has its `name`, the user's
+  (`own_name`) or else the `announced_name`, its `area` or nil, its `status`
+  (`:active` or `:missing`), `available`, which is false behind a hub that cannot be
   reached, and its capabilities with their `key`, their `Kind` narrowed by
   the capability, and their `state`.
   """
@@ -140,30 +159,25 @@ defmodule Huismus.Home do
 
   @impl true
   def handle_call({:announce, entry, device}, _from, state) do
-    id = lookup_id(entry, device.uid) || load_id(entry, device.uid)
-
-    available =
-      case :ets.lookup(@devices, id) do
-        [{_id, old}] -> old.available
-        [] -> nil
+    known =
+      case lookup(lookup_id(entry, device.uid)) do
+        nil -> load(entry, device.uid)
+        old -> Map.take(old, [:id, :own_name, :area, :available])
       end
 
-    :ets.insert(
-      @devices,
-      {id,
-       %{
-         id: id,
-         entry: entry,
-         uid: device.uid,
-         via: device[:via],
-         name: device.name,
-         capabilities: Enum.flat_map(device.capabilities, &capability(entry, device, &1)),
-         available: available,
-         status: :active
-       }}
+    put_device(
+      Map.merge(known, %{
+        entry: entry,
+        uid: device.uid,
+        via: device[:via],
+        name: known.own_name || device.name,
+        announced_name: device.name,
+        capabilities: Enum.flat_map(device.capabilities, &capability(entry, device, &1)),
+        status: :active
+      })
     )
 
-    broadcast({:device_updated, id})
+    broadcast({:device_updated, known.id})
     {:reply, :ok, state}
   end
 
@@ -202,6 +216,67 @@ defmodule Huismus.Home do
     {:reply, :ok, state}
   end
 
+  def handle_call({:describe, id, attrs}, _from, state) do
+    result =
+      with %{} = device <- lookup(id) || {:error, :unknown_device},
+           %{} = saved <- Repo.get(Device, id) || {:error, :unknown_device},
+           {:ok, saved} <- saved |> Device.changeset(attrs) |> existing_area() |> Repo.update() do
+        name = saved.name || device.announced_name
+        area = Repo.preload(saved, :area, force: true).area
+        put_device(%{device | own_name: saved.name, name: name, area: area})
+        broadcast({:device_updated, id})
+      end
+
+    {:reply, result, state}
+  end
+
+  def handle_call({:add_area, name}, _from, state) do
+    changeset = Area.changeset(%Area{}, name)
+    name = Ecto.Changeset.get_field(changeset, :name)
+
+    result =
+      with nil <- name && Repo.get_by(Area, name: name),
+           {:ok, area} <- Repo.insert(changeset) do
+        broadcast(:areas_changed)
+        {:ok, area}
+      else
+        %Area{} = area -> {:ok, area}
+        error -> error
+      end
+
+    {:reply, result, state}
+  end
+
+  def handle_call({:rename_area, id, name}, _from, state) do
+    result =
+      with %Area{} = area <- Repo.get(Area, id) || {:error, :unknown_area},
+           {:ok, area} <- area |> Area.changeset(name) |> Repo.update(),
+           do: put_area(id, area)
+
+    {:reply, result, state}
+  end
+
+  def handle_call({:delete_area, id}, _from, state) do
+    {:ok, _area} = Repo.delete(%Area{id: id}, allow_stale: true)
+    {:reply, put_area(id, nil), state}
+  end
+
+  # It may have been deleted on another page.
+  defp existing_area(changeset) do
+    id = Ecto.Changeset.get_field(changeset, :area_id)
+
+    if id == nil or Repo.get(Area, id),
+      do: changeset,
+      else: Ecto.Changeset.add_error(changeset, :area_id, "is gone")
+  end
+
+  defp put_area(id, area) do
+    for {_id, %{area: %{id: ^id}} = device} <- :ets.tab2list(@devices),
+        do: put_device(%{device | area: area})
+
+    broadcast(:areas_changed)
+  end
+
   defp capability(entry, device, capability) do
     case Kind.of(capability) do
       nil ->
@@ -213,36 +288,48 @@ defmodule Huismus.Home do
     end
   end
 
-  defp load_id(entry, uid) do
-    %{id: id} =
+  # What the database knows about a device that is announced for the first
+  # time since the start.
+  defp load(entry, uid) do
+    saved =
       Repo.get_by(Device, entry: entry, uid: uid) ||
         Repo.insert!(%Device{entry: entry, uid: uid})
 
-    :ets.insert(@ids, {{entry, uid}, id})
-    id
+    :ets.insert(@ids, {{entry, uid}, saved.id})
+    area = Repo.preload(saved, :area).area
+    %{id: saved.id, own_name: saved.name, area: area, available: nil}
   end
 
+  defp lookup(id) do
+    case :ets.lookup(@devices, id) do
+      [{_id, device}] -> device
+      [] -> nil
+    end
+  end
+
+  defp put_device(device), do: :ets.insert(@devices, {device.id, device})
+
   defp fetch(entry, uid) do
-    with id when id != nil <- lookup_id(entry, uid),
-         [{_id, device}] <- :ets.lookup(@devices, id) do
-      {:ok, device}
-    else
-      _ ->
+    case lookup(lookup_id(entry, uid)) do
+      nil ->
         Logger.warning("#{entry} reported for #{inspect(uid)}, which it never announced")
         :error
+
+      device ->
+        {:ok, device}
     end
   end
 
   defp set_available(%{available: available?}, available?), do: :ok
 
   defp set_available(device, available?) do
-    :ets.insert(@devices, {device.id, %{device | available: available?}})
+    put_device(%{device | available: available?})
     at = DateTime.utc_now()
     broadcast({:availability_changed, %{device_id: device.id, available: available?, at: at}})
   end
 
   defp set_status(device, status) do
-    :ets.insert(@devices, {device.id, %{device | status: status}})
+    put_device(%{device | status: status})
     broadcast({:device_status_changed, %{device_id: device.id, status: status}})
   end
 

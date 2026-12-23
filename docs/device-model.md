@@ -13,6 +13,7 @@ Change this document in the same commit as a change to the contract.
 |---|---|---|
 | **Integration** | Code that speaks one protocol or ecosystem. | `matter`, `itho` |
 | **Entry** | One configured instance of an integration: a hub, an account, a broker connection. | Huismus's Matter fabric |
+| **Area** | A place the user puts devices in, inside or outside. | A bathroom, the garden |
 | **Device** | A product, a room or zone, or a service that the user thinks of as one thing. | A temperature sensor, a curtain motor, a ventilation unit |
 | **Capability** | One value of a device. | The sensor's temperature |
 | **Kind** | What a capability means: type, unit, range and how to show it. | `temperature` |
@@ -107,13 +108,17 @@ There are two ids:
   a new address or a re-pair. It is never built from an IP address,
   hostname or name.
 - **The device id** is the core's own, opaque and random, such as
-  `"dqdnx4bndyjkzpvwt"`. The core maps each `{entry, uid}` to one. Names,
-  rooms, rules and history will refer to it, so that a device can later be
-  merged with or replaced by another without losing them. Integrations
-  never see it.
+  `"dqdnx4bndyjkzpvwt"`. The core maps each `{entry, uid}` to one. Rules
+  refer to it, and history will, so that a device can later be merged with
+  or replaced by another without losing them. Integrations never see it.
 
 The core keeps the device ids in its database, also of a device that is
 missing or removed: when it comes back, it has the same id.
+
+With the id it keeps what the user says about the device: a name of their
+own and an area. The name an integration announces is only what the device is
+called without one. A device is in one area or in none, and an area is not
+part of the device's name: a page adds it where it is not clear already.
 
 A device that is unavailable makes the devices that point to it with `via`
 unavailable too. Availability is `nil` until the integration reports it,
@@ -321,7 +326,11 @@ Each decision with the reason for it. They were made on 2026-12-19.
   with `via`, so their availability follows the hub's.
 - **The core's own device ids, with the integrations' uids mapped to
   them**: a device that moves to another integration, shows up through two,
-  or is replaced, keeps its names, rooms and history.
+  or is replaced, keeps its name, area, rules and history.
+- **The user's name apart from the announced one**: an integration announces
+  its devices again at every start, which must not undo the user's name.
+- **An area is a thing of its own, called `area`**: it is renamed once for all
+  its devices, and "room" does not fit a garden.
 - **`synced` after start**: a device removed while Huismus was off is
   marked missing, never deleted on its own.
 - **An optional measurement time per report**: buffered values from sleepy
@@ -357,8 +366,8 @@ messages above.
   as presets: the capability lists them, with labels.
 - **`sensitive` on a kind or parameter**, for codes and PINs: the core
   never logs, broadcasts or stores them in the clear.
-- **The user's names, rooms and hidden flags** in the database, per device
-  and per capability. The core keeps the settings of a
+- **The user's hidden flags** in the database, per device and per
+  capability, **and names per capability**. The core keeps the settings of a
   device or capability that disappears until the user removes it.
 - **A command may answer `:queued`**, for sleepy devices that apply it when
   they wake.

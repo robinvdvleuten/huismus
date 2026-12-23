@@ -6,8 +6,8 @@ defmodule HuismusWeb.Capability do
   use Gettext, backend: HuismusWeb.Gettext
 
   @doc """
-  Every capability of `devices` by `{device_id, key}`, with its `device`,
-  `kind`, `value` and `name`. Two of one device that share a name, such as
+  Every capability of `devices` by `{device_id, key}`, with its `device` as
+  `place_name/1` calls it, `kind`, `value` and `name`. Two of one device that share a name, such as
   the fan speed that is set and the one that is measured, get their unit.
   """
   def index(devices) do
@@ -18,7 +18,7 @@ defmodule HuismusWeb.Capability do
 
       {{device.id, capability.key},
        %{
-         device: device_name(device),
+         device: place_name(device),
          kind: capability.kind,
          value: capability.state && capability.state.value,
          name: if(same > 1 and unit, do: "#{name} (#{unit})", else: name)
@@ -27,6 +27,10 @@ defmodule HuismusWeb.Capability do
   end
 
   def device_name(device), do: device.name || gettext("Unnamed device")
+
+  @doc "The name of a device with its area, for where the area is not shown already."
+  def place_name(%{area: nil} = device), do: device_name(device)
+  def place_name(%{area: area} = device), do: "#{area.name} · #{device_name(device)}"
 
   def name(kind), do: Gettext.gettext(HuismusWeb.Gettext, kind.name)
 

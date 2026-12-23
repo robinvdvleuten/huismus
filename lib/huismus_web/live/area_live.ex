@@ -1,0 +1,70 @@
+defmodule HuismusWeb.AreaLive do
+  @moduledoc "The form to rename or delete an area."
+  use HuismusWeb, :live_view
+
+  alias Huismus.Home
+
+  @impl true
+  def mount(%{"id" => id}, _session, socket) do
+    case Enum.find(Home.areas(), &(to_string(&1.id) == id)) do
+      nil ->
+        {:ok,
+         socket
+         |> put_flash(:error, gettext("That area is gone."))
+         |> push_navigate(to: ~p"/")}
+
+      area ->
+        {:ok, assign(socket, area: area, form: to_form(%{"name" => area.name}, as: :area))}
+    end
+  end
+
+  @impl true
+  def handle_event("save", %{"area" => %{"name" => name} = params}, socket) do
+    case Home.rename_area(socket.assigns.area.id, name) do
+      :ok ->
+        {:noreply, push_navigate(socket, to: ~p"/")}
+
+      {:error, :unknown_area} ->
+        {:noreply, put_flash(socket, :error, gettext("That area is gone."))}
+
+      {:error, %{errors: errors}} ->
+        {:noreply, assign(socket, form: to_form(params, as: :area, errors: errors))}
+    end
+  end
+
+  def handle_event("delete", _params, socket) do
+    :ok = Home.delete_area(socket.assigns.area.id)
+    {:noreply, push_navigate(socket, to: ~p"/")}
+  end
+
+  @impl true
+  def render(assigns) do
+    ~H"""
+    <Layouts.app flash={@flash}>
+      <.header>{gettext("Change area")}</.header>
+      <.form for={@form} id="area-form" phx-submit="save" class="space-y-2">
+        <.input
+          field={@form[:name]}
+          label={gettext("Name")}
+          maxlength="100"
+          autocomplete="off"
+          required
+        />
+        <div class="flex gap-2 pt-2">
+          <.button variant="primary" phx-disable-with={gettext("Saving")}>{gettext("Save")}</.button>
+          <.button navigate={~p"/"} class="btn btn-ghost">{gettext("Cancel")}</.button>
+          <button
+            type="button"
+            id="delete-area"
+            phx-click="delete"
+            data-confirm={gettext("Delete this area? Its devices stay, without an area.")}
+            class="btn btn-ghost ml-auto"
+          >
+            {gettext("Delete")}
+          </button>
+        </div>
+      </.form>
+    </Layouts.app>
+    """
+  end
+end

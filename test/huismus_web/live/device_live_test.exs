@@ -1,0 +1,88 @@
+defmodule HuismusWeb.DeviceLiveTest do
+  # Huismus.Home is one process for the whole app.
+  use HuismusWeb.ConnCase, async: false
+
+  import Phoenix.LiveViewTest
+
+  alias Huismus.Home
+
+  @entry "device-page-test"
+
+  setup do
+    on_exit(fn -> Home.remove_entry(@entry) end)
+    [first, second] = for _ <- 1..2, do: "u#{System.unique_integer([:positive])}"
+    humidity = %{key: "humidity", kind: "humidity"}
+
+    for uid <- [first, second],
+        do: Home.announce(@entry, %{uid: uid, name: "Sensor T1", capabilities: [humidity]})
+
+    %{first: id(first), second: id(second)}
+  end
+
+  defp id(uid), do: Enum.find(Home.devices(), &(&1.uid == uid)).id
+
+  defp save(conn, id, params) do
+    {:ok, view, _html} = live(conn, ~p"/devices/#{id}")
+    view |> form("#device-form", device: Map.take(params, [:name, :area_id])) |> render_change()
+    view |> form("#device-form", device: params) |> render_submit()
+    view
+  end
+
+  test "gives a device a name and a new area, and another one the same area", context do
+    %{conn: conn, first: first, second: second} = context
+    view = save(conn, first, %{name: "Humidity", area_id: "new", new_area: "Bathroom"})
+    assert_redirect(view, ~p"/")
+    [area] = Home.areas()
+
+    view = save(conn, second, %{name: "", area_id: area.id})
+    assert_redirect(view, ~p"/")
+
+    {:ok, view, _html} = live(conn, ~p"/")
+    assert has_element?(view, "#area-#{area.id} h2", "Bathroom")
+    assert has_element?(view, "#area-#{area.id} li", "Humidity")
+    assert has_element?(view, "#area-#{area.id} li", "Sensor T1")
+  end
+
+  test "asks for the name of a new area", %{conn: conn, first: first} do
+    view = save(conn, first, %{name: "", area_id: "new", new_area: " "})
+    assert has_element?(view, "#device-form", "can't be blank")
+    assert Home.areas() == []
+  end
+
+  test "rules show the area with the name", %{conn: conn, first: first} do
+    {:ok, area} = Home.add_area("Bathroom")
+    :ok = Home.describe(first, %{"area_id" => area.id})
+
+    {:ok, view, _html} = live(conn, ~p"/rules/new")
+    assert has_element?(view, "option", "Bathroom · Sensor T1 · Humidity")
+  end
+
+  test "renames an area, and deletes it without its devices", %{conn: conn, first: first} do
+    {:ok, area} = Home.add_area("Bath")
+    {:ok, _other} = Home.add_area("Garden")
+    :ok = Home.describe(first, %{"area_id" => area.id})
+
+    {:ok, view, _html} = live(conn, ~p"/areas/#{area.id}")
+    view |> form("#area-form", area: %{name: "Garden"}) |> render_submit()
+    assert has_element?(view, "#area-form", "has already been taken")
+    view |> form("#area-form", area: %{name: "Bathroom"}) |> render_submit()
+    assert_redirect(view, ~p"/")
+
+    {:ok, home, _html} = live(conn, ~p"/")
+    assert has_element?(home, "#area-#{area.id} h2", "Bathroom")
+
+    {:ok, view, _html} = live(conn, ~p"/areas/#{area.id}")
+    view |> element("#delete-area") |> render_click()
+    assert_redirect(view, ~p"/")
+
+    # The other page follows, and still shows an area without a device.
+    refute has_element?(home, "#area-#{area.id}")
+    assert has_element?(home, "#area-none li", "Sensor T1")
+    assert has_element?(home, "section", "No devices here.")
+  end
+
+  test "goes home when the device or area is gone", %{conn: conn} do
+    assert {:error, {:live_redirect, %{to: "/"}}} = live(conn, ~p"/devices/nope")
+    assert {:error, {:live_redirect, %{to: "/"}}} = live(conn, ~p"/areas/0")
+  end
+end

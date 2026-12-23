@@ -114,4 +114,72 @@ defmodule Huismus.HomeTest do
     Home.announce(@entry, %{uid: "t1", name: "T1", via: "hub", capabilities: []})
     assert %{id: ^id, status: :active} = device("T1")
   end
+
+  # The core outlives a test, but what a test saves does not: a uid of its own.
+  defp announce_new(name) do
+    uid = "u#{System.unique_integer([:positive])}"
+    Home.announce(@entry, %{uid: uid, name: name, capabilities: []})
+    Enum.find(Home.devices(), &(&1.uid == uid))
+  end
+
+  defp find(id), do: Enum.find(Home.devices(), &(&1.id == id))
+
+  test "the user's name and area stay when the integration announces the device again" do
+    %{id: id, uid: uid} = announce_new("Sensor T1")
+    assert %{name: "Sensor T1", area: nil} = find(id)
+
+    {:ok, area} = Home.add_area(" Bathroom ")
+    assert Home.describe(id, %{"name" => " Humidity ", "area_id" => area.id}) == :ok
+    assert_receive {:device_updated, ^id}
+
+    Home.announce(@entry, %{uid: uid, name: "Sensor T2", capabilities: []})
+
+    assert %{name: "Humidity", announced_name: "Sensor T2", area: %{name: "Bathroom"}} = find(id)
+    # What a start reads.
+    assert %{name: "Humidity", area_id: area_id} = Repo.get!(Home.Device, id)
+    assert area_id == area.id
+
+    # Without a name of the user's it follows the integration again.
+    assert Home.describe(id, %{"name" => " ", "area_id" => ""}) == :ok
+    assert %{name: "Sensor T2", area: nil} = find(id)
+  end
+
+  test "takes the name and area from the database at the first announcement" do
+    {:ok, area} = Home.add_area("Garden")
+    uid = "u#{System.unique_integer([:positive])}"
+    Repo.insert!(%Home.Device{entry: @entry, uid: uid, name: "Frost", area_id: area.id})
+
+    Home.announce(@entry, %{uid: uid, name: "Sensor", capabilities: []})
+    assert %{area: %{name: "Garden"}} = device("Frost")
+  end
+
+  test "a device follows its area when that is renamed or deleted" do
+    %{id: id} = announce_new("Sensor")
+    {:ok, area} = Home.add_area("Bath")
+    :ok = Home.describe(id, %{"area_id" => area.id})
+
+    assert Home.rename_area(area.id, "Bathroom") == :ok
+    assert_receive :areas_changed
+    assert %{area: %{name: "Bathroom"}} = find(id)
+
+    assert Home.delete_area(area.id) == :ok
+    assert %{area: nil} = find(id)
+    assert %{area_id: nil} = Repo.get!(Home.Device, id)
+    # Twice, from another page.
+    assert Home.delete_area(area.id) == :ok
+    assert {:error, :unknown_area} = Home.rename_area(area.id, "Bath")
+    assert {:error, _changeset} = Home.describe(id, %{"area_id" => area.id})
+  end
+
+  test "an area has a name that no other area has" do
+    {:ok, garden} = Home.add_area("garden")
+    {:ok, bathroom} = Home.add_area("Bathroom")
+    assert Home.add_area("garden") == {:ok, garden}
+    assert Enum.map(Home.areas(), & &1.name) == ["Bathroom", "garden"]
+
+    assert {:error, _changeset} = Home.rename_area(bathroom.id, "garden")
+    assert {:error, _changeset} = Home.add_area(" ")
+    assert {:error, _changeset} = Home.add_area(nil)
+    assert Home.describe("nope", %{"name" => "X"}) == {:error, :unknown_device}
+  end
 end

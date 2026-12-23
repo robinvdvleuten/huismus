@@ -16,9 +16,11 @@ Works now, through two integrations:
 Huismus also shows the Itho to Apple Home, as a Matter bridge. Without an Itho, it runs
 without that integration and the bridge.
 
-The home page shows the devices; the [Rules](#rules) page sets them by itself, such as the
-fan when the bathroom is humid; the Integrations page shows each integration's status,
-such as pairing for Matter and whether the Itho add-on is online.
+The home page shows the devices by area. The pencil next to a device gives it a name of
+your own and an area, such as a bathroom or the garden; other apps keep their own names.
+The [Rules](#rules) page sets devices by itself, such as the fan when the bathroom is
+humid; the Integrations page shows each integration's status, such as pairing for Matter
+and whether the Itho add-on is online.
 
 [docs/device-model.md](docs/device-model.md) describes the device model and the contract
 between the core and an integration.
