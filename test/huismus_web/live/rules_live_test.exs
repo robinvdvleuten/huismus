@@ -328,16 +328,16 @@ defmodule HuismusWeb.RulesLiveTest do
     assert has_element?(view, "#rule-preview", "Saving changes nothing now.")
     assert has_element?(view, "#rule-preview", "Fan now follows rule 1, line 1.")
 
-    # The smoke rule sets the curtain, but on the smoke. This one would make
-    # the curtain follow the fan, and the fan the curtain.
+    # The smoke rule sets the curtain, but on the smoke, so the fan can follow
+    # the curtain until the curtain follows the fan.
     put.(%{}, %{"of" => "#{context.curtain}/position"})
     put.(%{}, %{"than" => "50", "until" => "50"})
-    view |> form("#rule-form") |> render_submit()
-    assert [_, %{rule: json}] = Rules.list()
+    refute has_element?(view, "#rule-preview", "it could keep switching")
 
     fan_on = %{"of" => [context.fan, "fan_speed"], "than" => 0.5, "margin" => 0}
     set = %{context.curtain => %{"position" => 0}}
-    back = put_in(json, ["lines"], [%{"id" => "b", "if" => %{"above" => fan_on}, "set" => set}])
-    assert Rules.save(back) == {:error, :circle}
+    create([%{"id" => "b", "if" => %{"above" => fan_on}, "set" => set}], %{})
+    put.(%{}, %{})
+    assert has_element?(view, "#rule-preview", "it could keep switching")
   end
 end

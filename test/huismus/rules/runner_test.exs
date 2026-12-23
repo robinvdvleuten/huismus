@@ -379,8 +379,7 @@ defmodule Huismus.Rules.RunnerTest do
       assert_receive {:availability_changed, %{available: true}}
       refute_sent()
       assert [{"a", "already"}, _] = of(context.curtain)
-      assert %{devices: %{}} = memory = Rules.memory()
-      assert Enum.all?(memory.devices, fn {_id, wanted} -> wanted.done end)
+      assert [%{done: true}, %{done: true}] = Map.values(Rules.memory().devices)
     end
 
     test "gives one back to a lower rule, and only that one", context do
