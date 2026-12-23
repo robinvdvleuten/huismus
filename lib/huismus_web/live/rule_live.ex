@@ -48,6 +48,9 @@ defmodule HuismusWeb.RuleLive do
   def handle_event("change", %{"rule" => params}, socket),
     do: {:noreply, change(socket, &RuleDraft.merge(&1, params))}
 
+  def handle_event("recover", %{"rule" => params}, socket),
+    do: {:noreply, change(socket, fn _new -> RuleDraft.recover(params) end)}
+
   def handle_event("add_line", _params, socket),
     do: {:noreply, change(socket, &RuleDraft.add_line/1)}
 
@@ -159,8 +162,10 @@ defmodule HuismusWeb.RuleLive do
         id="rule-form"
         phx-change="change"
         phx-submit="save"
+        phx-auto-recover="recover"
         class="space-y-6 [&_.fieldset]:mb-0"
       >
+        <input type="hidden" name="rule[draft]" value={RuleDraft.to_text(@draft)} />
         <p class="text-sm text-base-content/70">
           {gettext("Each device follows the first line that holds and sets it.")}
         </p>

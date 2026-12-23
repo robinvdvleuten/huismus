@@ -125,7 +125,14 @@ defmodule HuismusWeb.MatterLive do
         >
           Forget
         </.button>
-        <.button id="unpair" phx-click="unpair" disabled={@busy}>Unpair</.button>
+        <.button
+          id="unpair"
+          phx-click="unpair"
+          data-confirm="Unpair? Huismus then has none of the devices behind it, and rules cannot use them until you pair again."
+          disabled={@busy}
+        >
+          Unpair
+        </.button>
       </div>
       <p :if={@bridge && @bridge.fabrics == 0} id="bridge" class="text-sm">
         Add Huismus to Apple Home or another Matter app with setup code <strong class="font-mono">{@bridge.code}</strong>. The app warns that Huismus is not

@@ -56,6 +56,14 @@ defmodule HuismusWeb.RuleDraft do
   defp merge_each(items, changes),
     do: Enum.map(items, &Map.merge(&1, changes[&1["id"]] || %{}))
 
+  @doc """
+  The draft as text for a hidden input. After a reconnect the page starts
+  afresh, and `recover/1` makes the draft of what the form sends then.
+  """
+  def to_text(draft), do: Jason.encode!(draft)
+
+  def recover(%{"draft" => text} = params), do: text |> Jason.decode!() |> merge(params)
+
   @doc "Adds a line for the same devices as the last one."
   def add_line(draft) do
     settings =

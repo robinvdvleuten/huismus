@@ -307,6 +307,35 @@ defmodule HuismusWeb.RulesLiveTest do
              Rules.list()
   end
 
+  test "keeps what was filled in when the page starts afresh", context do
+    saved = create(context)
+    {:ok, view, _html} = live(context.conn, ~p"/rules/#{saved.id}")
+    view |> element("button", "Add line") |> render_click()
+    view |> element("#otherwise button", "Add device") |> render_click()
+    [added] = Regex.run(~r/id="line-(\w{10})"/, render(view), capture: :all_but_first)
+    view |> element("#line-#{added} button", "Move up") |> render_click()
+    [setting] = settings(view, added)
+
+    [draft] =
+      view
+      |> element("#rule-form input[name='rule[draft]']")
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.attribute("value")
+
+    # What was typed last may not have reached the page before.
+    typed = %{added => %{"settings" => %{setting => %{"value" => "35"}}}}
+    {:ok, view, _html} = live(context.conn, ~p"/rules/#{saved.id}")
+    refute has_element?(view, "#line-#{added}")
+
+    render_hook(view, "recover", %{"rule" => %{"draft" => draft, "lines" => typed}})
+
+    assert has_element?(view, "#line-#{added} legend", "Line 1")
+    assert has_element?(view, "#setting-#{setting} input[value='35']")
+    assert has_element?(view, "#line-a legend", "Line 2")
+    assert [_, _] = settings(view, "otherwise")
+  end
+
   test "says so when another rule decides, or the new one would go round", context do
     create_smoke(context)
     report("Bathroom", %{"smoke" => true})

@@ -18,7 +18,11 @@ defmodule HuismusWeb.AreaLive do
     end
   end
 
+  # Also what puts the name back after a reconnect.
   @impl true
+  def handle_event("change", %{"area" => params}, socket),
+    do: {:noreply, assign(socket, form: to_form(params, as: :area))}
+
   def handle_event("save", %{"area" => %{"name" => name} = params}, socket) do
     case Home.rename_area(socket.assigns.area.id, name) do
       :ok ->
@@ -42,7 +46,7 @@ defmodule HuismusWeb.AreaLive do
     ~H"""
     <Layouts.app flash={@flash}>
       <.header>{gettext("Change area")}</.header>
-      <.form for={@form} id="area-form" phx-submit="save" class="space-y-2">
+      <.form for={@form} id="area-form" phx-change="change" phx-submit="save" class="space-y-2">
         <.input
           field={@form[:name]}
           label={gettext("Name")}
