@@ -102,7 +102,7 @@ defmodule Huismus.Rules do
     # In a transaction, so that two rules saved at once see each other.
     result =
       Repo.transact(fn ->
-        with {:ok, _rule} <- check(saved, json) do
+        with :ok <- check(saved, json) do
           position = saved.position || (Repo.aggregate(SavedRule, :max, :position) || 0) + 1
 
           saved
@@ -114,13 +114,12 @@ defmodule Huismus.Rules do
     changed(result)
   end
 
-  @doc "The rule in `json` when it could be saved as `saved`, or what is wrong with it."
+  @doc "Whether the rule in `json` could be saved as `saved`: `:ok`, or what is wrong with it."
   def check(%SavedRule{} = saved, json) do
     others = for %{id: id} = other when id != saved.id <- list(), do: Rule.parse(other.rule)
 
     with {:ok, rule} <- Rule.parse(json),
-         :ok <- Check.check(rule, Home.devices(), for({:ok, other} <- others, do: other)),
-         do: {:ok, rule}
+         do: Check.check(rule, Home.devices(), for({:ok, other} <- others, do: other))
   end
 
   @doc "Turns a rule on or off. Turned on, it starts afresh."

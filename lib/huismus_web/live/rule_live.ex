@@ -102,7 +102,7 @@ defmodule HuismusWeb.RuleLive do
     saved = saved(assigns.id)
 
     with {:ok, json} <- RuleDraft.to_json(assigns.draft, capabilities),
-         {:ok, _rule} <- Rules.check(saved, json) do
+         :ok <- Rules.check(saved, json) do
       list = Rules.list()
       draft = %{saved | rule: json}
 
