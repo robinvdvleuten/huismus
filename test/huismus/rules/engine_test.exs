@@ -579,7 +579,7 @@ defmodule Huismus.Rules.EngineTest do
     later = world.(DateTime.add(@midnight, 3, :minute), 0.65)
     memory = Engine.decide([{1, rule}], memory, later)
 
-    assert Engine.explain(hd(rule.lines), memory.lines[{1, "a"}], later) == [
+    assert Engine.explain(1, hd(rule.lines), memory, later) == [
              %{if: @humid, holds: true, since: nil},
              %{if: lasts, holds: false, since: @midnight},
              %{if: {:is, {"gone", "smoke"}, true}, holds: :unknown, since: nil}

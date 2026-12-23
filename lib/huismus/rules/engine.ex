@@ -75,19 +75,30 @@ defmodule Huismus.Rules.Engine do
   def known(world, memory),
     do: %{world | values: Map.merge(Map.new(memory.alarms, &{&1, true}), world.values)}
 
-  # Every otherwise comes after every line, so that one does not keep the
-  # rules below it from their turn.
-  defp winner(device, rules, lines) do
-    held =
+  @doc """
+  Everything in `rules` that can decide on `device`, in the order in which it
+  gets its turn, as `[{by, condition, set}]`. The condition of an otherwise is
+  `:otherwise`.
+
+  Every otherwise comes after every line, so that one does not keep the rules
+  below it from their turn.
+  """
+  def turns(rules, device) do
+    lines =
       for {rule_id, rule} <- rules,
           line <- rule.lines,
-          lines[{rule_id, line.id}].holds,
-          do: {{rule_id, line.id}, line.set}
+          do: {{rule_id, line.id}, line.if, line.set[device]}
 
-    otherwise = for {rule_id, rule} <- rules, do: {{rule_id, :otherwise}, rule.otherwise}
+    otherwise =
+      for {rule_id, rule} <- rules,
+          do: {{rule_id, :otherwise}, :otherwise, rule.otherwise[device]}
 
-    Enum.find_value(held ++ otherwise, {nil, nil}, fn {by, set} ->
-      if set[device], do: {by, set[device]}
+    for {_by, _condition, set} = turn when set != nil <- lines ++ otherwise, do: turn
+  end
+
+  defp winner(device, rules, lines) do
+    Enum.find_value(turns(rules, device), {nil, nil}, fn {by, condition, set} ->
+      if condition == :otherwise or lines[by].holds, do: {by, set}
     end)
   end
 
@@ -101,22 +112,26 @@ defmodule Huismus.Rules.Engine do
   def again(memory, device), do: %{memory | devices: Map.delete(memory.devices, device)}
 
   @doc """
-  Why a line holds or not: the outcome of each of its conditions, true,
-  false or :unknown, with for a `lasts` since when it counts. `remembered` is
-  what `decide/3` returned for the line in this same `world`, or nil for one
-  of a rule that is off. Give the world of `known/2`.
+  Why the `line` of a rule holds or not: the outcome of each of its
+  conditions, true, false or :unknown, with for a `lasts` since when it
+  counts. `memory` is what `decide/3` returned for this same `world`. It has
+  nothing of a rule that is off.
   """
-  def explain(line, nil, world), do: explain(line, %{seen: %{}}, world)
+  def explain(rule_id, line, memory, world) do
+    world = known(world, memory)
+    seen = if remembered = memory.lines[{rule_id, line.id}], do: remembered.seen, else: %{}
 
-  def explain(%{if: {name, conditions}}, remembered, world) when name in [:all, :any] do
-    for {condition, index} <- Enum.with_index(conditions),
-        do: explain(condition, [index], remembered.seen, world)
+    case line.if do
+      {name, conditions} when name in [:all, :any] ->
+        for {condition, index} <- Enum.with_index(conditions),
+            do: outcome(condition, [index], seen, world)
+
+      condition ->
+        [outcome(condition, [], seen, world)]
+    end
   end
 
-  def explain(%{if: condition}, remembered, world),
-    do: [explain(condition, [], remembered.seen, world)]
-
-  defp explain(condition, place, seen, world) do
+  defp outcome(condition, place, seen, world) do
     {holds, seen} = eval(condition, place, seen, world)
     since = if match?({:lasts, _minutes, _condition}, condition), do: seen[place]
     %{if: condition, holds: holds, since: since}

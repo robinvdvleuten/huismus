@@ -42,7 +42,7 @@ defmodule HuismusWeb.RuleComponents do
         <p class="text-base-content/70">{number}. {joined(line.if)}</p>
         <ul class="mt-1 space-y-1">
           <li
-            :for={why <- Engine.explain(line, @memory.lines[{@rule_id, line.id}], @known)}
+            :for={why <- Engine.explain(@rule_id, line, @memory, @world)}
             class="flex gap-2"
           >
             <.holds :if={@on} holds={why.holds} />
@@ -161,14 +161,11 @@ defmodule HuismusWeb.RuleComponents do
 
   # What always decides on `device` before the line `by` can, or nil.
   defp same_before(device, by, rules) do
-    lines =
-      for {id, %{on: true} = item} <- Enum.sort_by(rules, fn {_id, item} -> item.number end),
-          line <- item.rule.lines ++ [%{id: :otherwise, if: :otherwise, set: item.rule.otherwise}],
-          line.set[device],
-          do: {{id, line.id}, line.if}
+    by_number = Enum.sort_by(rules, fn {_id, item} -> item.number end)
+    turns = Engine.turns(for({id, %{on: true, rule: rule}} <- by_number, do: {id, rule}), device)
 
-    with {_by, condition} <- List.keyfind(lines, by, 0),
-         {first, _condition} when first != by <- List.keyfind(lines, condition, 1),
+    with {_by, condition, _set} <- List.keyfind(turns, by, 0),
+         {first, _condition, _set} when first != by <- List.keyfind(turns, condition, 1),
          do: first,
          else: (_ -> nil)
   end
