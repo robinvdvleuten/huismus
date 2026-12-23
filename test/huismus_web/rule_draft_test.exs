@@ -138,6 +138,27 @@ defmodule HuismusWeb.RuleDraftTest do
     assert draft |> put.("time") |> put.("bath/humidity") == draft
   end
 
+  test "compares with a fixed value again when the other has another unit" do
+    condition = %{"above" => above(%{"of" => ["living", "humidity"], "plus" => 0})}
+    {:ok, draft} = draft(json([line("a", condition, 0.8)]))
+    %{"lines" => [%{"conditions" => [%{"id" => id}]}]} = draft
+
+    than = fn of ->
+      changes = %{"of" => of, "than" => "20", "until" => "10"}
+      params = %{"lines" => %{"a" => %{"conditions" => %{id => changes}}}}
+
+      {:ok, %{"lines" => [%{"if" => %{"above" => above}}]}} =
+        draft |> RuleDraft.merge(params) |> RuleDraft.to_json(@capabilities)
+
+      above["than"]
+    end
+
+    assert %{"of" => ["living", "humidity"]} = than.("bath/humidity")
+    assert than.("living/temperature") == 20.0
+    # Nor with itself.
+    assert than.("living/humidity") == 0.2
+  end
+
   test "leaves a device that is gone to be chosen again" do
     json = json([line("a", %{"above" => above(0.7)}, 0.8)])
     {:ok, rule} = Rule.parse(json)

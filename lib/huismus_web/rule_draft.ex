@@ -120,19 +120,40 @@ defmodule HuismusWeb.RuleDraft do
   @doc "The capability an input chose, or nil."
   def chosen(text, capabilities), do: capabilities[of(text)]
 
+  @doc """
+  What the condition compares with, or "" for a fixed value. A comparison that
+  was chosen before stays in the draft, but does not count for a capability in
+  another unit.
+  """
+  def other(condition, capabilities) do
+    case {chosen(condition["of"], capabilities), chosen(condition["other"], capabilities)} do
+      {%{kind: kind}, %{kind: other}} ->
+        if comparable?(kind, other) and condition["other"] != condition["of"],
+          do: condition["other"],
+          else: ""
+
+      _not_chosen_or_gone ->
+        condition["other"]
+    end
+  end
+
+  @doc "Whether two kinds are measured in the same unit."
+  def comparable?(kind, other), do: other.type == :number and other.unit == kind.unit
+
   @doc "A capability as the value of an option."
   def option({device_id, key}), do: "#{device_id}/#{key}"
 
-  defp of(text), do: text |> String.split("/", parts: 2) |> List.to_tuple()
+  @doc "The capability of an option, as `{device_id, key}`."
+  def of(text), do: text |> String.split("/", parts: 2) |> List.to_tuple()
 
   @doc """
   The draft as the JSON of a rule, or `{:error, :incomplete}`, or an error
-  with the number of its line: `{:until, number}` when it would end before it
-  starts, `{:twice, number}` when it sets one thing twice.
+  with the number of its line, or `:otherwise`: `{:until, number}` when it would
+  end before it starts, `{:twice, number}` when it sets one thing twice.
   """
   def to_json(draft, capabilities) do
     with {:ok, lines} <- lines(draft["lines"], capabilities),
-         {:ok, otherwise} <- settings(draft["otherwise"], nil, capabilities) do
+         {:ok, otherwise} <- settings(draft["otherwise"], :otherwise, capabilities) do
       json = %{"version" => 1, "kind" => "while", "lines" => lines}
       {:ok, if(otherwise == %{}, do: json, else: Map.put(json, "otherwise", otherwise))}
     end
@@ -210,7 +231,7 @@ defmodule HuismusWeb.RuleDraft do
   defp threshold(condition, kind, number, capabilities) do
     with {:ok, than} <- read(kind, condition["than"]),
          {:ok, until} <- read(kind, condition["until"]),
-         {:ok, than_json} <- than(condition["other"], than, capabilities) do
+         {:ok, than_json} <- than(other(condition, capabilities), than, capabilities) do
       name = if condition["compare"] == "below", do: "below", else: "above"
       margin = Float.round(if(name == "above", do: than - until, else: until - than), 6)
       json = %{"of" => pair(condition["of"]), "than" => than_json, "margin" => margin}

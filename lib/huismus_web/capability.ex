@@ -9,20 +9,27 @@ defmodule HuismusWeb.Capability do
   Every capability of `devices` by `{device_id, key}`, with the name of its
   `device` and area, its `kind`, `value` and `name`. Two of one device that share
   a name, such as the fan speed that is set and the one that is measured, get
-  their unit.
+  their unit. The `option` is its name within its `area`, and has the area only
+  when another device has the same name.
   """
   def index(devices) do
+    names = Enum.frequencies_by(devices, &device_name/1)
+
     for device <- devices, capability <- device.capabilities, into: %{} do
       name = name(capability.kind)
       same = Enum.count(device.capabilities, &(name(&1.kind) == name))
       unit = unit(capability.kind)
+      name = if same > 1 and unit, do: "#{name} (#{unit})", else: name
+      alone? = names[device_name(device)] == 1
 
       {{device.id, capability.key},
        %{
          device: place_name(device),
          kind: capability.kind,
          value: capability.state.value,
-         name: if(same > 1 and unit, do: "#{name} (#{unit})", else: name)
+         name: name,
+         area: device.area && device.area.name,
+         option: "#{if alone?, do: device_name(device), else: place_name(device)} · #{name}"
        }}
     end
   end

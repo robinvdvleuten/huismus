@@ -50,10 +50,7 @@ defmodule HuismusWeb.RuleComponents do
             <span>
               {condition_text(why.if, @capabilities)}
               <span class="whitespace-nowrap text-base-content/70">
-                ({now_text(why.if, @known, @capabilities)}<span :if={why.since}>, {gettext(
-                  "since %{time}",
-                  time: Clock.local(why.since)
-                )}</span>)
+                ({now_text(why.if, @known, @capabilities)}{since_text(why)})
               </span>
             </span>
           </li>
@@ -95,9 +92,9 @@ defmodule HuismusWeb.RuleComponents do
 
   slot :inner_block, required: true
 
-  defp warning(assigns) do
+  def warning(assigns) do
     ~H"""
-    <p class="mt-1 flex gap-2">
+    <p class="mt-1 flex gap-2 text-sm">
       <.icon name="hero-exclamation-triangle-mini" class="mt-0.5 size-4 flex-none text-warning" />
       <span>{render_slot(@inner_block)}</span>
     </p>
@@ -120,30 +117,71 @@ defmodule HuismusWeb.RuleComponents do
             do: set_text(device, values, @capabilities),
             else: values_text(device, values, @capabilities)}
         </strong>
-        <%= cond do %>
-          <% before = same_before(device, @by, @rules) -> %>
-            <.warning>
-              {gettext("Never has its turn: %{line} comes first at the same times.",
-                line: by_text(before, elem(@by, 0), @rules)
-              )}
-            </.warning>
-          <% wins?(@memory, device, @by) -> %>
-            <span class="badge badge-neutral badge-sm ml-1">{gettext("Decides")}</span>
-          <% @memory.lines[@by][:holds] == true -> %>
-            <span class="ml-1 text-base-content/70">
-              {gettext("but %{line} comes first",
-                line: by_text(@memory.devices[device].by, elem(@by, 0), @rules)
-              )}
-            </span>
-          <% true -> %>
-        <% end %>
+        <.turn device={device} by={@by} rules={@rules} memory={@memory} />
       </li>
     </ul>
     """
   end
 
+  attr :device, :string, required: true
+  attr :by, :any, required: true, doc: "the line, as `{rule_id, line_id}`"
+  attr :rules, :map, required: true
+  attr :memory, :map, required: true
+
+  @doc "Whether the line decides on the device now, or which line comes first."
+  def turn(assigns) do
+    ~H"""
+    <%= cond do %>
+      <% before = same_before(@device, @by, @rules) -> %>
+        <.warning>
+          {gettext("Never has its turn: %{line} comes first at the same times.",
+            line: by_text(before, elem(@by, 0), @rules)
+          )}
+        </.warning>
+      <% wins?(@memory, @device, @by) -> %>
+        <span class="badge badge-neutral badge-sm ml-1">{gettext("Decides")}</span>
+      <% @memory.lines[@by][:holds] == true -> %>
+        <span class="ml-1 text-base-content/70">
+          {gettext("but %{line} comes first",
+            line: by_text(@memory.devices[@device].by, elem(@by, 0), @rules)
+          )}
+        </span>
+      <% true -> %>
+    <% end %>
+    """
+  end
+
   defp by_name(set, capabilities),
     do: Enum.sort_by(set, fn {device, _values} -> device_text(device, capabilities) end)
+
+  attr :of, :any, required: true, doc: "what the condition reads, or \"time\""
+  attr :why, :map, default: nil, doc: "its outcome from `Engine.explain/4`, when that is known"
+  attr :world, :map, required: true
+  attr :capabilities, :map, required: true
+
+  @doc "What a condition reads now, and whether it holds."
+  def now(assigns) do
+    condition =
+      case assigns do
+        %{why: %{if: condition}} -> condition
+        %{of: "time"} -> {:between, nil, nil}
+        %{of: of} -> {:is, of, nil}
+      end
+
+    assigns = assign(assigns, :condition, condition)
+
+    ~H"""
+    <p class="flex gap-2 text-base-content/70">
+      <.holds :if={@why} holds={@why.holds} />
+      {now_text(@condition, @world, @capabilities)}{since_text(@why)}
+    </p>
+    """
+  end
+
+  defp since_text(%{since: since}) when since != nil,
+    do: ", " <> gettext("since %{time}", time: Clock.local(since))
+
+  defp since_text(_why), do: nil
 
   attr :holds, :any, required: true
 

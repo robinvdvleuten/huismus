@@ -256,7 +256,7 @@ defmodule HuismusWeb.RulesLiveTest do
     [_, second] = settings(view, line)
     setting.(second, %{"of" => "#{context.fan}/fan_speed"})
     setting.(second, %{"value" => "10"})
-    assert has_element?(view, "#rule-preview", "Line 1 sets the same thing twice.")
+    assert has_element?(view, "#rule-preview", "Line 1: The same thing is set twice.")
     setting.(second, %{"of" => "#{context.curtain}/position"})
 
     view |> element("#otherwise button", "Add device") |> render_click()
@@ -327,6 +327,49 @@ defmodule HuismusWeb.RulesLiveTest do
 
     assert [%{rule: %{"lines" => [%{"id" => ^added, "if" => %{"is" => _}}, %{"id" => "a"}]}}] =
              Rules.list()
+  end
+
+  test "says at each part of the form what it does now", context do
+    %{id: low} = create(context)
+    %{id: id} = create_smoke(context)
+    report("Bathroom", %{"humidity" => 0.8, "smoke" => true})
+
+    {:ok, view, _html} = live(context.conn, ~p"/rules/#{id}")
+    assert has_element?(view, "#line-s [id^=condition]", ~r/Holds:\s+now: Smoke/)
+    assert has_element?(view, "#line-s [id^=setting]:has(.badge)", "Decides")
+    assert has_element?(view, "#line-s [id^=setting]", "but rule 1, line 1 comes first")
+
+    # What is still to be filled in keeps no other part from saying what it reads.
+    view |> element("#line-s button", "Add condition") |> render_click()
+    assert has_element?(view, "#line-s [id^=condition]", "now: Smoke")
+    refute has_element?(view, "#line-s", "Holds:")
+
+    {:ok, view, _html} = live(context.conn, ~p"/rules/#{low}")
+    [_, condition] = ids(view)
+    lines = %{"a" => %{"conditions" => %{condition => %{"until" => "90"}}}}
+    view |> form("#rule-form", rule: %{"lines" => lines}) |> render_change()
+    assert has_element?(view, "#line-a", "It would end before it starts.")
+    assert has_element?(view, "#rule-error", "Line 1: It would end before it starts.")
+    refute has_element?(view, "#rule-error[role=alert]")
+    view |> form("#rule-form") |> render_submit()
+    assert has_element?(view, "#rule-error[role=alert]")
+  end
+
+  test "groups what can be chosen by area", context do
+    # A new one, as Home remembers a device longer than the database of a test.
+    uid = "upstairs-#{System.unique_integer([:positive])}"
+    Home.announce(@entry, %{uid: uid, name: "Fan", capabilities: [%{key: "h", kind: "humidity"}]})
+    {:ok, area} = Home.add_area("Upstairs")
+    :ok = Home.describe(id(uid), %{"area_id" => area.id})
+    {:ok, view, _html} = live(context.conn, ~p"/rules/new")
+
+    # Another device has this name too, so here it has its area.
+    group = "#line-#{hd(ids(view))} [id^=condition] optgroup[label=Upstairs] option"
+    assert has_element?(view, group, "Upstairs · Fan · Humidity")
+    assert has_element?(view, "[id^=condition] optgroup[label='No area'] option", "Curtain · ")
+    # No groups when nothing in the list has an area.
+    assert has_element?(view, "[id^=setting] option", "Curtain · ")
+    refute has_element?(view, "[id^=setting] optgroup")
   end
 
   test "keeps what was filled in when the page starts afresh", context do
