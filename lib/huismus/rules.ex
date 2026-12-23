@@ -93,15 +93,12 @@ defmodule Huismus.Rules do
   end
 
   @doc """
-  Saves a new rule after the others, given as decoded JSON, or says what is
-  wrong with it: an error of `Huismus.Rules.Rule.parse/1` or `Huismus.Rules.Check.check/3`.
+  Changes `saved` to the rule in `json`, or saves a new one after the others.
+  What the engine remembers of lines that stay the same is kept. Or it says
+  what is wrong with the rule: an error of `Huismus.Rules.Rule.parse/1` or
+  `Huismus.Rules.Check.check/3`.
   """
-  def create(json), do: save(%SavedRule{}, json)
-
-  @doc "Changes a rule. What it remembers of lines that stay the same is kept."
-  def update(%SavedRule{} = saved, json), do: save(saved, json)
-
-  defp save(saved, json) do
+  def save(saved \\ %SavedRule{}, json) do
     # In a transaction, so that two rules saved at once see each other.
     result =
       Repo.transact(fn ->

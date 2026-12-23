@@ -65,7 +65,7 @@ defmodule Huismus.Rules.RunnerTest do
       "otherwise" => fan(context, 0.2)
     }
 
-    {:ok, saved} = Rules.create(Map.merge(json, changes))
+    {:ok, saved} = Rules.save(Map.merge(json, changes))
     saved
   end
 
@@ -215,7 +215,7 @@ defmodule Huismus.Rules.RunnerTest do
     # Another value for the line that wins is set at once.
     rule = Repo.reload!(rule)
     json = put_in(rule.rule, ["lines", Access.at(0), "set", context.itho, "fan_speed"], 0.6)
-    {:ok, rule} = Rules.update(rule, json)
+    {:ok, rule} = Rules.save(rule, json)
     assert_sent(153)
     reports(context.addon, 153)
     await(context, [{"a", "set"}, {"a", "set"}])
@@ -418,7 +418,7 @@ defmodule Huismus.Rules.RunnerTest do
 
     Enum.reduce([0.1, 0.3, 0.5, 0.7, 0.9, 0.6], rule, fn speed, rule ->
       json = put_in(rule.rule, ["lines", Access.at(0), "set"], fan(context, speed))
-      {:ok, rule} = Rules.update(rule, json)
+      {:ok, rule} = Rules.save(rule, json)
       rule
     end)
 

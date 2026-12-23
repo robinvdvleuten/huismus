@@ -28,17 +28,18 @@ defmodule HuismusWeb.RuleLive do
   defp draft(nil), do: {:ok, RuleDraft.new()}
 
   defp draft(id) do
-    with %{rule: json} <- saved(id) || {:error, gettext("That rule is gone.")},
+    with %{rule: %{} = json} <- saved(id),
          {:ok, rule} <- Rule.parse(json),
          {:ok, draft} <- RuleDraft.from_rule(rule, Capability.index(Home.devices())) do
       {:ok, draft}
     else
-      {:error, message} when is_binary(message) -> {:error, message}
+      %SavedRule{} -> {:error, gettext("That rule is gone.")}
       _ -> {:error, gettext("That rule cannot be changed on this page.")}
     end
   end
 
-  defp saved(id), do: Enum.find(Rules.list(), &(to_string(&1.id) == id))
+  # A new rule, also when the one with this id was deleted meanwhile.
+  defp saved(id), do: Enum.find(Rules.list(), %SavedRule{}, &(to_string(&1.id) == id))
 
   @impl true
   def handle_info(_home_event, socket), do: {:noreply, load(socket)}
@@ -72,19 +73,13 @@ defmodule HuismusWeb.RuleLive do
   def handle_event("save", %{"rule" => params}, socket) do
     socket = change(socket, &RuleDraft.merge(&1, params))
 
-    # One that was deleted meanwhile is saved as a new one.
-    saved = saved(socket.assigns.id) || %SavedRule{}
-
     with {:ok, json} <- RuleDraft.to_json(socket.assigns.draft, socket.assigns.capabilities),
-         {:ok, _saved} <- save(saved, json) do
+         {:ok, _saved} <- Rules.save(saved(socket.assigns.id), json) do
       {:noreply, push_navigate(socket, to: ~p"/rules")}
     else
       {:error, reason} -> {:noreply, assign(socket, error: error_text(reason))}
     end
   end
-
-  defp save(%{id: nil}, json), do: Rules.create(json)
-  defp save(saved, json), do: Rules.update(saved, json)
 
   defp change(socket, fun),
     do: socket |> assign(draft: fun.(socket.assigns.draft), error: nil) |> load()
@@ -104,7 +99,7 @@ defmodule HuismusWeb.RuleLive do
   # What the rules would decide with this one as it is now, next to what they
   # decide already.
   defp preview(assigns, capabilities, world) do
-    saved = saved(assigns.id) || %SavedRule{id: :new}
+    saved = saved(assigns.id)
 
     with {:ok, json} <- RuleDraft.to_json(assigns.draft, capabilities),
          {:ok, _rule} <- Rules.check(saved, json) do
@@ -112,9 +107,9 @@ defmodule HuismusWeb.RuleLive do
       draft = %{saved | rule: json}
 
       changed =
-        if saved.id == :new,
-          do: list ++ [draft],
-          else: Enum.map(list, &if(&1.id == saved.id, do: draft, else: &1))
+        if saved.id,
+          do: Enum.map(list, &if(&1.id == saved.id, do: draft, else: &1)),
+          else: list ++ [draft]
 
       memory = Rules.memory()
 

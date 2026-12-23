@@ -46,12 +46,12 @@ defmodule Huismus.RulesTest do
     Rules.subscribe()
     json = rule(fan, "fan_speed", 0.8, above([fan, "humidity"], 0.7))
 
-    assert {:ok, saved} = Rules.create(json)
+    assert {:ok, saved} = Rules.save(json)
     assert_receive :rules_changed
     assert [%{rule: ^json, enabled: true}] = Rules.list()
 
     json = put_in(json, ["otherwise"], %{fan => %{"fan_speed" => 0.2}})
-    assert {:ok, saved} = Rules.update(saved, json)
+    assert {:ok, saved} = Rules.save(saved, json)
     assert {:ok, saved} = Rules.enable(saved, false)
     assert [%{rule: ^json, enabled: false}] = Rules.list()
 
@@ -83,7 +83,7 @@ defmodule Huismus.RulesTest do
            ), :other_unit},
           {rule(curtain, "position", 0, %{"after" => %{}}), {:unknown, "after"}}
         ],
-        do: assert(Rules.create(json) == {:error, reason})
+        do: assert(Rules.save(json) == {:error, reason})
 
     assert Rules.list() == []
   end
@@ -92,18 +92,18 @@ defmodule Huismus.RulesTest do
     humid = above([fan, "humidity"], 0.7)
     set = &%{fan => %{"fan_speed" => &1}, curtain => %{"position" => &2}}
 
-    assert Rules.create(rule([line("a", humid, set.(0.8, 1))])) == {:error, :out_of_range}
+    assert Rules.save(rule([line("a", humid, set.(0.8, 1))])) == {:error, :out_of_range}
     json = rule([line("a", humid, set.(0.8, 0.9))])
 
-    assert Rules.create(Map.put(json, "otherwise", %{fan => %{"fan_speed" => 2}})) ==
+    assert Rules.save(Map.put(json, "otherwise", %{fan => %{"fan_speed" => 2}})) ==
              {:error, :out_of_range}
 
-    assert {:ok, _} = Rules.create(json)
+    assert {:ok, _} = Rules.save(json)
   end
 
   test "keeps the rules in order, and moves one up", %{fan: fan} do
     humid = above([fan, "humidity"], 0.7)
-    create = fn speed -> Rules.create(rule(fan, "fan_speed", speed, humid)) end
+    create = fn speed -> Rules.save(rule(fan, "fan_speed", speed, humid)) end
     # All three set the same device; the order decides.
     [{:ok, a}, {:ok, b}, {:ok, c}] = Enum.map([0.1, 0.2, 0.3], create)
     ids = fn -> Enum.map(Rules.list(), & &1.id) end
@@ -136,21 +136,21 @@ defmodule Huismus.RulesTest do
       speed = [fan, "fan_speed"]
       position = [curtain, "position"]
 
-      assert Rules.create(rule([fan_on(speed, "a", fan)])) == {:error, :circle}
+      assert Rules.save(rule([fan_on(speed, "a", fan)])) == {:error, :circle}
 
       both = rule([fan_on(position, "a", fan), close_on(speed, "b", curtain)])
-      assert Rules.create(both) == {:error, :circle}
+      assert Rules.save(both) == {:error, :circle}
 
-      assert {:ok, saved} = Rules.create(rule([fan_on(position, "a", fan)]))
-      assert Rules.create(rule([close_on(speed, "a", curtain)])) == {:error, :circle}
+      assert {:ok, saved} = Rules.save(rule([fan_on(position, "a", fan)]))
+      assert Rules.save(rule([close_on(speed, "a", curtain)])) == {:error, :circle}
       # Changing a rule does not count what it was.
-      assert {:ok, _} = Rules.update(saved, rule([close_on(speed, "a", curtain)]))
+      assert {:ok, _} = Rules.save(saved, rule([close_on(speed, "a", curtain)]))
     end
 
     test "are not those of a device that another line reads", %{fan: fan, curtain: curtain} do
       humid = above([fan, "humidity"], 0.7)
       close = line("b", humid, %{curtain => %{"position" => 0}})
-      assert {:ok, _} = Rules.create(rule([fan_on([curtain, "position"], "a", fan), close]))
+      assert {:ok, _} = Rules.save(rule([fan_on([curtain, "position"], "a", fan), close]))
     end
   end
 
@@ -159,7 +159,7 @@ defmodule Huismus.RulesTest do
     Repo.insert!(%Rules.SavedRule{rule: later, position: 1})
 
     assert {:ok, _} =
-             Rules.create(rule(fan, "fan_speed", 0.8, above([fan, "humidity"], 0.7)))
+             Rules.save(rule(fan, "fan_speed", 0.8, above([fan, "humidity"], 0.7)))
 
     assert [%{rule: ^later}, _] = Rules.list()
   end

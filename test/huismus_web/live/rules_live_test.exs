@@ -39,7 +39,7 @@ defmodule HuismusWeb.RulesLiveTest do
 
   defp create(lines, otherwise) do
     json = %{"version" => 1, "kind" => "while", "lines" => lines}
-    {:ok, saved} = Rules.create(Map.merge(json, otherwise))
+    {:ok, saved} = Rules.save(Map.merge(json, otherwise))
     saved
   end
 
@@ -339,6 +339,6 @@ defmodule HuismusWeb.RulesLiveTest do
     fan_on = %{"of" => [context.fan, "fan_speed"], "than" => 0.5, "margin" => 0}
     set = %{context.curtain => %{"position" => 0}}
     back = put_in(json, ["lines"], [%{"id" => "b", "if" => %{"above" => fan_on}, "set" => set}])
-    assert Rules.create(back) == {:error, :circle}
+    assert Rules.save(back) == {:error, :circle}
   end
 end
