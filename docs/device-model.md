@@ -38,6 +38,7 @@ defaults; an integration lists its own kinds in its manifest (section 4).
 | `min`, `max`, `step` | Range of a number | `nil` |
 | `values` | Allowed values of an `:enum` | `nil` |
 | `settable` | Whether capabilities of this kind can be set, unless the capability says otherwise | `false` |
+| `latching` | An alarm that rules count as on until its device reports that it is off, also while the device is gone | `false` |
 | `state_class` | `:measurement`, `:total` or `:total_increasing`, for history later | `nil` |
 | `category` | `:default`, `:config` (a device setting) or `:diagnostic` (shown less prominently) | `:default` |
 | `sensitive` | Never log, broadcast or store the value in the clear **(not built yet)** | `false` |
@@ -211,11 +212,12 @@ The core broadcasts on the PubSub topic `"home"`, with its own device ids:
 {:availability_changed, %{device_id: id, available: boolean(), at: DateTime.t()}}
 {:device_updated, id}
 {:device_status_changed, %{device_id: id, status: :active | :missing | :removed}}
+:areas_changed
 ```
 
 `Home.devices/0` gives every device that is not removed, with its status,
 availability, and each capability with its key, its kind narrowed by the
-capability, and its state. The page renders
+capability, and its state, whose value is `nil` until the first report. The page renders
 devices from that alone, without code per kind or per integration.
 
 ## 5. The integrations
