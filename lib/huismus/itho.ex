@@ -185,7 +185,7 @@ defmodule Huismus.Itho do
 
     values =
       for {capability, field, conversion} <- @capabilities,
-          is_number(status[field]),
+          Map.has_key?(status, field),
           into: %{},
           do: {capability.key, convert(conversion, status[field])}
 
@@ -209,6 +209,8 @@ defmodule Huismus.Itho do
     end
   end
 
+  # Such as "not available", when the unit does not know it (any more).
+  defp convert(_conversion, value) when not is_number(value), do: nil
   defp convert(:as_is, value), do: value
   defp convert(:percent, value), do: Float.round(value / 100, 4)
   defp convert(:nonzero, value), do: value != 0

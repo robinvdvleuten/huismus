@@ -55,6 +55,24 @@ defmodule Huismus.IthoTest do
            }
   end
 
+  test "a value the unit no longer has becomes unknown" do
+    {:ok, addon} = connect()
+    disconnect_on_exit(addon)
+    # A unit of its own: Home keeps the values of the other tests' unit.
+    uid = "58:2A:BD:00:00:02"
+    deviceinfo = String.replace(@deviceinfo, "58:2A:BD:00:00:01", uid)
+    :ok = MqttX.Client.publish(addon, "itho/deviceinfo", deviceinfo)
+    :ok = MqttX.Client.publish(addon, "itho/ithostatus", @status)
+    assert_receive {:state_changed, %{key: "humidity", new: 0.482}}
+
+    gone =
+      String.replace(@status, ~s|"RelativeHumidity":48.2|, ~s|"RelativeHumidity":"not available"|)
+
+    :ok = MqttX.Client.publish(addon, "itho/ithostatus", gone)
+    assert_receive {:state_changed, %{key: "humidity", old: 0.482, new: nil}}
+    assert values(Enum.find(Home.devices(), &(&1.uid == uid)))["temperature"] == 21.4
+  end
+
   test "survives a payload that is not text" do
     {:ok, addon} = connect()
     disconnect_on_exit(addon)
