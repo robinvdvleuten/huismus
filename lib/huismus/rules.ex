@@ -11,6 +11,8 @@ defmodule Huismus.Rules do
 
   import Ecto.Query
 
+  require Logger
+
   alias Huismus.{Home, Repo}
   alias Huismus.Rules.{Check, Decision, Engine, Memory, Rule, SavedRule}
 
@@ -20,10 +22,12 @@ defmodule Huismus.Rules do
   # it rounds, and a curtain stops almost where it should.
   @tolerance 0.02
 
+  # Of each device.
+  @kept_decisions 50
+
   def subscribe, do: Phoenix.PubSub.subscribe(Huismus.PubSub, @topic)
 
-  @doc false
-  def broadcast(message), do: Phoenix.PubSub.broadcast(Huismus.PubSub, @topic, message)
+  defp broadcast(message), do: Phoenix.PubSub.broadcast(Huismus.PubSub, @topic, message)
 
   @doc "Every rule from the first to the last, also those that are off or cannot be read."
   def list, do: Repo.all(from(r in SavedRule, order_by: [r.position, r.id]))
@@ -41,6 +45,51 @@ defmodule Huismus.Rules do
       nil -> Engine.new()
       %{memory: memory} -> :erlang.binary_to_term(memory)
     end
+  end
+
+  @doc "Keeps what the engine remembers now, with the decisions it came to."
+  def decided(memory, decisions) do
+    write(memory, fn ->
+      for decision <- decisions do
+        Repo.insert!(decision)
+        of_device = from(d in Decision, where: d.device_id == ^decision.device_id)
+
+        kept =
+          from d in of_device, order_by: [desc: d.id], limit: @kept_decisions, select: d.id
+
+        Repo.delete_all(from(d in of_device, where: d.id not in subquery(kept)))
+      end
+    end)
+
+    if decisions != [], do: broadcast(:rules_ran)
+  end
+
+  @doc "Keeps what the engine remembers now, with how the latest decision on a device ended."
+  def finished(memory, device_id, result) do
+    write(memory, fn ->
+      latest = from(d in Decision, where: d.device_id == ^device_id, select: max(d.id))
+
+      Repo.update_all(
+        from(d in Decision, where: d.id in subquery(latest) and is_nil(d.result)),
+        set: [result: result]
+      )
+    end)
+
+    broadcast(:rules_ran)
+  end
+
+  # The memory together with what came of it, so that neither is without the
+  # other. Without the database, such as on a full disk, the rules go on; only
+  # a restart would then find them as they were before.
+  defp write(memory, fun) do
+    Repo.transact(fn ->
+      row = %Memory{id: 1, memory: :erlang.term_to_binary(memory)}
+      Repo.insert!(row, on_conflict: {:replace, [:memory]}, conflict_target: :id)
+      {:ok, fun.()}
+    end)
+  rescue
+    error in [Exqlite.Error, DBConnection.ConnectionError] ->
+      Logger.error("what the rules did could not be written: #{Exception.message(error)}")
   end
 
   @doc """
@@ -107,9 +156,6 @@ defmodule Huismus.Rules do
   end
 
   defp changed(error), do: error
-
-  @doc "Sets a device again, after it was changed by hand or did not answer."
-  defdelegate resume(device_id), to: Huismus.Rules.Runner
 
   @doc """
   What `Huismus.Rules.Engine` decides on. A device that cannot be reached

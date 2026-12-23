@@ -8,7 +8,7 @@ defmodule HuismusWeb.RulesLive do
   import HuismusWeb.RuleComponents
 
   alias Huismus.{Home, Rules}
-  alias Huismus.Rules.{Engine, Rule}
+  alias Huismus.Rules.{Decision, Engine, Rule, Runner}
   alias HuismusWeb.Capability
 
   # Times pass without an event.
@@ -59,7 +59,7 @@ defmodule HuismusWeb.RulesLive do
 
   @impl true
   def handle_event("resume", %{"device" => id}, socket) do
-    Rules.resume(id)
+    Runner.resume(id)
     {:noreply, socket}
   end
 
@@ -289,9 +289,11 @@ defmodule HuismusWeb.RulesLive do
         do: set_text(decision.device_id, decision.set, capabilities),
         else: "#{device_text(decision.device_id, capabilities)} · #{gettext("left as it is")}"
 
-    by = if decision.rule_id, do: {decision.rule_id, decision.line || :otherwise}
-
-    [what, by_text(by, rule_id, rules), decision.set && result_text(decision.result)]
+    [
+      what,
+      by_text(Decision.by(decision), rule_id, rules),
+      decision.set && result_text(decision.result)
+    ]
     |> Enum.filter(& &1)
     |> Enum.join(" · ")
   end

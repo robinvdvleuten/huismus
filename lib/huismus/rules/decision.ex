@@ -12,6 +12,8 @@ defmodule Huismus.Rules.Decision do
   """
   use Ecto.Schema
 
+  alias Huismus.Rules.{Engine, Rule}
+
   schema "device_decisions" do
     field :device_id, :string
     field :at, :utc_datetime
@@ -21,4 +23,36 @@ defmodule Huismus.Rules.Decision do
     field :values, :map
     field :result, :string
   end
+
+  @doc """
+  What `Huismus.Rules.Engine` decided on a device, with the `rules`, `memory`
+  and `world` of `Huismus.Rules.Engine.decide/3`.
+  """
+  def new(device_id, rules, memory, world) do
+    wanted = memory.devices[device_id]
+    {rule_id, line} = wanted.by || {nil, nil}
+    known = Engine.known(world, memory).values
+
+    values =
+      for {_rule_id, rule} <- rules,
+          line <- rule.lines,
+          is_map_key(line.set, device_id),
+          {id, key} = of <- Rule.reads(line.if),
+          reduce: %{},
+          do: (values -> put_in(values, [Access.key(id, %{}), key], known[of]))
+
+    %__MODULE__{
+      device_id: device_id,
+      at: DateTime.truncate(world.at, :second),
+      rule_id: rule_id,
+      line: if(line != :otherwise, do: line),
+      set: wanted.set,
+      values: values,
+      result: if(wanted.done, do: "left")
+    }
+  end
+
+  @doc "What decided, as `Huismus.Rules.Engine` names it."
+  def by(%__MODULE__{rule_id: nil}), do: nil
+  def by(%__MODULE__{} = decision), do: {decision.rule_id, decision.line || :otherwise}
 end

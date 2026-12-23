@@ -14,10 +14,8 @@ defmodule Huismus.Rules.Runner do
 
   require Logger
 
-  import Ecto.Query
-
-  alias Huismus.{Home, Repo, Rules}
-  alias Huismus.Rules.{Decision, Engine, Memory, Rule}
+  alias Huismus.{Home, Rules}
+  alias Huismus.Rules.{Decision, Engine, Rule}
 
   @tick_ms 10_000
   @retry_ms 60_000
@@ -27,9 +25,6 @@ defmodule Huismus.Rules.Runner do
   # reads, must not make a device switch all the time.
   @max_changes 5
   @changes_ms 60_000
-
-  # Of each device.
-  @kept_decisions 50
 
   @doc "Starts the runner. `:tick_ms`, `:retry_ms` and `:changes_ms` are for tests."
   def start_link(opts), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
@@ -148,9 +143,10 @@ defmodule Huismus.Rules.Runner do
         {id, Map.merge(delivery, fresh)}
       end)
 
-    known = Engine.known(world, memory)
-    decisions = for {id, _delivery} <- changed, do: decision(id, memory, state.rules, known)
-    if memory != state.memory, do: record(memory, decisions)
+    decisions =
+      for {id, _delivery} <- changed, do: Decision.new(id, state.rules, memory, world)
+
+    if memory != state.memory, do: Rules.decided(memory, decisions)
 
     deliveries = state.deliveries |> Map.merge(waiting) |> Map.merge(changed)
     %{state | memory: memory, deliveries: deliveries}
@@ -235,78 +231,8 @@ defmodule Huismus.Rules.Runner do
 
   defp finish(state, id, result) do
     memory = Engine.done(state.memory, id)
-
-    write(memory, fn ->
-      latest = from(d in Decision, where: d.device_id == ^id, select: max(d.id))
-
-      Repo.update_all(
-        from(d in Decision, where: d.id in subquery(latest) and is_nil(d.result)),
-        set: [result: result]
-      )
-    end)
-
-    Rules.broadcast(:rules_ran)
+    Rules.finished(memory, id, result)
     change_delivery(%{state | memory: memory}, id, &%{&1 | sent: nil})
-  end
-
-  defp decision(id, memory, rules, world) do
-    wanted = memory.devices[id]
-    {rule_id, line} = wanted.by || {nil, nil}
-
-    values =
-      for {_rule_id, rule} <- rules,
-          line <- rule.lines,
-          is_map_key(line.set, id),
-          {device_id, key} = of <- Rule.reads(line.if),
-          reduce: %{} do
-        values ->
-          Map.update(values, device_id, %{key => world.values[of]}, fn known ->
-            Map.put(known, key, world.values[of])
-          end)
-      end
-
-    %Decision{
-      device_id: id,
-      at: DateTime.truncate(world.at, :second),
-      rule_id: rule_id,
-      line: if(line != :otherwise, do: line),
-      set: wanted.set,
-      values: values,
-      result: if(wanted.done, do: "left")
-    }
-  end
-
-  defp record(memory, decisions) do
-    write(memory, fn ->
-      for decision <- decisions do
-        Repo.insert!(decision)
-        of_device = from(d in Decision, where: d.device_id == ^decision.device_id)
-
-        kept =
-          from d in of_device,
-            order_by: [desc: d.id],
-            limit: @kept_decisions,
-            select: d.id
-
-        Repo.delete_all(from(d in of_device, where: d.id not in subquery(kept)))
-      end
-    end)
-
-    if decisions != [], do: Rules.broadcast(:rules_ran)
-  end
-
-  # The memory together with what came of it, so that neither is without the
-  # other. Without the database, such as on a full disk, the rules go on; only
-  # a restart would then find them as they were before.
-  defp write(memory, fun) do
-    Repo.transact(fn ->
-      row = %Memory{id: 1, memory: :erlang.term_to_binary(memory)}
-      Repo.insert!(row, on_conflict: {:replace, [:memory]}, conflict_target: :id)
-      {:ok, fun.()}
-    end)
-  rescue
-    error in [Exqlite.Error, DBConnection.ConnectionError] ->
-      Logger.error("what the rules did could not be written: #{Exception.message(error)}")
   end
 
   defp now, do: System.monotonic_time(:millisecond)
