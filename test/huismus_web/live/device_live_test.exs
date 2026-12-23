@@ -31,11 +31,11 @@ defmodule HuismusWeb.DeviceLiveTest do
   test "gives a device a name and a new area, and another one the same area", context do
     %{conn: conn, first: first, second: second} = context
     view = save(conn, first, %{name: "Humidity", area_id: "new", new_area: "Bathroom"})
-    assert_redirect(view, ~p"/")
+    assert_redirect(view, ~p"/#device-#{first}")
     [area] = Home.areas()
 
     view = save(conn, second, %{name: "", area_id: area.id})
-    assert_redirect(view, ~p"/")
+    assert_redirect(view, ~p"/#device-#{second}")
 
     {:ok, view, _html} = live(conn, ~p"/")
     assert has_element?(view, "#area-#{area.id} h2", "Bathroom")
@@ -66,7 +66,7 @@ defmodule HuismusWeb.DeviceLiveTest do
     view |> form("#area-form", area: %{name: "Garden"}) |> render_submit()
     assert has_element?(view, "#area-form", "has already been taken")
     view |> form("#area-form", area: %{name: "Bathroom"}) |> render_submit()
-    assert_redirect(view, ~p"/")
+    assert_redirect(view, ~p"/#area-#{area.id}")
 
     {:ok, home, _html} = live(conn, ~p"/")
     assert has_element?(home, "#area-#{area.id} h2", "Bathroom")

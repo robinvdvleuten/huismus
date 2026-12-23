@@ -14,7 +14,8 @@ defmodule HuismusWeb.RuleLive do
   @impl true
   def mount(params, _session, socket) do
     if connected?(socket), do: Home.subscribe()
-    socket = assign(socket, id: params["id"], error: nil)
+    title = if params["id"], do: gettext("Change rule"), else: gettext("New rule")
+    socket = assign(socket, id: params["id"], error: nil, page_title: title)
 
     case draft(params["id"]) do
       {:ok, draft} ->
@@ -77,8 +78,8 @@ defmodule HuismusWeb.RuleLive do
     socket = change(socket, &RuleDraft.merge(&1, params))
 
     with {:ok, json} <- RuleDraft.to_json(socket.assigns.draft, socket.assigns.capabilities),
-         {:ok, _saved} <- Rules.save(saved(socket.assigns.id), json) do
-      {:noreply, push_navigate(socket, to: ~p"/rules")}
+         {:ok, saved} <- Rules.save(saved(socket.assigns.id), json) do
+      {:noreply, push_navigate(socket, to: ~p"/rules#rule-#{saved.id}")}
     else
       {:error, reason} -> {:noreply, assign(socket, error: error_text(reason))}
     end
@@ -156,8 +157,8 @@ defmodule HuismusWeb.RuleLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash}>
-      <.header>{if @id, do: gettext("Change rule"), else: gettext("New rule")}</.header>
+    <Layouts.app flash={@flash} page={:rules}>
+      <.header>{@page_title}</.header>
       <form
         id="rule-form"
         phx-change="change"
@@ -285,7 +286,10 @@ defmodule HuismusWeb.RuleLive do
         <p :if={@error} id="rule-error" role="alert" class="text-sm text-error">{@error}</p>
         <div class="flex gap-2">
           <.button variant="primary" phx-disable-with={gettext("Saving")}>{gettext("Save")}</.button>
-          <.button navigate={~p"/rules"} class="btn btn-ghost">{gettext("Cancel")}</.button>
+          <.button
+            navigate={if @id, do: ~p"/rules#rule-#{@id}", else: ~p"/rules"}
+            class="btn btn-ghost"
+          >{gettext("Cancel")}</.button>
         </div>
       </form>
     </Layouts.app>

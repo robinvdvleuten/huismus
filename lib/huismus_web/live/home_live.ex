@@ -18,7 +18,7 @@ defmodule HuismusWeb.HomeLive do
       Rules.subscribe()
     end
 
-    {:ok, load(socket)}
+    {:ok, socket |> assign(page_title: gettext("Devices")) |> load()}
   end
 
   @impl true
@@ -54,14 +54,15 @@ defmodule HuismusWeb.HomeLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash}>
+    <Layouts.app flash={@flash} page={:devices} wide>
+      <h1 class="text-lg font-semibold">{@page_title}</h1>
       <p :if={@groups == []} class="text-sm text-base-content/70">
         {gettext("No devices yet.")}
         <.link navigate={~p"/integrations"} class="link">{gettext("Add one under Integrations.")}</.link>
       </p>
       <section :if={@attention != []} id="attention" class="space-y-2" aria-live="polite">
         <h2 class="font-semibold">{gettext("Needs attention")}</h2>
-        <ul class="space-y-2">
+        <ul class="grid gap-2 md:grid-cols-2">
           <li :for={item <- @attention} id={"attention-#{item.device.id}"}>
             <.link
               navigate={~p"/devices/#{item.device.id}"}
@@ -88,63 +89,65 @@ defmodule HuismusWeb.HomeLive do
           </li>
         </ul>
       </section>
-      <section
-        :for={{area, devices} <- @groups}
-        id={"area-#{if area, do: area.id, else: "none"}"}
-        class="space-y-2"
-      >
-        <h2 class="font-semibold">
-          <.link :if={area} navigate={~p"/areas/#{area.id}"} class="flex items-center gap-1 py-1">
-            {area.name} <.icon name="hero-chevron-right-mini" class="size-5 opacity-70" />
-          </.link>
-          <span :if={!area}>{heading(@groups)}</span>
-        </h2>
-        <p :if={devices == []} class="text-sm text-base-content/70">
-          {gettext("No devices here.")}
-        </p>
-        <ul :if={devices != []} class="divide-y divide-base-300 rounded-box border border-base-300">
-          <li
-            :for={device <- devices}
-            id={"device-#{device.id}"}
-            class="space-y-1 p-3 text-sm"
-          >
-            <.link
-              navigate={~p"/devices/#{device.id}"}
-              class="flex items-center justify-between gap-2 text-base font-medium"
-            >
-              {Capability.device_name(device)}
-              <.icon name="hero-chevron-right-mini" class="size-5 flex-none opacity-70" />
+      <div class="gap-6 space-y-6 md:columns-2 xl:columns-3">
+        <section
+          :for={{area, devices} <- @groups}
+          id={"area-#{if area, do: area.id, else: "none"}"}
+          class="scroll-mt-4 break-inside-avoid space-y-2"
+        >
+          <h2 class="font-semibold">
+            <.link :if={area} navigate={~p"/areas/#{area.id}"} class="flex items-center gap-1 py-1">
+              {area.name} <.icon name="hero-chevron-right-mini" class="size-5 opacity-70" />
             </.link>
-            <.lost :if={!Home.reachable?(device)} device={device} />
-            <p :if={Home.reachable?(device)} class="text-base-content/70">
-              <span
-                :for={{capability, index} <- Enum.with_index(measured(device))}
-                id={"#{device.id}-#{capability.key}"}
-                class={Attention.alarm?(capability) && "font-semibold text-base-content"}
+            <span :if={!area}>{heading(@groups)}</span>
+          </h2>
+          <p :if={devices == []} class="text-sm text-base-content/70">
+            {gettext("No devices here.")}
+          </p>
+          <ul :if={devices != []} class="divide-y divide-base-300 rounded-box border border-base-300">
+            <li
+              :for={device <- devices}
+              id={"device-#{device.id}"}
+              class="scroll-mt-4 space-y-1 p-3 text-sm"
+            >
+              <.link
+                navigate={~p"/devices/#{device.id}"}
+                class="flex items-center justify-between gap-2 text-base font-medium"
               >
-                <span :if={index > 0} aria-hidden="true">·</span>
-                <.icon
-                  :if={Attention.alarm?(capability)}
-                  name="hero-bell-alert-mini"
-                  class="size-4 text-error"
-                />
-                {Capability.text(capability.kind, capability.state.value)}
-              </span>
-              <span :if={Enum.filter(device.capabilities, &Attention.important?/1) == []}>
-                {gettext("Connected")}
-              </span>
-            </p>
-            <.live_component
-              :for={capability <- Enum.filter(device.capabilities, &slider?/1)}
-              module={ControlComponent}
-              id={"#{device.id}-#{capability.key}"}
-              device={device}
-              capability={capability}
-              by={decided_text(device, @wanted[device.id], capability.key, @rules)}
-            />
-          </li>
-        </ul>
-      </section>
+                {Capability.device_name(device)}
+                <.icon name="hero-chevron-right-mini" class="size-5 flex-none opacity-70" />
+              </.link>
+              <.lost :if={!Home.reachable?(device)} device={device} />
+              <p :if={Home.reachable?(device)} class="text-base-content/70">
+                <span
+                  :for={{capability, index} <- Enum.with_index(measured(device))}
+                  id={"#{device.id}-#{capability.key}"}
+                  class={Attention.alarm?(capability) && "font-semibold text-base-content"}
+                >
+                  <span :if={index > 0} aria-hidden="true">·</span>
+                  <.icon
+                    :if={Attention.alarm?(capability)}
+                    name="hero-bell-alert-mini"
+                    class="size-4 text-error"
+                  />
+                  {Capability.text(capability.kind, capability.state.value)}
+                </span>
+                <span :if={Enum.filter(device.capabilities, &Attention.important?/1) == []}>
+                  {gettext("Connected")}
+                </span>
+              </p>
+              <.live_component
+                :for={capability <- Enum.filter(device.capabilities, &slider?/1)}
+                module={ControlComponent}
+                id={"#{device.id}-#{capability.key}"}
+                device={device}
+                capability={capability}
+                by={decided_text(device, @wanted[device.id], capability.key, @rules)}
+              />
+            </li>
+          </ul>
+        </section>
+      </div>
     </Layouts.app>
     """
   end

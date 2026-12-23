@@ -43,7 +43,7 @@ defmodule Huismus.Matter.BridgeTest do
     {:ok, _device} =
       Commissioner.commission({127, 0, 0, 1}, Bridge.port(), passcode, Fabric.new())
 
-    assert render(view) =~ "1 fabrics"
+    assert render(view) =~ "Huismus is in Apple Home or another Matter app."
     refute has_element?(view, "#bridge", "#{a}-#{b}-#{c}")
   end
 

@@ -23,7 +23,7 @@ defmodule Huismus.MatterTest do
     {:ok, view, _html} = live(conn, ~p"/")
 
     matter |> form("#pair-form", setup_code: code) |> render_submit()
-    assert render_async(matter, 10_000) =~ "Paired as node"
+    assert render_async(matter, 10_000) =~ "Paired. Its devices are under Devices."
 
     # A sensor outside a bridge: its measurements belong to the node.
     assert_receive {:state_changed, %{key: "humidity", new: 0.5, device_id: id}}, 5_000

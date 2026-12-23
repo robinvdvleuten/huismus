@@ -20,12 +20,19 @@ defmodule HuismusWeb.Layouts do
 
   ## Examples
 
-      <Layouts.app flash={@flash}>
+      <Layouts.app flash={@flash} page={:devices}>
         <h1>Content</h1>
       </Layouts.app>
 
   """
   attr :flash, :map, required: true, doc: "the map of flash messages"
+
+  attr :page, :atom,
+    required: true,
+    values: [:devices, :rules, :integrations],
+    doc: "where in the menu this page is"
+
+  attr :wide, :boolean, default: false, doc: "whether the page has columns"
 
   attr :current_scope, :map,
     default: nil,
@@ -36,22 +43,36 @@ defmodule HuismusWeb.Layouts do
   def app(assigns) do
     ~H"""
     <header class="navbar flex-wrap gap-x-4 px-4 sm:px-6 lg:px-8">
-      <div class="flex-1">
+      <div class="hidden flex-1 sm:block">
         <.link navigate={~p"/"} class="text-sm font-semibold">Huismus</.link>
       </div>
-      <nav class="flex flex-none items-center gap-4 text-sm">
-        <.link navigate={~p"/"}>{gettext("Devices")}</.link>
-        <.link navigate={~p"/rules"}>{gettext("Rules")}</.link>
-        <.link navigate={~p"/integrations"}>{gettext("Integrations")}</.link>
-        <.theme_toggle />
+      <nav class="flex flex-none items-center gap-6 text-sm">
+        <.link
+          :for={
+            {page, path, name} <- [
+              {:devices, ~p"/", gettext("Devices")},
+              {:rules, ~p"/rules", gettext("Rules")},
+              {:integrations, ~p"/integrations", gettext("Integrations")}
+            ]
+          }
+          navigate={path}
+          aria-current={page == @page && "page"}
+          class="border-b-2 border-transparent py-3 aria-[current=page]:border-current aria-[current=page]:font-semibold"
+        >
+          {name}
+        </.link>
       </nav>
     </header>
 
-    <main class="px-4 py-20 sm:px-6 lg:px-8">
-      <div class="mx-auto max-w-2xl space-y-4">
+    <main class="px-4 py-6 sm:px-6 lg:px-8">
+      <div class={["mx-auto space-y-6", if(@wide, do: "max-w-6xl", else: "max-w-2xl")]}>
         {render_slot(@inner_block)}
       </div>
     </main>
+
+    <footer class="flex justify-center px-4 py-6">
+      <.theme_toggle />
+    </footer>
 
     <.flash_group flash={@flash} />
     """
@@ -120,6 +141,7 @@ defmodule HuismusWeb.Layouts do
         class="flex p-2 cursor-pointer w-1/3"
         phx-click={JS.dispatch("phx:set-theme")}
         data-phx-theme="system"
+        aria-label={gettext("Colors of the system")}
       >
         <.icon name="hero-computer-desktop-micro" class="size-4 opacity-75 hover:opacity-100" />
       </button>
@@ -128,6 +150,7 @@ defmodule HuismusWeb.Layouts do
         class="flex p-2 cursor-pointer w-1/3"
         phx-click={JS.dispatch("phx:set-theme")}
         data-phx-theme="light"
+        aria-label={gettext("Light")}
       >
         <.icon name="hero-sun-micro" class="size-4 opacity-75 hover:opacity-100" />
       </button>
@@ -136,6 +159,7 @@ defmodule HuismusWeb.Layouts do
         class="flex p-2 cursor-pointer w-1/3"
         phx-click={JS.dispatch("phx:set-theme")}
         data-phx-theme="dark"
+        aria-label={gettext("Dark")}
       >
         <.icon name="hero-moon-micro" class="size-4 opacity-75 hover:opacity-100" />
       </button>

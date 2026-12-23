@@ -247,13 +247,12 @@ defmodule HuismusWeb.RulesLiveTest do
     assert Rules.list() == []
 
     view |> form("#rule-form") |> render_submit()
-    assert_redirect(view, ~p"/rules")
 
-    assert [%{rule: %{"lines" => [%{"id" => ^line, "set" => set}], "otherwise" => otherwise}}] =
-             Rules.list()
+    assert [%{id: id, rule: %{"lines" => [%{"id" => ^line, "set" => set}]} = rule}] = Rules.list()
+    assert_redirect(view, ~p"/rules#rule-#{id}")
 
     assert set == Map.put(fan(context, 0.8), context.curtain, %{"position" => 0.1})
-    assert otherwise == fan(context, 0.2)
+    assert rule["otherwise"] == fan(context, 0.2)
   end
 
   defp ids(view) do

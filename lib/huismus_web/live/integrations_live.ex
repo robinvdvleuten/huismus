@@ -10,13 +10,14 @@ defmodule HuismusWeb.IntegrationsLive do
   @impl true
   def mount(_params, _session, socket) do
     integrations = for integration <- Integration.all(), do: integration.manifest()
-    {:ok, assign(socket, integrations: integrations)}
+    {:ok, assign(socket, page_title: gettext("Integrations"), integrations: integrations)}
   end
 
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash}>
+    <Layouts.app flash={@flash} page={:integrations}>
+      <.header>{@page_title}</.header>
       <section :for={integration <- @integrations} class="space-y-3 pb-6">
         <h2 class="font-semibold">{integration.name}</h2>
         {if integration.section, do: live_render(@socket, integration.section, id: integration.id)}

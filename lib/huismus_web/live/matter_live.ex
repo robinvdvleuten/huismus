@@ -48,13 +48,14 @@ defmodule HuismusWeb.MatterLive do
 
     case result do
       {:ok, :ok} ->
-        {:noreply, put_flash(socket, :info, "Paired.")}
+        {:noreply, put_flash(socket, :info, gettext("Paired."))}
 
       {:ok, {:error, reason}} ->
         {:noreply, put_flash(socket, :error, pair_error(reason))}
 
       {:exit, reason} ->
-        {:noreply, put_flash(socket, :error, "Pairing failed: #{inspect(reason)}")}
+        {:noreply,
+         put_flash(socket, :error, gettext("Pairing failed: %{reason}", reason: inspect(reason)))}
     end
   end
 
@@ -63,7 +64,8 @@ defmodule HuismusWeb.MatterLive do
 
     case result do
       {:ok, :ok} ->
-        {:noreply, socket |> assign(unpair_failed: false) |> put_flash(:info, "Unpaired.")}
+        {:noreply,
+         socket |> assign(unpair_failed: false) |> put_flash(:info, gettext("Unpaired."))}
 
       failed ->
         reason = with {:ok, {:error, reason}} <- failed, do: reason
@@ -71,7 +73,12 @@ defmodule HuismusWeb.MatterLive do
         {:noreply,
          socket
          |> assign(unpair_failed: true)
-         |> put_flash(:error, "Could not reach the device to unpair: #{inspect(reason)}")}
+         |> put_flash(
+           :error,
+           gettext("Not unpaired, as the device cannot be reached: %{reason}",
+             reason: inspect(reason)
+           )
+         )}
     end
   end
 
@@ -88,11 +95,11 @@ defmodule HuismusWeb.MatterLive do
     end
   end
 
-  defp pair_error(:invalid_setup_code), do: "That is not a valid 11-digit setup code."
-  defp pair_error(:not_found), do: "No device in pairing mode found for that code."
-  defp pair_error(:confirmation_failed), do: "The device refused the code."
-  defp pair_error(:already_paired), do: "Huismus already has a paired device."
-  defp pair_error(reason), do: "Pairing failed: #{inspect(reason)}"
+  defp pair_error(:invalid_setup_code), do: gettext("That is not a valid 11-digit setup code.")
+  defp pair_error(:not_found), do: gettext("No device in pairing mode found for that code.")
+  defp pair_error(:confirmation_failed), do: gettext("The device refused the code.")
+  defp pair_error(:already_paired), do: gettext("Huismus already has a paired device.")
+  defp pair_error(reason), do: gettext("Pairing failed: %{reason}", reason: inspect(reason))
 
   @impl true
   def render(assigns) do
@@ -107,39 +114,49 @@ defmodule HuismusWeb.MatterLive do
             inputmode="numeric"
             autocomplete="off"
             placeholder="1234-567-8901"
-            aria-label="Setup code"
+            aria-label={gettext("Setup code")}
             required
           />
         </div>
         <.button variant="primary" disabled={@busy}>
-          {if @busy, do: "Pairing…", else: "Pair"}
+          {if @busy, do: gettext("Pairing…"), else: gettext("Pair")}
         </.button>
       </.form>
       <div :if={@device} class="flex items-center gap-2">
-        <span class="flex-1 text-sm">Paired as node {@device.node_id}.</span>
+        <span class="flex-1 text-sm">{gettext("Paired. Its devices are under Devices.")}</span>
         <.button
           :if={@unpair_failed}
           phx-click="forget"
-          data-confirm="Forget the device without telling it? Remove Huismus in the device's own app afterwards."
+          data-confirm={
+            gettext(
+              "Forget the device without telling it? Remove Huismus in the device's own app afterwards."
+            )
+          }
           disabled={@busy}
         >
-          Forget
+          {gettext("Forget")}
         </.button>
         <.button
           id="unpair"
           phx-click="unpair"
-          data-confirm="Unpair? Huismus then has none of the devices behind it, and rules cannot use them until you pair again."
+          data-confirm={
+            gettext(
+              "Unpair? Huismus then has none of the devices behind it, and rules cannot use them until you pair again."
+            )
+          }
           disabled={@busy}
         >
-          Unpair
+          {gettext("Unpair")}
         </.button>
       </div>
       <p :if={@bridge && @bridge.fabrics == 0} id="bridge" class="text-sm">
-        Add Huismus to Apple Home or another Matter app with setup code <strong class="font-mono">{@bridge.code}</strong>. The app warns that Huismus is not
-        certified; add it anyway.
+        {gettext("Add Huismus to Apple Home or another Matter app with this setup code:")}
+        <strong class="font-mono">{@bridge.code}</strong>. {gettext(
+          "The app warns that Huismus is not certified; add it anyway."
+        )}
       </p>
       <p :if={@bridge && @bridge.fabrics > 0} id="bridge" class="text-sm">
-        Huismus is in Matter apps ({@bridge.fabrics} fabrics; Apple Home adds two).
+        {gettext("Huismus is in Apple Home or another Matter app.")}
       </p>
     </section>
     """

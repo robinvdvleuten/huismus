@@ -3,6 +3,7 @@ defmodule HuismusWeb.DeviceLive do
   use HuismusWeb, :live_view
 
   alias Huismus.Home
+  alias HuismusWeb.Capability
 
   # The option of the select that shows the field for a new area.
   @new "new"
@@ -18,7 +19,9 @@ defmodule HuismusWeb.DeviceLive do
 
       device ->
         params = %{"name" => device.own_name, "area_id" => device.area && device.area.id}
-        {:ok, assign(socket, device: device, areas: Home.areas(), form: device_form(params))}
+        title = Capability.device_name(device)
+        form = device_form(params)
+        {:ok, assign(socket, page_title: title, device: device, areas: Home.areas(), form: form)}
     end
   end
 
@@ -32,7 +35,7 @@ defmodule HuismusWeb.DeviceLive do
     with {:ok, area_id} <- area_id(params),
          attrs = %{"name" => params["name"], "area_id" => area_id},
          :ok <- Home.describe(socket.assigns.device.id, attrs) do
-      {:noreply, push_navigate(socket, to: ~p"/")}
+      {:noreply, push_navigate(socket, to: ~p"/#device-#{socket.assigns.device.id}")}
     else
       {:error, :unknown_device} ->
         {:noreply, put_flash(socket, :error, gettext("That device is gone."))}
@@ -53,7 +56,7 @@ defmodule HuismusWeb.DeviceLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash}>
+    <Layouts.app flash={@flash} page={:devices}>
       <.header>
         {gettext("Change device")}
         <:subtitle>{@device.announced_name}</:subtitle>
@@ -84,7 +87,7 @@ defmodule HuismusWeb.DeviceLive do
         />
         <div class="flex gap-2 pt-2">
           <.button variant="primary" phx-disable-with={gettext("Saving")}>{gettext("Save")}</.button>
-          <.button navigate={~p"/"} class="btn btn-ghost">{gettext("Cancel")}</.button>
+          <.button navigate={~p"/#device-#{@device.id}"} class="btn btn-ghost">{gettext("Cancel")}</.button>
         </div>
       </.form>
     </Layouts.app>

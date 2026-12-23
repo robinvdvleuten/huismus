@@ -22,7 +22,7 @@ defmodule HuismusWeb.RulesLive do
       :timer.send_interval(@tick_ms, :tick)
     end
 
-    {:ok, socket |> load_decisions() |> load()}
+    {:ok, socket |> assign(page_title: gettext("Rules")) |> load_decisions() |> load()}
   end
 
   @impl true
@@ -76,9 +76,9 @@ defmodule HuismusWeb.RulesLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash}>
+    <Layouts.app flash={@flash} page={:rules}>
       <.header>
-        {gettext("Rules")}
+        {@page_title}
         <:subtitle>
           {gettext(
             "Each device follows the first line that holds and sets it, from the top rule down. An “otherwise” only counts when no line of any rule does."
@@ -100,7 +100,7 @@ defmodule HuismusWeb.RulesLive do
       <article
         :for={{saved, number} <- Enum.with_index(@saved, 1)}
         id={"rule-#{saved.id}"}
-        class="space-y-4 rounded-box border border-base-300 p-4"
+        class="scroll-mt-4 space-y-4 rounded-box border border-base-300 p-4"
       >
         <%= if item = @rules[saved.id] do %>
           <div class="flex items-start justify-between gap-4">

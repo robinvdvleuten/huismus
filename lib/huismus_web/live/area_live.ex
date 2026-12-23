@@ -14,7 +14,8 @@ defmodule HuismusWeb.AreaLive do
          |> push_navigate(to: ~p"/")}
 
       area ->
-        {:ok, assign(socket, area: area, form: to_form(%{"name" => area.name}, as: :area))}
+        form = to_form(%{"name" => area.name}, as: :area)
+        {:ok, assign(socket, page_title: area.name, area: area, form: form)}
     end
   end
 
@@ -26,7 +27,7 @@ defmodule HuismusWeb.AreaLive do
   def handle_event("save", %{"area" => %{"name" => name} = params}, socket) do
     case Home.rename_area(socket.assigns.area.id, name) do
       :ok ->
-        {:noreply, push_navigate(socket, to: ~p"/")}
+        {:noreply, push_navigate(socket, to: ~p"/#area-#{socket.assigns.area.id}")}
 
       {:error, :unknown_area} ->
         {:noreply, put_flash(socket, :error, gettext("That area is gone."))}
@@ -44,8 +45,8 @@ defmodule HuismusWeb.AreaLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash}>
-      <.header>{gettext("Change area")}</.header>
+    <Layouts.app flash={@flash} page={:devices}>
+      <.header>{@page_title}</.header>
       <.form for={@form} id="area-form" phx-change="change" phx-submit="save" class="space-y-2">
         <.input
           field={@form[:name]}
@@ -56,7 +57,7 @@ defmodule HuismusWeb.AreaLive do
         />
         <div class="flex gap-2 pt-2">
           <.button variant="primary" phx-disable-with={gettext("Saving")}>{gettext("Save")}</.button>
-          <.button navigate={~p"/"} class="btn btn-ghost">{gettext("Cancel")}</.button>
+          <.button navigate={~p"/#area-#{@area.id}"} class="btn btn-ghost">{gettext("Cancel")}</.button>
           <button
             type="button"
             id="delete-area"

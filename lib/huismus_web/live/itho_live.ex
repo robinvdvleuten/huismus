@@ -33,9 +33,9 @@ defmodule HuismusWeb.IthoLive do
     """
   end
 
-  defp online_label(true), do: gettext("Online")
-  defp online_label(false), do: gettext("Offline")
-  defp online_label(nil), do: gettext("Not seen yet")
+  defp online_label(true), do: gettext("Connected")
+  defp online_label(false), do: gettext("Cannot be reached")
+  defp online_label(nil), do: gettext("Not heard from yet")
 
   defp online_class(true), do: "badge-success"
   defp online_class(false), do: "badge-error"
