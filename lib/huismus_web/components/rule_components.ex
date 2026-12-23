@@ -6,7 +6,7 @@ defmodule HuismusWeb.RuleComponents do
   use HuismusWeb, :html
 
   alias Huismus.Rules.{Engine, Rule}
-  alias HuismusWeb.Capability
+  alias HuismusWeb.{Capability, Clock}
 
   @doc """
   The rules of `Huismus.Rules.list/0` that can be read, by id: the `rule`, its
@@ -51,7 +51,7 @@ defmodule HuismusWeb.RuleComponents do
               <span class="whitespace-nowrap text-base-content/70">
                 ({now_text(why.if, @known, @capabilities)}<span :if={why.since}>, {gettext(
                   "since %{time}",
-                  time: local_time(why.since)
+                  time: Clock.local(why.since)
                 )}</span>)
               </span>
             </span>
@@ -147,7 +147,7 @@ defmodule HuismusWeb.RuleComponents do
 
   defp unknown_note(%{unknown_since: since, holds: true}) when since != nil do
     gettext("A value is unknown, so this line keeps holding for ten minutes from %{time}.",
-      time: local_time(since)
+      time: Clock.local(since)
     )
   end
 
@@ -316,17 +316,4 @@ defmodule HuismusWeb.RuleComponents do
   defp read_text(value, capability), do: Capability.format(capability.kind, value)
 
   defp clock(time), do: Calendar.strftime(time, "%H:%M")
-
-  @doc "A moment on the clock on the wall, with its date when that is not today."
-  def local_time(datetime) do
-    local =
-      datetime
-      |> DateTime.to_naive()
-      |> NaiveDateTime.to_erl()
-      |> :calendar.universal_time_to_local_time()
-      |> NaiveDateTime.from_erl!()
-
-    today? = NaiveDateTime.to_date(local) == NaiveDateTime.to_date(NaiveDateTime.local_now())
-    Calendar.strftime(local, if(today?, do: "%H:%M", else: "%-d %b %H:%M"))
-  end
 end

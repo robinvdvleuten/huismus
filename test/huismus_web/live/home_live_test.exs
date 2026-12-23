@@ -21,47 +21,78 @@ defmodule HuismusWeb.HomeLiveTest do
     :ok = MqttX.Client.publish(addon, "itho/lwt", "online")
     Agent.update(Huismus.Itho, &%{&1 | speed: nil})
 
-    :ok =
-      MqttX.Client.publish(addon, "itho/deviceinfo", ~s|{"add-on_hwid":"58:2A:BD:00:00:02"}|)
+    # A unit of its own, as Home keeps what one had.
+    uid = "58:2A:BD:#{System.unique_integer([:positive])}"
+    :ok = MqttX.Client.publish(addon, "itho/deviceinfo", ~s|{"add-on_hwid":"#{uid}"}|)
 
     assert_receive {:device_updated, _id}
     # Another test's device may have been announced too.
-    %{id: id} = Enum.find(Home.devices(), &(&1.uid == "58:2A:BD:00:00:02"))
-    %{id: id}
+    %{id: id} = Enum.find(Home.devices(), &(&1.uid == uid))
+    %{id: id, addon: addon}
   end
 
-  test "sets the fan speed through the core", %{conn: conn, id: id} do
-    {:ok, view, _html} = live(conn, ~p"/")
+  defp set(view, id, value),
+    do: view |> form("##{id}-fan_speed-form", value: value) |> render_change()
 
-    view |> form("##{id}-fan_speed-form", value: "0.5") |> render_change()
+  test "sets the fan speed, and says where it is going until it is there", %{conn: conn, id: id} do
+    Huismus.Itho.record("itho/state", "51")
+    {:ok, view, _html} = live(conn, ~p"/")
+    assert has_element?(view, "##{id}-fan_speed-text", "Fan speed 20 %")
+
+    set(view, id, "0.5")
     assert_receive {:mqtt, "itho/cmd", ~s|{"speed":128}|}
+    assert has_element?(view, "##{id}-fan_speed-text", "Fan speed 20 %, going to 50 %")
+    assert has_element?(view, "##{id}-fan_speed-slider[value='0.5']")
+
+    Huismus.Itho.record("itho/state", "128")
+    assert has_element?(view, "##{id}-fan_speed-text", "Fan speed 50 %")
+    refute has_element?(view, "##{id}-fan_speed-text", "going to")
   end
 
-  test "says so when the device cannot be reached", %{conn: conn, id: id} do
+  test "goes back when the device does not take it", %{conn: conn, id: id, addon: addon} do
+    Huismus.Itho.record("itho/state", "51")
     {:ok, view, _html} = live(conn, ~p"/")
+    # Gone without the broker saying so yet.
+    MqttX.Client.unsubscribe(addon, "itho/cmd")
+
+    set(view, id, "0.5")
+    assert render_async(view) =~ "Not set: it cannot be reached."
+    assert has_element?(view, "##{id}-fan_speed-slider[value='0.2']")
+  end
+
+  test "does not show as current what an unreachable device had", %{conn: conn, id: id} do
+    Huismus.Itho.record("itho/state", "51")
+    Huismus.Itho.record("itho/ithostatus", ~s|{"Temperature":17.6}|)
+    {:ok, view, _html} = live(conn, ~p"/")
+    refute has_element?(view, "#attention-#{id}")
     Huismus.Itho.record("itho/lwt", "offline")
 
-    view |> form("##{id}-fan_speed-form", value: "0.5") |> render_change()
-    assert render_async(view) =~ "The device cannot be reached."
+    assert has_element?(view, "#device-#{id}", "Cannot be reached")
+
+    assert has_element?(
+             view,
+             "##{id}-last",
+             ~r/Unknown now\. .*Temperature 17\.6 °C.* at \d\d:\d\d\./
+           )
+
+    assert has_element?(view, "##{id}-fan_speed-slider[disabled][aria-valuetext=Unknown]")
+    assert has_element?(view, "#attention-#{id}", "Last heard at")
   end
 
   test "shows an unknown speed as an empty slider until one comes", %{conn: conn, id: id} do
     {:ok, view, _html} = live(conn, ~p"/")
-    slider = "##{id}-fan_speed-form_value"
-
-    assert has_element?(view, "#{slider}[aria-valuetext=Unknown]")
+    assert has_element?(view, "##{id}-fan_speed-slider[aria-valuetext=Unknown]")
 
     Huismus.Itho.record("itho/state", "84")
-    assert has_element?(view, "##{id}-fan_speed", "33 %")
-    refute has_element?(view, "#{slider}[aria-valuetext]")
+    assert has_element?(view, "##{id}-fan_speed-text", "Fan speed 33 %")
+    assert has_element?(view, "##{id}-fan_speed-slider[aria-valuetext='33 %']")
   end
 
-  test "shows what the unit reports", %{conn: conn, id: id} do
+  test "shows what the unit reports, and what is wrong with it", %{conn: conn, id: id} do
     {:ok, view, _html} = live(conn, ~p"/")
-
     Huismus.Itho.record("itho/ithostatus", ~s|{"Temperature":17.6,"Filter dirty":1}|)
 
-    assert has_element?(view, "##{id}-temperature", "17.6 °C")
-    assert has_element?(view, "##{id}-filter_dirty", "yes")
+    assert has_element?(view, "##{id}-temperature", "Temperature 17.6 °C")
+    assert has_element?(view, "#attention-#{id}", "Filter dirty")
   end
 end

@@ -9,7 +9,7 @@ defmodule HuismusWeb.RulesLive do
 
   alias Huismus.{Home, Rules}
   alias Huismus.Rules.{Decision, Engine, Rule, Runner}
-  alias HuismusWeb.Capability
+  alias HuismusWeb.{Capability, Clock}
 
   # Times pass without an event.
   @tick_ms 10_000
@@ -156,7 +156,7 @@ defmodule HuismusWeb.RulesLive do
             <summary class="cursor-pointer">{gettext("What happened")}</summary>
             <ul class="mt-2 max-h-80 space-y-2 overflow-y-auto">
               <li :for={decision <- decisions(item.rule, @decisions)}>
-                <span class="tabular-nums text-base-content/70">{local_time(decision.at)}</span>
+                <span class="tabular-nums text-base-content/70">{Clock.local(decision.at)}</span>
                 {decision_text(decision, saved.id, @rules, @capabilities)}
                 <span class="block text-base-content/70">
                   {looked_at_text(decision, @capabilities)}

@@ -48,6 +48,8 @@ defmodule Huismus.Itho do
       id: "itho.filter_dirty",
       name: gettext_noop("Filter dirty"),
       type: :boolean,
+      yes: gettext_noop("Filter dirty"),
+      no: gettext_noop("Filter clean"),
       ui: :alarm,
       category: :diagnostic
     }

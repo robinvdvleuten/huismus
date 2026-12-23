@@ -1,54 +1,55 @@
 defmodule HuismusWeb.HomeLive do
   @moduledoc """
-  Shows every device in `Huismus.Home` by area, with a control for each
-  capability that can be set.
+  Shows what needs attention, and then every device by area, with a control
+  for each capability that can be set.
   """
   use HuismusWeb, :live_view
 
-  alias Huismus.Home
-  alias HuismusWeb.Capability
+  import HuismusWeb.RuleComponents, only: [index: 1, by_text: 3]
+
+  alias Huismus.{Home, Rules}
+  alias Huismus.Rules.Rule
+  alias HuismusWeb.{Attention, Capability, Clock, ControlComponent}
 
   @impl true
   def mount(_params, _session, socket) do
-    if connected?(socket), do: Home.subscribe()
+    if connected?(socket) do
+      Home.subscribe()
+      Rules.subscribe()
+    end
+
     {:ok, load(socket)}
   end
 
   @impl true
-  def handle_info(_home_event, socket), do: {:noreply, load(socket)}
+  def handle_info(_event, socket), do: {:noreply, load(socket)}
 
-  @impl true
-  def handle_event("set", %{"device" => id, "key" => key, "value" => raw}, socket) do
-    case Float.parse(raw) do
-      # Apart from the page, so a device that is slow to answer never holds it up.
-      {value, ""} ->
-        {:noreply,
-         start_async(socket, {:set, id, key}, fn -> Home.command(id, %{key => value}) end)}
+  # In each area the hubs come first, then the devices behind them.
+  defp load(socket) do
+    all = Home.devices()
+    saved = Rules.list()
 
-      _ ->
-        {:noreply, put_flash(socket, :error, gettext("Enter a number."))}
-    end
-  end
+    needed =
+      for {_id, rule} <- Rules.running(saved),
+          line <- rule.lines,
+          of <- Rule.reads(line.if),
+          do: of
 
-  @impl true
-  def handle_async({:set, _id, _key}, {:ok, :ok}, socket), do: {:noreply, clear_flash(socket)}
+    devices =
+      all
+      |> Enum.sort_by(&{&1.via != nil, &1.name, &1.id})
+      |> Enum.group_by(&(&1.area && &1.area.id))
 
-  def handle_async({:set, _id, _key}, failed, socket) do
-    reason = with {:ok, {:error, reason}} <- failed, do: reason
-    {:noreply, put_flash(socket, :error, command_error(reason))}
-  end
+    groups = for area <- Home.areas(), do: {area, devices[area.id] || []}
+    groups = if devices[nil], do: groups ++ [{nil, devices[nil]}], else: groups
 
-  defp unknown?(capability), do: capability.state.value == nil
-
-  defp slider_form(device, capability) do
-    to_form(%{"device" => device.id, "key" => capability.key, "value" => capability.state.value},
-      id: "#{device.id}-#{capability.key}"
+    assign(socket,
+      groups: groups,
+      attention: Attention.list(all, needed),
+      rules: index(saved),
+      wanted: Rules.memory().devices
     )
   end
-
-  defp command_error(:unavailable), do: gettext("The device cannot be reached.")
-  defp command_error(:out_of_range), do: gettext("That value is out of range.")
-  defp command_error(reason), do: gettext("Not set: %{reason}", reason: inspect(reason))
 
   @impl true
   def render(assigns) do
@@ -58,107 +59,139 @@ defmodule HuismusWeb.HomeLive do
         {gettext("No devices yet.")}
         <.link navigate={~p"/integrations"} class="link">{gettext("Add one under Integrations.")}</.link>
       </p>
-      <section :for={{area, devices} <- @groups} id={"area-#{if area, do: area.id, else: "none"}"}>
-        <div class="flex items-center justify-between gap-4">
-          <h2 class="font-semibold">{heading(area, @groups)}</h2>
-          <.edit_link :if={area} navigate={~p"/areas/#{area.id}"} name={area.name} />
-        </div>
+      <section :if={@attention != []} id="attention" class="space-y-2" aria-live="polite">
+        <h2 class="font-semibold">{gettext("Needs attention")}</h2>
+        <ul class="space-y-2">
+          <li :for={item <- @attention} id={"attention-#{item.device.id}"}>
+            <.link
+              navigate={~p"/devices/#{item.device.id}"}
+              class={[
+                "flex items-center gap-3 rounded-box border p-3 text-sm",
+                if(item.level == :alarm,
+                  do: "border-error bg-error text-error-content",
+                  else: "border-warning"
+                )
+              ]}
+            >
+              <.icon
+                name={
+                  if item.level == :alarm, do: "hero-bell-alert", else: "hero-exclamation-triangle"
+                }
+                class={["size-5 flex-none", item.level == :trouble && "text-warning"]}
+              />
+              <span class="flex-1">
+                <span class="block font-medium">{Capability.place_name(item.device)}</span>
+                <span :for={text <- item.texts} class="block">{text}</span>
+              </span>
+              <.icon name="hero-chevron-right-mini" class="size-5 flex-none opacity-70" />
+            </.link>
+          </li>
+        </ul>
+      </section>
+      <section
+        :for={{area, devices} <- @groups}
+        id={"area-#{if area, do: area.id, else: "none"}"}
+        class="space-y-2"
+      >
+        <h2 class="font-semibold">
+          <.link :if={area} navigate={~p"/areas/#{area.id}"} class="flex items-center gap-1 py-1">
+            {area.name} <.icon name="hero-chevron-right-mini" class="size-5 opacity-70" />
+          </.link>
+          <span :if={!area}>{heading(@groups)}</span>
+        </h2>
         <p :if={devices == []} class="text-sm text-base-content/70">
           {gettext("No devices here.")}
         </p>
-        <.list>
-          <:item :for={device <- devices} title={Capability.device_name(device)}>
-            <div class="space-y-2">
-              <div class="flex items-start justify-between gap-4">
-                <span class="flex flex-wrap items-center gap-x-3">
-                  <span :if={device.status == :missing} class="badge badge-warning">
-                    {gettext("Missing")}
-                  </span>
-                  <span :if={!device.available} class="badge badge-error">
-                    {gettext("Unreachable")}
-                  </span>
-                  <span
-                    :for={capability <- device.capabilities}
-                    id={"#{device.id}-#{capability.key}"}
-                    class={capability.kind.category == :diagnostic && "text-base-content/70"}
-                  >
-                    {Capability.name(capability.kind)}: {Capability.format(
-                      capability.kind,
-                      capability.state.value
-                    )}
-                  </span>
-                </span>
-                <.edit_link
-                  navigate={~p"/devices/#{device.id}"}
-                  name={Capability.device_name(device)}
-                />
-              </div>
-              <.form
-                :let={f}
-                :for={capability <- Enum.filter(device.capabilities, &slider?/1)}
-                for={slider_form(device, capability)}
-                id={"#{device.id}-#{capability.key}-form"}
-                phx-change="set"
+        <ul :if={devices != []} class="divide-y divide-base-300 rounded-box border border-base-300">
+          <li
+            :for={device <- devices}
+            id={"device-#{device.id}"}
+            class="space-y-1 p-3 text-sm"
+          >
+            <.link
+              navigate={~p"/devices/#{device.id}"}
+              class="flex items-center justify-between gap-2 text-base font-medium"
+            >
+              {Capability.device_name(device)}
+              <.icon name="hero-chevron-right-mini" class="size-5 flex-none opacity-70" />
+            </.link>
+            <.lost :if={!Home.reachable?(device)} device={device} />
+            <p :if={Home.reachable?(device)} class="text-base-content/70">
+              <span
+                :for={{capability, index} <- Enum.with_index(measured(device))}
+                id={"#{device.id}-#{capability.key}"}
+                class={Attention.alarm?(capability) && "font-semibold text-base-content"}
               >
-                <.input field={f[:device]} type="hidden" />
-                <.input field={f[:key]} type="hidden" />
-                <.input
-                  field={f[:value]}
-                  type="range"
-                  min={capability.kind.min}
-                  max={capability.kind.max}
-                  step={capability.kind.step || 0.01}
-                  phx-debounce="300"
-                  class={
-                    [
-                      "range w-full",
-                      # Unknown: an empty track, not a thumb halfway that reads as 50 %.
-                      unknown?(capability) &&
-                        "[--range-fill:0] [&::-moz-range-thumb]:opacity-0 [&::-webkit-slider-thumb]:opacity-0"
-                    ]
-                  }
-                  aria-label={Capability.name(capability.kind)}
-                  aria-valuetext={unknown?(capability) && gettext("Unknown")}
+                <span :if={index > 0} aria-hidden="true">·</span>
+                <.icon
+                  :if={Attention.alarm?(capability)}
+                  name="hero-bell-alert-mini"
+                  class="size-4 text-error"
                 />
-              </.form>
-            </div>
-          </:item>
-        </.list>
+                {Capability.text(capability.kind, capability.state.value)}
+              </span>
+              <span :if={Enum.filter(device.capabilities, &Attention.important?/1) == []}>
+                {gettext("Connected")}
+              </span>
+            </p>
+            <.live_component
+              :for={capability <- Enum.filter(device.capabilities, &slider?/1)}
+              module={ControlComponent}
+              id={"#{device.id}-#{capability.key}"}
+              device={device}
+              capability={capability}
+              by={decided_text(device, @wanted[device.id], capability.key, @rules)}
+            />
+          </li>
+        </ul>
       </section>
     </Layouts.app>
     """
   end
 
-  attr :navigate, :string, required: true
-  attr :name, :string, required: true
+  attr :device, :map, required: true
 
-  defp edit_link(assigns) do
+  # What it had is not what it has, but better than nothing.
+  defp lost(assigns) do
     ~H"""
-    <.link
-      navigate={@navigate}
-      class="btn btn-sm btn-ghost btn-square flex-none"
-      aria-label={gettext("Change %{name}", name: @name)}
-    >
-      <.icon name="hero-pencil-square" class="size-4" />
-    </.link>
+    <p class="flex items-center gap-2">
+      <.icon name="hero-exclamation-triangle-mini" class="size-4 flex-none text-warning" />
+      {if @device.status == :missing, do: gettext("Missing"), else: gettext("Cannot be reached")}
+    </p>
+    <p id={"#{@device.id}-last"} class="text-base-content/70">
+      {case for %{state: %{value: value}} = capability <- @device.capabilities,
+                value != nil and Attention.important?(capability),
+                do: Capability.text(capability.kind, value) do
+        [] ->
+          gettext("Unknown now.")
+
+        texts ->
+          gettext("Unknown now. %{values} at %{time}.",
+            values: Enum.join(texts, " · "),
+            time: Clock.local(Attention.last_heard(@device))
+          )
+      end}
+    </p>
     """
   end
 
-  # The hubs come first, then the devices behind them.
-  defp load(socket) do
-    devices =
-      Home.devices()
-      |> Enum.sort_by(&{&1.via != nil, &1.name, &1.id})
-      |> Enum.group_by(&(&1.area && &1.area.id))
+  defp heading([_only]), do: gettext("Devices")
+  defp heading(_groups), do: gettext("No area")
 
-    groups = for area <- Home.areas(), do: {area, devices[area.id] || []}
-    groups = if devices[nil], do: groups ++ [{nil, devices[nil]}], else: groups
-    assign(socket, groups: groups)
-  end
-
-  defp heading(nil, [_only]), do: gettext("Devices")
-  defp heading(nil, _groups), do: gettext("No area")
-  defp heading(area, _groups), do: area.name
+  defp measured(device),
+    do: Enum.filter(device.capabilities, &(Attention.important?(&1) and not slider?(&1)))
 
   defp slider?(capability), do: capability.kind.ui == :slider and capability.kind.settable
+
+  # Who gave the device what it has.
+  defp decided_text(device, %{by: by, set: set, done: done}, key, rules)
+       when is_map_key(set, key) do
+    known? = Enum.any?(device.capabilities, &(&1.key == key and &1.state.value != nil))
+
+    if done and known? and not Rules.has?(device, set),
+      do: gettext("changed by hand or another app"),
+      else: by_text(by, nil, rules)
+  end
+
+  defp decided_text(_device, _wanted, _key, _rules), do: nil
 end

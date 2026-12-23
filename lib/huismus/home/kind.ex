@@ -19,6 +19,8 @@ defmodule Huismus.Home.Kind do
     max: nil,
     step: nil,
     values: nil,
+    yes: nil,
+    no: nil,
     state_class: nil,
     settable: false,
     latching: false,
@@ -79,11 +81,21 @@ defmodule Huismus.Home.Kind do
       settable: true,
       ui: :slider
     },
-    %{id: "smoke", name: gettext_noop("Smoke"), type: :boolean, latching: true, ui: :alarm},
+    %{
+      id: "smoke",
+      name: gettext_noop("Smoke"),
+      type: :boolean,
+      yes: gettext_noop("Smoke"),
+      no: gettext_noop("No smoke"),
+      latching: true,
+      ui: :alarm
+    },
     %{
       id: "problem",
       name: gettext_noop("Problem"),
       type: :boolean,
+      yes: gettext_noop("Problem"),
+      no: gettext_noop("No problem"),
       ui: :alarm,
       category: :diagnostic
     }

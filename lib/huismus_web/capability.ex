@@ -29,13 +29,33 @@ defmodule HuismusWeb.Capability do
 
   def device_name(device), do: device.name || gettext("Unnamed device")
 
-  defp place_name(%{area: nil} = device), do: device_name(device)
-  defp place_name(%{area: area} = device), do: "#{area.name} · #{device_name(device)}"
+  @doc "The name of a device with its area, for where the area is not shown already."
+  def place_name(%{area: nil} = device), do: device_name(device)
+  def place_name(%{area: area} = device), do: "#{area.name} · #{device_name(device)}"
 
   @doc "The name of a capability of `index/1` with its device."
   def full_name(capability), do: "#{capability.device} · #{capability.name}"
 
   def name(kind), do: Gettext.gettext(HuismusWeb.Gettext, kind.name)
+
+  @doc """
+  A capability and its value in words, as it stands on its own: "Humidity
+  55.1 %", "No smoke" or "45 % open".
+  """
+  def text(%{id: "position"}, nil), do: gettext("Position unknown")
+
+  def text(%{id: "position"} = kind, value) do
+    case round(value * 100) do
+      0 -> gettext("Closed")
+      100 -> gettext("Open")
+      _ -> gettext("%{value} open", value: format(kind, value))
+    end
+  end
+
+  def text(kind, nil), do: gettext("%{name} unknown", name: name(kind))
+  def text(%{yes: yes}, true) when yes != nil, do: Gettext.gettext(HuismusWeb.Gettext, yes)
+  def text(%{no: no}, false) when no != nil, do: Gettext.gettext(HuismusWeb.Gettext, no)
+  def text(kind, value), do: "#{name(kind)} #{format(kind, value)}"
 
   @doc "A value as it is measured, with the decimals of its kind."
   def format(_kind, nil), do: "–"

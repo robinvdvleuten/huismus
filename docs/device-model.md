@@ -37,6 +37,7 @@ defaults; an integration lists its own kinds in its manifest (section 4).
 | `decimals` | Decimals to show | `nil` |
 | `min`, `max`, `step` | Range of a number | `nil` |
 | `values` | Allowed values of an `:enum` | `nil` |
+| `yes`, `no` | What true and false of a `:boolean` mean in words, such as "Smoke" and "No smoke" | `nil` |
 | `settable` | Whether capabilities of this kind can be set, unless the capability says otherwise | `false` |
 | `latching` | An alarm that rules count as on until its device reports that it is off, also while the device is gone | `false` |
 | `state_class` | `:measurement`, `:total` or `:total_increasing`, for history later | `nil` |
