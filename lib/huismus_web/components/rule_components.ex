@@ -221,11 +221,12 @@ defmodule HuismusWeb.RuleComponents do
   defp capability_text(of, capabilities) do
     case capabilities[of] do
       nil -> gettext("a device that is gone")
-      capability -> "#{capability.device} · #{capability.name}"
+      capability -> Capability.full_name(capability)
     end
   end
 
-  defp value_text(of, value, capabilities) do
+  @doc "A value of a capability as someone chose it, such as \"80 %\"."
+  def value_text(of, value, capabilities) do
     case capabilities[of] do
       nil -> inspect(value)
       capability -> Capability.exact(capability.kind, value)

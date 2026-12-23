@@ -566,7 +566,7 @@ defmodule HuismusWeb.RuleLive do
     options =
       for {of, capability} <- capabilities,
           capability.kind.type != :string and fits?.(capability),
-          do: {"#{capability.device} · #{capability.name}", RuleDraft.option(of)}
+          do: {Capability.full_name(capability), RuleDraft.option(of)}
 
     Enum.sort(options)
   end

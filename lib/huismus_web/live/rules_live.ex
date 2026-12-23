@@ -159,7 +159,7 @@ defmodule HuismusWeb.RulesLive do
                 <span class="tabular-nums text-base-content/70">{local_time(decision.at)}</span>
                 {decision_text(decision, saved.id, @rules, @capabilities)}
                 <span class="block text-base-content/70">
-                  {values_text(decision, @capabilities)}
+                  {looked_at_text(decision, @capabilities)}
                 </span>
               </li>
             </ul>
@@ -259,12 +259,7 @@ defmodule HuismusWeb.RulesLive do
   end
 
   defp values_text(id, set, capabilities) do
-    Enum.map_join(set, ", ", fn {key, value} ->
-      case capabilities[{id, key}] do
-        nil -> inspect(value)
-        capability -> Capability.exact(capability.kind, value)
-      end
-    end)
+    Enum.map_join(set, ", ", fn {key, value} -> value_text({id, key}, value, capabilities) end)
   end
 
   defp reported_text(id, set, capabilities) do
@@ -304,11 +299,11 @@ defmodule HuismusWeb.RulesLive do
   defp result_text("unconfirmed"), do: gettext("not confirmed by the device")
   defp result_text("refused"), do: gettext("refused by the device")
 
-  defp values_text(decision, capabilities) do
+  defp looked_at_text(decision, capabilities) do
     for {device_id, values} <- decision.values,
         {key, value} <- values,
         capability = capabilities[{device_id, key}] do
-      "#{capability.device} · #{capability.name} #{Capability.format(capability.kind, value)}"
+      "#{Capability.full_name(capability)} #{Capability.format(capability.kind, value)}"
     end
     |> Enum.sort()
     |> Enum.join(", ")
