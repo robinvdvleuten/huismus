@@ -134,7 +134,11 @@ defmodule Huismus.Home do
         for capability <- device.capabilities,
             do: Map.put(capability, :state, state(device.id, capability.key) || @never_reported)
 
-      %{device | capabilities: capabilities, available: available}
+      Map.merge(device, %{
+        name: device.own_name || device.announced_name,
+        capabilities: capabilities,
+        available: available
+      })
     end
   end
 
@@ -173,7 +177,6 @@ defmodule Huismus.Home do
         entry: entry,
         uid: device.uid,
         via: device[:via],
-        name: known.own_name || device.name,
         announced_name: device.name,
         capabilities: Enum.flat_map(device.capabilities, &capability(entry, device, &1)),
         status: :active
@@ -224,9 +227,7 @@ defmodule Huismus.Home do
       with %{} = device <- lookup(id) || {:error, :unknown_device},
            %{} = saved <- Repo.get(Device, id) || {:error, :unknown_device},
            {:ok, saved} <- saved |> Device.changeset(attrs) |> existing_area() |> Repo.update() do
-        name = saved.name || device.announced_name
-        area = Repo.preload(saved, :area, force: true).area
-        put_device(%{device | own_name: saved.name, name: name, area: area})
+        put_device(Map.merge(device, said_by_user(saved)))
         broadcast({:device_updated, id})
       end
 
@@ -299,9 +300,11 @@ defmodule Huismus.Home do
         Repo.insert!(%Device{entry: entry, uid: uid})
 
     :ets.insert(@ids, {{entry, uid}, saved.id})
-    area = Repo.preload(saved, :area).area
-    %{id: saved.id, own_name: saved.name, area: area, available: nil}
+    Map.merge(%{id: saved.id, available: nil}, said_by_user(saved))
   end
+
+  defp said_by_user(saved),
+    do: %{own_name: saved.name, area: Repo.preload(saved, :area, force: true).area}
 
   defp lookup(id) do
     case :ets.lookup(@devices, id) do
