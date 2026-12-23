@@ -29,7 +29,8 @@ defmodule Huismus.Matter.Commissioner do
   @doc """
   Commissions the device at `address` and `port` that shows `passcode`.
 
-  Returns the node id the device got in the fabric.
+  Returns `{:ok, %{node_id: id, fabric_index: index}}`: the node id the device
+  got in the fabric, and the index the device gave the fabric.
   """
   # shortcut: the device's attestation (that it is a certified product) is not
   # checked; the setup code already shows this is the device the user means.

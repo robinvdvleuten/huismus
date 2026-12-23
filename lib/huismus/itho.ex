@@ -159,8 +159,8 @@ defmodule Huismus.Itho do
 
   defp remember(itho, _topic, _payload), do: itho
 
-  # Announced on every deviceinfo, every 10 seconds, so the core has the
-  # unit back soon after it restarts.
+  # The add-on publishes deviceinfo every 10 seconds, so the core has the unit
+  # back soon after both start again.
   defp tell_home(%{uid: nil}, _topic, _payload), do: :ok
 
   defp tell_home(itho, "itho/deviceinfo", payload) do

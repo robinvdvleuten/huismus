@@ -51,7 +51,7 @@ defmodule Huismus.Matter.Storage do
         do: key
   end
 
-  # MatterEx and Huismus.Matter undo a pairing they cannot keep.
+  # MatterEx undoes a pairing it cannot keep; Huismus.Matter says it was not saved.
   defp write(fun) do
     fun.()
     :ok

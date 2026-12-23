@@ -158,6 +158,7 @@ defmodule Huismus.Matter.Bridge do
       MatterEx.MDNS.commissioning_service(
         port: Keyword.get(node_opts, :port, 5540),
         discriminator: setup.discriminator,
+        # The same product and device type as in Huismus.Matter.Bridge.Device.
         vendor: :test,
         product: :matter_example,
         device_name: "Huismus",

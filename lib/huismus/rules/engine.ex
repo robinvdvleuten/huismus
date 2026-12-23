@@ -19,8 +19,11 @@ defmodule Huismus.Rules.Engine do
 
   alias Huismus.Rules.Rule
 
+  # The rules page and the README say ten minutes too.
   @unknown_seconds 10 * 60
 
+  # `Huismus.Rules` stores the memory as it is, so another version of Huismus
+  # may start with what this one remembered, and the other way around.
   @doc "What is remembered before any rule ran."
   def new, do: %{lines: %{}, devices: %{}, alarms: []}
 
@@ -40,8 +43,9 @@ defmodule Huismus.Rules.Engine do
   `{device_id, key}` of the latching alarms that are on. `rules` are those
   that are on, as `[{rule_id, rule}]` from the first to the last.
 
-  In the returned memory, `lines` has every line by `{rule_id, line_id}`, and
-  `devices` what is wanted of every device that a rule names:
+  In the returned memory, `lines` has every line by `{rule_id, line_id}`:
+  whether it `holds`, and `unknown_since` when that rests on what was known
+  before. Its `devices` has what is wanted of every device that a rule names:
   `%{by: by, set: values, done: false}` until `done/2`. There `by` is the
   line that decided, `{rule_id, :otherwise}`, or nil when nothing did. Then
   `set` is nil too, and the device is left as it is. `alarms` has the alarms

@@ -34,7 +34,7 @@ defmodule Huismus.Matter.Channel do
   @doc """
   Opens a channel to the device at `address` (an IP tuple) and `port`, and
   runs the session handshake of `protocol`, `MatterEx.PASE` or
-  `MatterEx.CASE`, from its first state.
+  `Huismus.Matter.CASE`, from its first state.
 
   Returns `{:ok, channel}` with the session set. The channel's socket belongs
   to the calling process; `close/1` closes it.
