@@ -24,7 +24,7 @@ defmodule Huismus.Matter.FakeSensor do
 
   @doc """
   Starts one more node for the sensor, in commissioning mode with `passcode`,
-  as another device would be. Returns its UDP port.
+  as another device would be. Returns its UDP port. `stop_node/1` stops it.
   """
   def serve_node(passcode) do
     # No :mdns option, so it does not announce itself on the network.
@@ -42,10 +42,12 @@ defmodule Huismus.Matter.FakeSensor do
             iterations: 1000,
             sub_check_interval: 200
           },
-          id: make_ref()
+          id: {__MODULE__, passcode}
         )
       )
 
     MatterEx.Node.port(node)
   end
+
+  def stop_node(passcode), do: :ok = ExUnit.Callbacks.stop_supervised({__MODULE__, passcode})
 end

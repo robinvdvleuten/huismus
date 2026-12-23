@@ -10,10 +10,14 @@ defmodule Huismus.Matter.Channel do
 
   import Bitwise
 
-  alias MatterEx.Protocol.{MessageCodec, ProtocolID}
+  alias MatterEx.Protocol.{Counter, MessageCodec, ProtocolID}
   alias MatterEx.Protocol.MessageCodec.{Header, ProtoHeader}
   alias MatterEx.SecureChannel
 
+  require Logger
+
+  # Keeps the session's keys out of logs and crash reports.
+  @derive {Inspect, except: [:session]}
   defstruct [
     :socket,
     :peer,
@@ -114,23 +118,22 @@ defmodule Huismus.Matter.Channel do
   @doc """
   Sends a request on a new exchange without waiting, for a socket in active
   mode whose owner takes the answer from `receive_frame/2`. Returns
-  `{channel, frame, counter}`: resend `frame` with `resend/2` until a message
-  acknowledges `counter`, as `ack_timeout/2` says.
+  `{channel, frame, counter}`: until a message acknowledges `counter`, send
+  `frame` with `resend/2` every `ack_timeout/1`, `attempts/0` times in all.
   """
   def send_request(%__MODULE__{} = channel, exchange_id, protocol, opcode, payload) do
     {frame, counter, channel} = seal_request(channel, exchange_id, protocol, opcode, payload, nil)
-    :ok = send_frame(channel, frame)
+    send_frame(channel, frame)
     {channel, frame, counter}
   end
 
   def resend(%__MODULE__{} = channel, frame), do: send_frame(channel, frame)
 
-  @doc """
-  How long to wait for an acknowledgement after `attempt` transmissions of
-  a request, or `:give_up`.
-  """
-  def ack_timeout(%__MODULE__{}, attempt) when attempt >= @attempts, do: :give_up
-  def ack_timeout(%__MODULE__{attempt_timeout: timeout}, _attempt), do: timeout
+  @doc "How often a message is sent in all while nothing acknowledges it."
+  def attempts, do: @attempts
+
+  @doc "How long to wait for an acknowledgement each time a message is sent."
+  def ack_timeout(%__MODULE__{attempt_timeout: timeout}), do: timeout
 
   @doc "How long a device may take to answer a request it acknowledged."
   def response_timeout, do: @response_timeout
@@ -150,8 +153,8 @@ defmodule Huismus.Matter.Channel do
   end
 
   @doc """
-  Answers `message` on its exchange without waiting for anything back, for
-  exchanges that end with our answer, such as a subscription report.
+  Answers `message` on its exchange, such as a subscription report. Returns
+  `{channel, frame, counter}` as `send_request/5` does, to resend the same way.
   """
   def respond(%__MODULE__{} = channel, message, protocol, opcode, payload) do
     proto = %ProtoHeader{
@@ -164,17 +167,17 @@ defmodule Huismus.Matter.Channel do
       payload: payload
     }
 
-    {frame, _counter, channel} = seal(%{channel | ack: nil}, proto)
-    :ok = send_frame(channel, frame)
-    channel
+    {frame, counter, channel} = seal(%{channel | ack: nil}, proto)
+    send_frame(channel, frame)
+    {channel, frame, counter}
   end
 
   @doc """
   Takes a frame that arrived outside `request/5`, for a socket in active mode.
   Returns `{:ok, channel, message}`, where `message` also has the
   `:ack_counter` it acknowledges, if any; a bare acknowledgement has opcode
-  `:standalone_ack`. Returns `:skip` for resends and frames that do not
-  decrypt.
+  `:standalone_ack`. Returns `{:skip, channel}` for resends, which it
+  acknowledges once more, and frames that do not decrypt.
   """
   def receive_frame(%__MODULE__{} = channel, data) do
     with {:ok, channel, frame} <- open_frame(channel, data) do
@@ -201,7 +204,7 @@ defmodule Huismus.Matter.Channel do
     }
 
     {frame, _counter, channel} = seal(channel, proto)
-    :ok = send_frame(channel, frame)
+    send_frame(channel, frame)
     %{channel | ack: nil}
   end
 
@@ -210,11 +213,11 @@ defmodule Huismus.Matter.Channel do
        do: {:error, :timeout}
 
   defp send_and_receive(channel, frame, counter, exchange_id, attempt) do
-    :ok = send_frame(channel, frame)
+    send_frame(channel, frame)
 
     case receive_reply(channel, counter, exchange_id, channel.attempt_timeout) do
       {:ok, channel, message} -> {:ok, channel, message}
-      :timeout -> send_and_receive(channel, frame, counter, exchange_id, attempt + 1)
+      {:timeout, channel} -> send_and_receive(channel, frame, counter, exchange_id, attempt + 1)
       {:error, reason} -> {:error, reason}
     end
   end
@@ -228,6 +231,10 @@ defmodule Huismus.Matter.Channel do
           {:ok, channel, %{proto: %{exchange_id: ^exchange_id, initiator: false}} = message} ->
             reply(channel, message, counter, exchange_id)
 
+          {:skip, channel} ->
+            receive_reply(channel, counter, exchange_id, timeout)
+
+          # Keeps the channel as it was, so a resend of this is not a duplicate.
           _not_ours ->
             receive_reply(channel, counter, exchange_id, timeout)
         end
@@ -236,7 +243,7 @@ defmodule Huismus.Matter.Channel do
         receive_reply(channel, counter, exchange_id, timeout)
 
       {:error, :timeout} ->
-        :timeout
+        {:timeout, channel}
 
       {:error, reason} ->
         {:error, reason}
@@ -270,9 +277,15 @@ defmodule Huismus.Matter.Channel do
 
   defp opcode(proto), do: ProtocolID.opcode_name(proto.protocol_id, proto.opcode)
 
+  # A frame the network does not take, such as while it is down, is one more
+  # that got lost: resending it is what this module is for.
   defp send_frame(channel, frame) do
     {address, port} = channel.peer
-    :gen_udp.send(channel.socket, address, port, frame)
+
+    with {:error, reason} <- :gen_udp.send(channel.socket, address, port, frame),
+         do: Logger.warning("could not send to the Matter device: #{inspect(reason)}")
+
+    :ok
   end
 
   defp seal(%__MODULE__{session: nil} = channel, proto) do
@@ -292,7 +305,7 @@ defmodule Huismus.Matter.Channel do
   end
 
   # Drops resends of the message we just took, which unsecured sessions
-  # cannot tell apart otherwise; SecureChannel.open/2 refuses them itself.
+  # cannot tell apart otherwise; our next request acknowledges it again.
   defp open_frame(%__MODULE__{session: nil} = channel, data) do
     case MessageCodec.decode(data) do
       {:ok, %{header: %{session_id: 0, message_counter: counter}} = message}
@@ -300,14 +313,29 @@ defmodule Huismus.Matter.Channel do
         {:ok, channel, message}
 
       _ ->
-        :skip
+        {:skip, channel}
     end
   end
 
   defp open_frame(%__MODULE__{session: session} = channel, data) do
     case SecureChannel.open(session, data) do
       {:ok, message, session} -> {:ok, %{channel | session: session}, message}
-      {:error, _reason} -> :skip
+      {:error, :duplicate} -> {:skip, acknowledge_again(channel, data)}
+      {:error, _reason} -> {:skip, channel}
+    end
+  end
+
+  # The device sends a message again when our acknowledgement got lost.
+  defp acknowledge_again(channel, data) do
+    # Without the counters it has seen, the session opens the message once more.
+    {:ok, %{header: header, proto: proto}, _session} =
+      SecureChannel.open(%{channel.session | counter: Counter.new()}, data)
+
+    if proto.needs_ack do
+      acknowledged = %{channel | ack: header.message_counter}
+      %{acknowledge(acknowledged, proto.exchange_id, not proto.initiator) | ack: channel.ack}
+    else
+      channel
     end
   end
 

@@ -60,7 +60,11 @@ defmodule Huismus.Matter.Sensors do
       max_interval: @max_interval,
       quiet_timer: nil,
       retry_ms: @first_retry_ms,
-      # exchange id => %{from, frame, counter, attempt, acked}
+      # What the messages so far of a report in several gave, by its exchange.
+      partial: {nil, %{}},
+      # Messages of ours without an acknowledgement or answer yet, by their
+      # counter: %{exchange_id, frame, attempt, acked, from}. `from` waits for
+      # the answer to a command; it is nil for our answer to a report.
       pending: %{}
     }
 
@@ -80,7 +84,7 @@ defmodule Huismus.Matter.Sensors do
         exchange_id = Channel.new_exchange_id()
         request = Interaction.invoke_request(endpoint, cluster, command, fields)
 
-        {channel, frame, counter} =
+        sent =
           Channel.send_request(
             state.channel,
             exchange_id,
@@ -89,11 +93,7 @@ defmodule Huismus.Matter.Sensors do
             request
           )
 
-        pending = %{from: from, frame: frame, counter: counter, attempt: 1, acked: false}
-        retry(exchange_id, pending, channel)
-
-        {:noreply,
-         %{state | channel: channel, pending: Map.put(state.pending, exchange_id, pending)}}
+        {:noreply, sent(state, sent, exchange_id, from)}
 
       error ->
         {:reply, error, state}
@@ -109,93 +109,120 @@ defmodule Huismus.Matter.Sensors do
            {:ok, channel, message} <- Channel.receive_frame(state.channel, data) do
         %{state | channel: channel} |> acked(message.ack_counter) |> take(message)
       else
-        _ -> state
+        {:skip, channel} -> %{state | channel: channel}
+        false -> state
       end
 
     Channel.receive_once(state.channel)
     {:noreply, state}
   end
 
-  def handle_info({:retry, exchange_id, attempt}, state) do
-    case state.pending[exchange_id] do
-      %{acked: false, attempt: ^attempt} = pending ->
-        :ok = Channel.resend(state.channel, pending.frame)
-        pending = %{pending | attempt: attempt + 1}
-        retry(exchange_id, pending, state.channel)
-        {:noreply, put_in(state.pending[exchange_id], pending)}
+  def handle_info({:retry, counter}, state) do
+    case state.pending[counter] do
+      %{acked: false, attempt: attempt} = pending ->
+        if attempt < Channel.attempts() do
+          Channel.resend(state.channel, pending.frame)
+          retry(counter, state.channel)
+          {:noreply, put_in(state.pending[counter].attempt, attempt + 1)}
+        else
+          {:noreply, finish(state, counter, {:error, :unavailable})}
+        end
 
       _acked_or_done ->
         {:noreply, state}
     end
   end
 
-  def handle_info({:no_answer, exchange_id}, state),
-    do: {:noreply, finish(state, exchange_id, {:error, :unavailable})}
+  def handle_info({:no_answer, counter}, state),
+    do: {:noreply, finish(state, counter, {:error, :unavailable})}
 
   def handle_info({:quiet, id}, %{quiet_timer: {id, _timer}} = state) do
     Logger.warning("Matter device went quiet, connecting again")
     Channel.close(state.channel)
     Home.disconnected(entry())
     state = Enum.reduce(Map.keys(state.pending), state, &finish(&2, &1, {:error, :unavailable}))
-    {:noreply, connect(%{state | channel: nil})}
+    {:noreply, connect(%{state | channel: nil, partial: {nil, %{}}})}
   end
 
   # A frame from a closed socket, or a timer that was replaced.
   def handle_info(_message, state), do: {:noreply, state}
 
-  # The answer to a command of ours.
-  defp take(state, %{opcode: opcode, initiator: false, exchange_id: id} = message)
-       when opcode != :standalone_ack and is_map_key(state.pending, id) do
-    state = %{state | channel: Channel.acknowledge(state.channel, id)}
-    finish(state, id, with({:ok, _fields} <- Interaction.invoke_result(message), do: :ok))
-  end
+  defp take(state, %{opcode: :standalone_ack}), do: state
 
   # A message the device starts: a subscription report.
-  defp take(state, %{initiator: true} = message) do
-    case Interaction.report(state.channel, message) do
-      {:ok, channel, subscription_id, values} when subscription_id == state.subscription_id ->
-        %{state | channel: channel} |> put_values(values) |> watch()
+  defp take(state, %{initiator: true, exchange_id: id} = message) do
+    earlier = with {^id, values} <- state.partial, do: values, else: (_ -> %{})
 
-      {:ok, channel, _old_subscription, _values} ->
-        %{state | channel: channel}
-
-      {:error, _reason} ->
-        %{state | channel: Channel.acknowledge(state.channel, message.exchange_id, false)}
+    case Interaction.report(message, earlier) do
+      {:ok, report} -> state |> answer(message, report.answer) |> take_report(id, report)
+      {:error, _reason} -> answer(state, message, nil)
     end
   end
 
-  defp take(state, _ack_or_stray), do: state
+  # The answer to a command of ours, unless it comes after we gave up.
+  defp take(state, %{exchange_id: id} = message) do
+    state = %{state | channel: Channel.acknowledge(state.channel, id)}
 
-  # The device has our command and now has its own time to answer.
-  defp acked(state, nil), do: state
+    case Enum.find(state.pending, fn {_, sent} -> sent.from && sent.exchange_id == id end) do
+      {counter, _sent} ->
+        result = with {:ok, _fields} <- Interaction.invoke_result(message), do: :ok
+        finish(state, counter, result)
+
+      nil ->
+        state
+    end
+  end
+
+  defp answer(state, message, nil),
+    do: %{state | channel: Channel.acknowledge(state.channel, message.exchange_id, false)}
+
+  defp answer(state, message, payload) do
+    sent = Channel.respond(state.channel, message, :interaction_model, :status_response, payload)
+    sent(state, sent, message.exchange_id, nil)
+  end
+
+  defp take_report(state, id, %{subscription_id: subscription} = report)
+       when subscription == state.subscription_id do
+    # A list can go on in the next message, so half a report says nothing yet.
+    if report.more?,
+      do: watch(%{state | partial: {id, report.values}}),
+      else: %{state | partial: {nil, %{}}} |> put_values(report.values) |> watch()
+  end
+
+  defp take_report(state, _id, _old_subscription), do: state
+
+  defp sent(state, {channel, frame, counter}, exchange_id, from) do
+    retry(counter, channel)
+    sent = %{exchange_id: exchange_id, frame: frame, attempt: 1, acked: false, from: from}
+    %{state | channel: channel, pending: Map.put(state.pending, counter, sent)}
+  end
 
   defp acked(state, counter) do
-    case Enum.find(state.pending, fn {_id, pending} -> pending.counter == counter end) do
-      {id, %{acked: false} = pending} ->
-        Process.send_after(self(), {:no_answer, id}, Channel.response_timeout())
-        put_in(state.pending[id], %{pending | acked: true})
+    case state.pending[counter] do
+      nil ->
+        state
 
-      _ ->
+      # The device has our answer to its report, and that is all.
+      %{from: nil} ->
+        finish(state, counter, :ok)
+
+      # The device has our command and now has its own time to answer.
+      %{acked: false} ->
+        Process.send_after(self(), {:no_answer, counter}, Channel.response_timeout())
+        put_in(state.pending[counter].acked, true)
+
+      %{acked: true} ->
         state
     end
   end
 
-  defp retry(exchange_id, pending, channel) do
-    case Channel.ack_timeout(channel, pending.attempt) do
-      :give_up -> send(self(), {:no_answer, exchange_id})
-      timeout -> Process.send_after(self(), {:retry, exchange_id, pending.attempt}, timeout)
-    end
-  end
+  defp retry(counter, channel),
+    do: Process.send_after(self(), {:retry, counter}, Channel.ack_timeout(channel))
 
-  defp finish(state, exchange_id, reply) do
-    case Map.pop(state.pending, exchange_id) do
-      {nil, _pending} ->
-        state
-
-      {pending, rest} ->
-        GenServer.reply(pending.from, reply)
-        %{state | pending: rest}
-    end
+  defp finish(state, counter, reply) do
+    {sent, rest} = Map.pop(state.pending, counter)
+    if sent && sent.from, do: GenServer.reply(sent.from, reply)
+    %{state | pending: rest}
   end
 
   defp connect(state) do

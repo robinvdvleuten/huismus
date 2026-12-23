@@ -81,43 +81,41 @@ defmodule Huismus.Matter.Interaction do
   end
 
   @doc """
-  Answers a report the device sent for a subscription, on an exchange it
-  started. Returns `{:ok, channel, subscription_id, values}`.
+  Reads a report the device sent for a subscription, on an exchange it
+  started. A long one comes in several messages, so `values` holds what the
+  ones before it on the exchange gave.
+
+  Returns `{:ok, report}`, where `report` has the `:subscription_id`, the
+  `:values` so far, whether there is `:more?` to come, and the `:answer` to
+  send as a `:status_response`, nil when an acknowledgement is enough.
   """
-  def report(%Channel{} = channel, %{opcode: :report_data, payload: payload} = message) do
+  def report(message, values \\ %{})
+
+  def report(%{opcode: :report_data, payload: payload}, values) do
     case IM.decode(:report_data, payload) do
       {:ok, %IM.ReportData{} = report} ->
-        values = Enum.reduce(report.attribute_reports, %{}, &put_value/2)
-
-        channel =
-          if report.suppress_response,
-            do: Channel.acknowledge(channel, message.exchange_id, false),
-            else: Channel.respond(channel, message, :interaction_model, :status_response, ok())
-
-        {:ok, channel, report.subscription_id, values}
+        {:ok,
+         %{
+           subscription_id: report.subscription_id,
+           values: Enum.reduce(report.attribute_reports, values, &put_value/2),
+           more?: report.more_chunked_messages,
+           answer: if(not report.suppress_response, do: ok())
+         }}
 
       _ ->
         {:error, :unexpected_response}
     end
   end
 
-  def report(%Channel{}, _message), do: {:error, :unexpected_message}
+  def report(_message, _values), do: {:error, :unexpected_message}
 
   # The device answers in ReportData chunks, each wanting a status back, and
   # then confirms the subscription.
-  defp collect(channel, exchange_id, %{opcode: :report_data, payload: payload}, values) do
-    case IM.decode(:report_data, payload) do
-      {:ok, %IM.ReportData{} = report} ->
-        values = Enum.reduce(report.attribute_reports, values, &put_value/2)
-
-        with {:ok, channel, reply} <-
-               Channel.request(channel, exchange_id, :interaction_model, :status_response, ok()) do
-          collect(channel, exchange_id, reply, values)
-        end
-
-      _ ->
-        {:error, :unexpected_response}
-    end
+  defp collect(channel, exchange_id, %{opcode: :report_data} = message, values) do
+    with {:ok, report} <- report(message, values),
+         {:ok, channel, reply} <-
+           Channel.request(channel, exchange_id, :interaction_model, :status_response, ok()),
+         do: collect(channel, exchange_id, reply, report.values)
   end
 
   defp collect(channel, exchange_id, %{opcode: :subscribe_response} = reply, values) do
