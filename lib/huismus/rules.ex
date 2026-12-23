@@ -112,13 +112,14 @@ defmodule Huismus.Rules do
   defdelegate resume(device_id), to: Huismus.Rules.Runner
 
   @doc """
-  What `Huismus.Rules.Engine` decides on. A device that is missing or cannot
-  be reached has no known values. `alarms` are those of a latching
+  What `Huismus.Rules.Engine` decides on. A device that cannot be reached
+  has no known values. `alarms` are those of a latching
   `Huismus.Home.Kind` that are on.
   """
   def world(devices) do
     known =
-      for %{available: true, status: :active} = device <- devices,
+      for device <- devices,
+          Home.reachable?(device),
           %{state: %{value: value}} = capability when value != nil <- device.capabilities,
           do: {{device.id, capability.key}, value, capability.kind}
 

@@ -206,8 +206,8 @@ defmodule HuismusWeb.RulesLive do
   end
 
   # The device does not have what a rule set.
-  defp resumable?(%{done: true, set: set}, device) when set != nil and device != nil,
-    do: device.available and not Rules.has?(device, set)
+  defp resumable?(%{done: true, set: set}, device) when set != nil,
+    do: Home.reachable?(device) and not Rules.has?(device, set)
 
   defp resumable?(_wanted, _device), do: false
 
@@ -219,7 +219,7 @@ defmodule HuismusWeb.RulesLive do
 
   defp status(id, wanted, now, device, assigns) do
     value = wanted.set && values_text(id, wanted.set, assigns.capabilities)
-    reachable? = device != nil and device.available and device.status == :active
+    reachable? = Home.reachable?(device)
 
     cond do
       # For a moment, or for a minute when it changed too often.

@@ -184,7 +184,7 @@ defmodule Huismus.Rules.Runner do
       done or delivery.task != nil ->
         state
 
-      device == nil or not device.available or device.status != :active ->
+      not Home.reachable?(device) ->
         state
 
       # After another setting, what it reports may still be from before that.

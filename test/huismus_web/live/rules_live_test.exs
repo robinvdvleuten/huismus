@@ -97,6 +97,14 @@ defmodule HuismusWeb.RulesLiveTest do
     await(view, "#rule-#{id}-status", "Changed to 50 %")
     view |> element("button", "Set again") |> render_click()
     await(view, "#rule-#{id}-status", "Setting 20 %")
+
+    report("Fan", %{"fan_speed" => 0.2})
+    await(view, "#rule-#{id}-status", "Set to 20 %")
+    report("Fan", %{"fan_speed" => 0.5})
+    # Its integration no longer has it, so there is nothing to set.
+    Home.synced(@entry, ["Curtain", "Bathroom"])
+    await(view, "#rule-#{id}-status", "the device cannot be reached now")
+    refute has_element?(view, "button", "Set again")
   end
 
   test "says that an alarm stays on when it cannot be reached", context do

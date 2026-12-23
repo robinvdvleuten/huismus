@@ -142,6 +142,13 @@ defmodule Huismus.Home do
     end
   end
 
+  @doc """
+  Whether a device of `devices/0` can be reached, and so reports what it does
+  and takes commands. One that is gone, nil, cannot.
+  """
+  def reachable?(%{available: true, status: :active}), do: true
+  def reachable?(_device), do: false
+
   defp state(device_id, key) do
     case :ets.lookup(@states, {device_id, key}) do
       [{_key, state}] -> state

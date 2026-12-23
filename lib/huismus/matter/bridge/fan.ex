@@ -103,12 +103,7 @@ defmodule Huismus.Matter.Bridge.Fan do
       itho ->
         set(:bridged_device_basic_information, :unique_id, itho.uid)
         set(:bridged_device_basic_information, :node_label, itho.name)
-
-        set(
-          :bridged_device_basic_information,
-          :reachable,
-          itho.available and itho.status == :active
-        )
+        set(:bridged_device_basic_information, :reachable, Home.reachable?(itho))
 
         follow_speed(state, percent(itho, "fan_speed"), percent(itho, "ventilation_setpoint"))
     end
