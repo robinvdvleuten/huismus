@@ -44,6 +44,16 @@ defmodule Huismus.Matter.Bridge do
   def port, do: MatterEx.Node.port(__MODULE__.Node)
 
   @doc """
+  Sends the calling process `{:attribute_changed, endpoint, cluster}` when
+  something of the bridge changes, such as `fabrics/0`. Does nothing when the
+  bridge does not run.
+  """
+  def subscribe do
+    if Process.whereis(Device.Reporting), do: Registry.register(Device.Reporting, :changes, nil)
+    :ok
+  end
+
+  @doc """
   How many fabrics have paired with the bridge, or nil when it does not run.
   Apple Home adds two.
   """

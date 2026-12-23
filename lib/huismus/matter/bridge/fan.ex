@@ -129,7 +129,7 @@ defmodule Huismus.Matter.Bridge.Fan do
 
   # shortcut: the first Itho in Home, as Huismus.Itho has one; pick by uid
   # once there can be more.
-  defp itho, do: Enum.find(Home.devices(), &(&1.entry == "itho"))
+  defp itho, do: Enum.find(Home.devices(), &(&1.entry == Huismus.Itho.manifest().id))
 
   defp speed(setting, current),
     do: %{percent_setting: setting, percent_current: current, fan_mode: mode_for(setting)}

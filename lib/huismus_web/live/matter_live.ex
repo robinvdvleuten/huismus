@@ -9,13 +9,9 @@ defmodule HuismusWeb.MatterLive do
   alias Huismus.Matter
   alias Huismus.Matter.Bridge
 
-  @operational_credentials 0x003E
-
   @impl true
   def mount(_params, _session, socket) do
-    # Pairings with the bridge show as changes to its root's fabrics.
-    if connected?(socket) and Process.whereis(Bridge.Device.Reporting),
-      do: Registry.register(Bridge.Device.Reporting, :changes, nil)
+    if connected?(socket), do: Bridge.subscribe()
 
     {:ok,
      assign(socket,
@@ -80,10 +76,8 @@ defmodule HuismusWeb.MatterLive do
   end
 
   @impl true
-  def handle_info({:attribute_changed, 0, @operational_credentials}, socket),
+  def handle_info({:attribute_changed, _endpoint, _cluster}, socket),
     do: {:noreply, assign(socket, bridge: bridge())}
-
-  def handle_info({:attribute_changed, _endpoint, _cluster}, socket), do: {:noreply, socket}
 
   defp bridge do
     with fabrics when is_integer(fabrics) <- Bridge.fabrics(),
