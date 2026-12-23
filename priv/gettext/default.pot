@@ -11,109 +11,96 @@
 msgid ""
 msgstr ""
 
-#: lib/huismus/home/kind.ex:46
+#: lib/huismus/home/kind.ex:53
 #, elixir-autogen, elixir-format
 msgid "Battery"
 msgstr ""
 
-#: lib/huismus_web/components/layouts.ex:43
-#: lib/huismus_web/live/home_live.ex:49
+#: lib/huismus_web/components/layouts.ex:53
+#: lib/huismus_web/live/home_live.ex:22
+#: lib/huismus_web/live/home_live.ex:149
 #, elixir-autogen, elixir-format
 msgid "Devices"
 msgstr ""
 
-#: lib/huismus/home/kind.ex:36
+#: lib/huismus/home/kind.ex:43
 #, elixir-autogen, elixir-format
 msgid "Humidity"
 msgstr ""
 
-#: lib/huismus_web/live/home_live.ex:59
+#: lib/huismus_web/components/device_components.ex:19
 #, elixir-autogen, elixir-format
 msgid "Missing"
 msgstr ""
 
-#: lib/huismus_web/live/home_live.ex:51
+#: lib/huismus_web/live/home_live.ex:61
 #, elixir-autogen, elixir-format
 msgid "No devices yet."
 msgstr ""
 
-#: lib/huismus/home/kind.ex:57
+#: lib/huismus/home/kind.ex:64
+#: lib/huismus_web/capability.ex:60
 #, elixir-autogen, elixir-format
 msgid "Open"
 msgstr ""
 
-#: lib/huismus/home/kind.ex:80
+#: lib/huismus/home/kind.ex:95
+#: lib/huismus/home/kind.ex:97
 #, elixir-autogen, elixir-format
 msgid "Problem"
 msgstr ""
 
-#: lib/huismus/home/kind.ex:77
+#: lib/huismus/home/kind.ex:86
+#: lib/huismus/home/kind.ex:88
 #, elixir-autogen, elixir-format
 msgid "Smoke"
 msgstr ""
 
-#: lib/huismus/home/kind.ex:28
+#: lib/huismus/home/kind.ex:35
 #, elixir-autogen, elixir-format
 msgid "Temperature"
 msgstr ""
 
-#: lib/huismus_web/live/home_live.ex:55
+#: lib/huismus_web/capability.ex:37
 #, elixir-autogen, elixir-format
 msgid "Unnamed device"
 msgstr ""
 
-#: lib/huismus_web/live/home_live.ex:62
-#, elixir-autogen, elixir-format
-msgid "Unreachable"
-msgstr ""
-
-#: lib/huismus_web/live/home_live.ex:118
+#: lib/huismus_web/capability.ex:80
 #, elixir-autogen, elixir-format
 msgid "no"
 msgstr ""
 
-#: lib/huismus_web/live/home_live.ex:117
+#: lib/huismus_web/capability.ex:79
 #, elixir-autogen, elixir-format
 msgid "yes"
 msgstr ""
 
-#: lib/huismus_web/live/home_live.ex:26
-#, elixir-autogen, elixir-format
-msgid "Enter a number."
-msgstr ""
-
-#: lib/huismus/home/kind.ex:68
+#: lib/huismus/home/kind.ex:75
 #: lib/huismus/itho.ex:29
 #, elixir-autogen, elixir-format
 msgid "Fan speed"
 msgstr ""
 
 #: lib/huismus/itho.ex:49
+#: lib/huismus/itho.ex:51
 #, elixir-autogen, elixir-format
 msgid "Filter dirty"
 msgstr ""
 
-#: lib/huismus_web/live/home_live.ex:42
+#: lib/huismus_web/components/control_component.ex:80
 #, elixir-autogen, elixir-format
 msgid "Not set: %{reason}"
 msgstr ""
 
-#: lib/huismus_web/live/home_live.ex:41
-#, elixir-autogen, elixir-format
-msgid "That value is out of range."
-msgstr ""
-
-#: lib/huismus_web/live/home_live.ex:40
-#, elixir-autogen, elixir-format
-msgid "The device cannot be reached."
-msgstr ""
-
-#: lib/huismus_web/live/home_live.ex:52
+#: lib/huismus_web/live/home_live.ex:62
+#: lib/huismus_web/live/rules_live.ex:95
 #, elixir-autogen, elixir-format
 msgid "Add one under Integrations."
 msgstr ""
 
-#: lib/huismus_web/components/layouts.ex:44
+#: lib/huismus_web/components/layouts.ex:55
+#: lib/huismus_web/live/integrations_live.ex:13
 #, elixir-autogen, elixir-format
 msgid "Integrations"
 msgstr ""
@@ -121,21 +108,6 @@ msgstr ""
 #: lib/huismus_web/live/itho_live.ex:27
 #, elixir-autogen, elixir-format
 msgid "Last message at %{time}"
-msgstr ""
-
-#: lib/huismus_web/live/itho_live.ex:38
-#, elixir-autogen, elixir-format
-msgid "Not seen yet"
-msgstr ""
-
-#: lib/huismus_web/live/itho_live.ex:37
-#, elixir-autogen, elixir-format
-msgid "Offline"
-msgstr ""
-
-#: lib/huismus_web/live/itho_live.ex:36
-#, elixir-autogen, elixir-format
-msgid "Online"
 msgstr ""
 
 #: lib/huismus_web/live/itho_live.ex:30
@@ -148,18 +120,18 @@ msgstr ""
 msgid "Actions"
 msgstr ""
 
-#: lib/huismus_web/components/layouts.ex:86
-#: lib/huismus_web/components/layouts.ex:101
+#: lib/huismus_web/components/layouts.ex:108
+#: lib/huismus_web/components/layouts.ex:123
 #, elixir-autogen, elixir-format
 msgid "Attempting to reconnect"
 msgstr ""
 
-#: lib/huismus_web/components/layouts.ex:93
+#: lib/huismus_web/components/layouts.ex:115
 #, elixir-autogen, elixir-format
 msgid "Something went wrong!"
 msgstr ""
 
-#: lib/huismus_web/components/layouts.ex:78
+#: lib/huismus_web/components/layouts.ex:100
 #, elixir-autogen, elixir-format
 msgid "We can't find the internet"
 msgstr ""
@@ -174,7 +146,940 @@ msgstr ""
 msgid "Ventilation setpoint"
 msgstr ""
 
-#: lib/huismus_web/live/home_live.ex:100
+#: lib/huismus_web/components/control_component.ex:131
 #, elixir-autogen, elixir-format
 msgid "Unknown"
+msgstr ""
+
+#: lib/huismus_web/components/rule_components.ex:351
+#, elixir-autogen, elixir-format
+msgid " and "
+msgstr ""
+
+#: lib/huismus_web/components/rule_components.ex:355
+#, elixir-autogen, elixir-format
+msgid " or "
+msgstr ""
+
+#: lib/huismus_web/components/rule_components.ex:59
+#, elixir-autogen, elixir-format
+msgid "%{alarm} is not known now. It stays on until the device reports that it is off."
+msgstr ""
+
+#: lib/huismus_web/components/rule_components.ex:340
+#, elixir-autogen, elixir-format
+msgid "%{condition}, for at least a minute"
+msgid_plural "%{condition}, for at least %{count} minutes"
+msgstr[0] ""
+msgstr[1] ""
+
+#: lib/huismus_web/components/rule_components.ex:267
+#, elixir-autogen, elixir-format
+msgid "%{device} and %{count} more"
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:367
+#, elixir-autogen, elixir-format
+msgid "%{device} now follows %{line}."
+msgstr ""
+
+#: lib/huismus_web/components/rule_components.ex:87
+#, elixir-autogen, elixir-format
+msgid "%{line}, while all of these hold"
+msgstr ""
+
+#: lib/huismus_web/components/rule_components.ex:88
+#, elixir-autogen, elixir-format
+msgid "%{line}, while one of these holds"
+msgstr ""
+
+#: lib/huismus_web/capability.ex:65
+#, elixir-autogen, elixir-format
+msgid "%{name} unknown"
+msgstr ""
+
+#: lib/huismus_web/components/control_component.ex:95
+#, elixir-autogen, elixir-format
+msgid "%{now}, going to %{aim}"
+msgstr ""
+
+#: lib/huismus_web/live/device_live.ex:113
+#, elixir-autogen, elixir-format
+msgid "%{value} at %{time}"
+msgstr ""
+
+#: lib/huismus_web/capability.ex:61
+#, elixir-autogen, elixir-format
+msgid "%{value} open"
+msgstr ""
+
+#: lib/huismus_web/components/rule_components.ex:329
+#, elixir-autogen, elixir-format
+msgid "%{what} is %{value}"
+msgstr ""
+
+#: lib/huismus_web/components/rule_components.ex:311
+#, elixir-autogen, elixir-format
+msgid "%{what} is above %{than}"
+msgstr ""
+
+#: lib/huismus_web/components/rule_components.ex:312
+#, elixir-autogen, elixir-format
+msgid "%{what} is above %{than}, until below %{until}"
+msgstr ""
+
+#: lib/huismus_web/components/rule_components.ex:319
+#, elixir-autogen, elixir-format
+msgid "%{what} is below %{than}"
+msgstr ""
+
+#: lib/huismus_web/components/rule_components.ex:320
+#, elixir-autogen, elixir-format
+msgid "%{what} is below %{than}, until above %{until}"
+msgstr ""
+
+#: lib/huismus_web/attention.ex:93
+#, elixir-autogen, elixir-format
+msgid "%{what}, and a rule needs it"
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:171
+#, elixir-autogen, elixir-format
+msgid "A measurement moves all the time. Let “until” differ from the first value, so the device does not keep switching."
+msgstr ""
+
+#: lib/huismus_web/live/rules_live.ex:176
+#, elixir-autogen, elixir-format
+msgid "A rule this version cannot read"
+msgstr ""
+
+#: lib/huismus_web/components/rule_components.ex:214
+#, elixir-autogen, elixir-format
+msgid "A value is unknown, so this line keeps holding for ten minutes from %{time}."
+msgstr ""
+
+#: lib/huismus_web/live/rules_live.ex:230
+#, elixir-autogen, elixir-format
+msgid "About to set: %{value}"
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:521
+#, elixir-autogen, elixir-format
+msgid "Above or below"
+msgstr ""
+
+#: lib/huismus_web/live/matter_live.ex:153
+#, elixir-autogen, elixir-format
+msgid "Add Huismus to Apple Home or another Matter app with this setup code:"
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:184
+#, elixir-autogen, elixir-format
+msgid "Add a line."
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:247
+#, elixir-autogen, elixir-format
+msgid "Add condition"
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:265
+#: lib/huismus_web/live/rule_live.ex:308
+#, elixir-autogen, elixir-format
+msgid "Add device"
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:291
+#, elixir-autogen, elixir-format
+msgid "Add line"
+msgstr ""
+
+#: lib/huismus_web/live/device_live.ex:145
+#, elixir-autogen, elixir-format
+msgid "Area"
+msgstr ""
+
+#: lib/huismus_web/live/area_live.ex:60
+#: lib/huismus_web/live/device_live.ex:160
+#: lib/huismus_web/live/rule_live.ex:326
+#, elixir-autogen, elixir-format
+msgid "Cancel"
+msgstr ""
+
+#: lib/huismus_web/components/device_components.ex:19
+#: lib/huismus_web/live/itho_live.ex:37
+#, elixir-autogen, elixir-format
+msgid "Cannot be reached"
+msgstr ""
+
+#: lib/huismus_web/attention.ex:63
+#, elixir-autogen, elixir-format
+msgid "Cannot be reached."
+msgstr ""
+
+#: lib/huismus_web/live/rules_live.ex:239
+#, elixir-autogen, elixir-format
+msgid "Cannot be reached. It was set before that."
+msgstr ""
+
+#: lib/huismus_web/attention.ex:62
+#, elixir-autogen, elixir-format
+msgid "Cannot be reached. Last heard at %{time}."
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:17
+#, elixir-autogen, elixir-format
+msgid "Change rule"
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:643
+#, elixir-autogen, elixir-format
+msgid "Choose"
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:404
+#, elixir-autogen, elixir-format
+msgid "Choose a device"
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:471
+#, elixir-autogen, elixir-format
+msgid "Choose what to look at"
+msgstr ""
+
+#: lib/huismus_web/capability.ex:59
+#, elixir-autogen, elixir-format
+msgid "Closed"
+msgstr ""
+
+#: lib/huismus_web/components/layouts.ex:144
+#, elixir-autogen, elixir-format
+msgid "Colors of the system"
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:597
+#, elixir-autogen, elixir-format
+msgid "Compare with"
+msgstr ""
+
+#: lib/huismus_web/live/device_live.ex:132
+#: lib/huismus_web/live/home_live.ex:137
+#: lib/huismus_web/live/itho_live.ex:36
+#, elixir-autogen, elixir-format
+msgid "Connected"
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:297
+#, elixir-autogen, elixir-format
+msgid "Counts for a device when no line of any rule sets it."
+msgstr ""
+
+#: lib/huismus_web/components/layouts.ex:162
+#, elixir-autogen, elixir-format
+msgid "Dark"
+msgstr ""
+
+#: lib/huismus_web/components/rule_components.ex:142
+#, elixir-autogen, elixir-format
+msgid "Decides"
+msgstr ""
+
+#: lib/huismus_web/live/area_live.ex:68
+#: lib/huismus_web/live/rule_live.ex:339
+#: lib/huismus_web/live/rules_live.ex:201
+#, elixir-autogen, elixir-format
+msgid "Delete"
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:485
+#, elixir-autogen, elixir-format
+msgid "Delete condition"
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:434
+#, elixir-autogen, elixir-format
+msgid "Delete device"
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:287
+#, elixir-autogen, elixir-format
+msgid "Delete line"
+msgstr ""
+
+#: lib/huismus_web/live/area_live.ex:65
+#, elixir-autogen, elixir-format
+msgid "Delete this area? Its devices stay, without an area."
+msgstr ""
+
+#: lib/huismus_web/live/rules_live.ex:198
+#, elixir-autogen, elixir-format
+msgid "Delete this rule?"
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:333
+#, elixir-autogen, elixir-format
+msgid "Delete this rule? Its devices stay as they are, unless another rule sets them."
+msgstr ""
+
+#: lib/huismus_web/components/rule_components.ex:202
+#, elixir-autogen, elixir-format
+msgid "Does not hold:"
+msgstr ""
+
+#: lib/huismus_web/live/rules_live.ex:83
+#, elixir-autogen, elixir-format
+msgid "Each device follows the first line that holds, from the top rule down. An “otherwise” counts when no line of any rule does."
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:207
+#, elixir-autogen, elixir-format
+msgid "Each device follows the first line that holds."
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:167
+#, elixir-autogen, elixir-format
+msgid "Fill in the empty fields."
+msgstr ""
+
+#: lib/huismus/itho.ex:52
+#, elixir-autogen, elixir-format
+msgid "Filter clean"
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:586
+#, elixir-autogen, elixir-format
+msgid "For at least, in minutes"
+msgstr ""
+
+#: lib/huismus_web/live/matter_live.ex:137
+#, elixir-autogen, elixir-format
+msgid "Forget"
+msgstr ""
+
+#: lib/huismus_web/live/matter_live.ex:131
+#, elixir-autogen, elixir-format
+msgid "Forget the device without telling it? Remove Huismus in the device's own app afterwards."
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:500
+#, elixir-autogen, elixir-format
+msgid "From"
+msgstr ""
+
+#: lib/huismus_web/components/rule_components.ex:201
+#, elixir-autogen, elixir-format
+msgid "Holds:"
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:230
+#, elixir-autogen, elixir-format
+msgid "How many must hold"
+msgstr ""
+
+#: lib/huismus_web/live/matter_live.ex:101
+#, elixir-autogen, elixir-format
+msgid "Huismus already has a paired device."
+msgstr ""
+
+#: lib/huismus_web/live/matter_live.ex:159
+#, elixir-autogen, elixir-format
+msgid "Huismus is in Apple Home or another Matter app."
+msgstr ""
+
+#: lib/huismus_web/components/control_component.ex:23
+#, elixir-autogen, elixir-format
+msgid "It did not get to %{value}."
+msgstr ""
+
+#: lib/huismus_web/components/rule_components.ex:337
+#, elixir-autogen, elixir-format
+msgid "It is between %{from} and %{to}"
+msgstr ""
+
+#: lib/huismus_web/live/rules_live.ex:179
+#, elixir-autogen, elixir-format
+msgid "It is off and kept as it is. A newer Huismus may have made it."
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:168
+#, elixir-autogen, elixir-format
+msgid "It would end before it starts. Check “until”."
+msgstr ""
+
+#: lib/huismus_web/components/layouts.ex:153
+#, elixir-autogen, elixir-format
+msgid "Light"
+msgstr ""
+
+#: lib/huismus_web/components/rule_components.ex:82
+#: lib/huismus_web/live/rule_live.ex:215
+#, elixir-autogen, elixir-format
+msgid "Line %{number}"
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:191
+#, elixir-autogen, elixir-format
+msgid "Line %{number}: %{text}"
+msgstr ""
+
+#: lib/huismus_web/attention.ex:58
+#, elixir-autogen, elixir-format
+msgid "Missing: its hub no longer has it."
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:573
+#, elixir-autogen, elixir-format
+msgid "More options"
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:279
+#: lib/huismus_web/live/rules_live.ex:192
+#, elixir-autogen, elixir-format
+msgid "Move up"
+msgstr ""
+
+#: lib/huismus_web/live/area_live.ex:53
+#: lib/huismus_web/live/device_live.ex:137
+#, elixir-autogen, elixir-format
+msgid "Name"
+msgstr ""
+
+#: lib/huismus_web/live/device_live.ex:152
+#, elixir-autogen, elixir-format
+msgid "Name of the new area"
+msgstr ""
+
+#: lib/huismus_web/live/home_live.ex:65
+#, elixir-autogen, elixir-format
+msgid "Needs attention"
+msgstr ""
+
+#: lib/huismus_web/components/rule_components.ex:137
+#, elixir-autogen, elixir-format
+msgid "Never has its turn: %{line} comes first at the same times."
+msgstr ""
+
+#: lib/huismus_web/live/device_live.ex:147
+#, elixir-autogen, elixir-format
+msgid "New area…"
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:17
+#: lib/huismus_web/live/rules_live.ex:89
+#, elixir-autogen, elixir-format
+msgid "New rule"
+msgstr ""
+
+#: lib/huismus_web/live/device_live.ex:146
+#: lib/huismus_web/live/home_live.ex:150
+#: lib/huismus_web/live/rule_live.ex:694
+#, elixir-autogen, elixir-format
+msgid "No area"
+msgstr ""
+
+#: lib/huismus_web/live/matter_live.ex:99
+#, elixir-autogen, elixir-format
+msgid "No device in pairing mode found for that code."
+msgstr ""
+
+#: lib/huismus_web/live/home_live.ex:106
+#, elixir-autogen, elixir-format
+msgid "No devices here."
+msgstr ""
+
+#: lib/huismus/home/kind.ex:98
+#, elixir-autogen, elixir-format
+msgid "No problem"
+msgstr ""
+
+#: lib/huismus_web/live/rules_live.ex:98
+#, elixir-autogen, elixir-format
+msgid "No rules yet."
+msgstr ""
+
+#: lib/huismus/home/kind.ex:89
+#, elixir-autogen, elixir-format
+msgid "No smoke"
+msgstr ""
+
+#: lib/huismus_web/live/itho_live.ex:38
+#, elixir-autogen, elixir-format
+msgid "Not heard from yet"
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:185
+#, elixir-autogen, elixir-format
+msgid "Not possible: %{reason}"
+msgstr ""
+
+#: lib/huismus_web/components/control_component.ex:77
+#, elixir-autogen, elixir-format
+msgid "Not set: it cannot be reached."
+msgstr ""
+
+#: lib/huismus_web/components/control_component.ex:78
+#, elixir-autogen, elixir-format
+msgid "Not set: it did not answer."
+msgstr ""
+
+#: lib/huismus_web/components/control_component.ex:79
+#, elixir-autogen, elixir-format
+msgid "Not set: that value is out of range."
+msgstr ""
+
+#: lib/huismus_web/live/matter_live.ex:78
+#, elixir-autogen, elixir-format
+msgid "Not unpaired, as the device cannot be reached: %{reason}"
+msgstr ""
+
+#: lib/huismus_web/live/rules_live.ex:257
+#, elixir-autogen, elixir-format
+msgid "Now: %{value}, changed by hand or another app. It stays so until another line decides."
+msgstr ""
+
+#: lib/huismus_web/live/rules_live.ex:123
+#, elixir-autogen, elixir-format
+msgid "Off"
+msgstr ""
+
+#: lib/huismus_web/live/rules_live.ex:120
+#, elixir-autogen, elixir-format
+msgid "On: %{rule}"
+msgstr ""
+
+#: lib/huismus_web/components/rule_components.ex:71
+#: lib/huismus_web/live/rule_live.ex:293
+#, elixir-autogen, elixir-format
+msgid "Otherwise"
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:188
+#, elixir-autogen, elixir-format
+msgid "Otherwise: %{text}"
+msgstr ""
+
+#: lib/huismus_web/live/matter_live.ex:122
+#, elixir-autogen, elixir-format
+msgid "Pair"
+msgstr ""
+
+#: lib/huismus_web/live/matter_live.ex:51
+#, elixir-autogen, elixir-format
+msgid "Paired."
+msgstr ""
+
+#: lib/huismus_web/live/matter_live.ex:126
+#, elixir-autogen, elixir-format
+msgid "Paired. Its devices are under Devices."
+msgstr ""
+
+#: lib/huismus_web/live/matter_live.ex:58
+#: lib/huismus_web/live/matter_live.ex:102
+#, elixir-autogen, elixir-format
+msgid "Pairing failed: %{reason}"
+msgstr ""
+
+#: lib/huismus_web/live/matter_live.ex:122
+#, elixir-autogen, elixir-format
+msgid "Pairing…"
+msgstr ""
+
+#: lib/huismus_web/capability.ex:55
+#, elixir-autogen, elixir-format
+msgid "Position unknown"
+msgstr ""
+
+#: lib/huismus_web/components/layouts.ex:54
+#: lib/huismus_web/live/rules_live.ex:25
+#, elixir-autogen, elixir-format
+msgid "Rules"
+msgstr ""
+
+#: lib/huismus_web/live/area_live.ex:59
+#: lib/huismus_web/live/device_live.ex:159
+#: lib/huismus_web/live/rule_live.ex:322
+#, elixir-autogen, elixir-format
+msgid "Save"
+msgstr ""
+
+#: lib/huismus_web/live/area_live.ex:59
+#: lib/huismus_web/live/device_live.ex:159
+#: lib/huismus_web/live/rule_live.ex:322
+#, elixir-autogen, elixir-format
+msgid "Saving"
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:375
+#, elixir-autogen, elixir-format
+msgid "Saving changes nothing now."
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:361
+#, elixir-autogen, elixir-format
+msgid "Saving sets %{what}."
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:249
+#, elixir-autogen, elixir-format
+msgid "Set"
+msgstr ""
+
+#: lib/huismus_web/live/rules_live.ex:145
+#, elixir-autogen, elixir-format
+msgid "Set again"
+msgstr ""
+
+#: lib/huismus_web/live/rules_live.ex:254
+#, elixir-autogen, elixir-format
+msgid "Set before. The device has not said since what it has."
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:418
+#, elixir-autogen, elixir-format
+msgid "Set to"
+msgstr ""
+
+#: lib/huismus_web/live/rules_live.ex:236
+#, elixir-autogen, elixir-format
+msgid "Setting: %{value}"
+msgstr ""
+
+#: lib/huismus_web/live/matter_live.ex:117
+#, elixir-autogen, elixir-format
+msgid "Setup code"
+msgstr ""
+
+#: lib/huismus_web/live/rules_live.ex:186
+#, elixir-autogen, elixir-format
+msgid "Show it"
+msgstr ""
+
+#: lib/huismus_web/live/area_live.ex:13
+#: lib/huismus_web/live/area_live.ex:33
+#, elixir-autogen, elixir-format
+msgid "That area is gone."
+msgstr ""
+
+#: lib/huismus_web/live/device_live.ex:42
+#: lib/huismus_web/live/device_live.ex:68
+#, elixir-autogen, elixir-format
+msgid "That device is gone."
+msgstr ""
+
+#: lib/huismus_web/live/matter_live.ex:98
+#, elixir-autogen, elixir-format
+msgid "That is not a valid 11-digit setup code."
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:38
+#, elixir-autogen, elixir-format
+msgid "That rule cannot be changed on this page."
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:37
+#, elixir-autogen, elixir-format
+msgid "That rule is gone."
+msgstr ""
+
+#: lib/huismus_web/live/matter_live.ex:154
+#, elixir-autogen, elixir-format
+msgid "The app warns that Huismus is not certified; add it anyway."
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:176
+#, elixir-autogen, elixir-format
+msgid "The device cannot take one of these values."
+msgstr ""
+
+#: lib/huismus_web/live/rules_live.ex:250
+#, elixir-autogen, elixir-format
+msgid "The device did not confirm: %{value}"
+msgstr ""
+
+#: lib/huismus_web/live/matter_live.ex:100
+#, elixir-autogen, elixir-format
+msgid "The device refused the code."
+msgstr ""
+
+#: lib/huismus_web/live/rules_live.ex:247
+#, elixir-autogen, elixir-format
+msgid "The device refused: %{value}"
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:177
+#, elixir-autogen, elixir-format
+msgid "The same thing is set twice."
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:660
+#, elixir-autogen, elixir-format
+msgid "The time"
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:183
+#, elixir-autogen, elixir-format
+msgid "The two times are the same."
+msgstr ""
+
+#: lib/huismus_web/live/rules_live.ex:94
+#, elixir-autogen, elixir-format
+msgid "There is no device yet that a rule can set."
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:374
+#, elixir-autogen, elixir-format
+msgid "This rule is off."
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:510
+#, elixir-autogen, elixir-format
+msgid "To"
+msgstr ""
+
+#: lib/huismus_web/components/device_components.ex:32
+#, elixir-autogen, elixir-format
+msgid "Unknown now."
+msgstr ""
+
+#: lib/huismus_web/components/device_components.ex:34
+#, elixir-autogen, elixir-format
+msgid "Unknown now. %{values} at %{time}."
+msgstr ""
+
+#: lib/huismus_web/components/rule_components.ex:203
+#, elixir-autogen, elixir-format
+msgid "Unknown:"
+msgstr ""
+
+#: lib/huismus_web/live/matter_live.ex:149
+#, elixir-autogen, elixir-format
+msgid "Unpair"
+msgstr ""
+
+#: lib/huismus_web/live/matter_live.ex:143
+#, elixir-autogen, elixir-format
+msgid "Unpair? Huismus then has none of the devices behind it, and rules cannot use them until you pair again."
+msgstr ""
+
+#: lib/huismus_web/live/matter_live.ex:68
+#, elixir-autogen, elixir-format
+msgid "Unpaired."
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:544
+#, elixir-autogen, elixir-format
+msgid "Until"
+msgstr ""
+
+#: lib/huismus_web/live/device_live.ex:123
+#, elixir-autogen, elixir-format
+msgid "Used by"
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:529
+#: lib/huismus_web/live/rule_live.ex:554
+#, elixir-autogen, elixir-format
+msgid "Value"
+msgstr ""
+
+#: lib/huismus_web/live/rules_live.ex:233
+#, elixir-autogen, elixir-format
+msgid "Waits until the device can be reached: %{value}"
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:180
+#, elixir-autogen, elixir-format
+msgid "What a line sets would change whether it holds, so it could keep switching."
+msgstr ""
+
+#: lib/huismus_web/live/rules_live.ex:163
+#, elixir-autogen, elixir-format
+msgid "What happened"
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:474
+#, elixir-autogen, elixir-format
+msgid "What to look at"
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:407
+#, elixir-autogen, elixir-format
+msgid "What to set"
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:296
+#, elixir-autogen, elixir-format
+msgid "When no line holds, every device is left as it is."
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:218
+#, elixir-autogen, elixir-format
+msgid "While"
+msgstr ""
+
+#: lib/huismus_web/components/rule_components.ex:85
+#: lib/huismus_web/live/rule_live.ex:226
+#, elixir-autogen, elixir-format
+msgid "While all of these hold"
+msgstr ""
+
+#: lib/huismus_web/components/rule_components.ex:86
+#: lib/huismus_web/live/rule_live.ex:227
+#, elixir-autogen, elixir-format
+msgid "While one of these holds"
+msgstr ""
+
+#: lib/huismus_web/components/rule_components.ex:273
+#: lib/huismus_web/components/rule_components.ex:294
+#: lib/huismus_web/live/rule_live.ex:672
+#, elixir-autogen, elixir-format
+msgid "a device that is gone"
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:598
+#, elixir-autogen, elixir-format
+msgid "a fixed value"
+msgstr ""
+
+#: lib/huismus_web/components/rule_components.ex:255
+#, elixir-autogen, elixir-format
+msgid "a line that is gone"
+msgstr ""
+
+#: lib/huismus_web/components/rule_components.ex:247
+#, elixir-autogen, elixir-format
+msgid "a rule that is gone"
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:503
+#, elixir-autogen, elixir-format
+msgid "and"
+msgstr ""
+
+#: lib/huismus_web/components/rule_components.ex:145
+#, elixir-autogen, elixir-format
+msgid "but %{line} comes first"
+msgstr ""
+
+#: lib/huismus_web/components/device_components.ex:68
+#, elixir-autogen, elixir-format
+msgid "changed by hand or another app"
+msgstr ""
+
+#: lib/huismus_web/live/rules_live.ex:298
+#, elixir-autogen, elixir-format
+msgid "done"
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:576
+#, elixir-autogen, elixir-format
+msgid "for at least"
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:548
+#, elixir-autogen, elixir-format
+msgid "is"
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:519
+#, elixir-autogen, elixir-format
+msgid "is above"
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:519
+#, elixir-autogen, elixir-format
+msgid "is below"
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:493
+#, elixir-autogen, elixir-format
+msgid "is between"
+msgstr ""
+
+#: lib/huismus_web/live/rules_live.ex:299
+#, elixir-autogen, elixir-format
+msgid "it was so already"
+msgstr ""
+
+#: lib/huismus_web/live/rules_live.ex:286
+#, elixir-autogen, elixir-format
+msgid "left as it is"
+msgstr ""
+
+#: lib/huismus_web/components/rule_components.ex:256
+#, elixir-autogen, elixir-format
+msgid "line %{number}"
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:589
+#, elixir-autogen, elixir-format
+msgid "minutes"
+msgstr ""
+
+#: lib/huismus_web/components/rule_components.ex:239
+#, elixir-autogen, elixir-format
+msgid "no line holds"
+msgstr ""
+
+#: lib/huismus_web/live/rules_live.ex:300
+#, elixir-autogen, elixir-format
+msgid "not confirmed by the device"
+msgstr ""
+
+#: lib/huismus_web/live/rules_live.ex:297
+#, elixir-autogen, elixir-format
+msgid "not finished"
+msgstr ""
+
+#: lib/huismus_web/components/rule_components.ex:383
+#: lib/huismus_web/components/rule_components.ex:386
+#, elixir-autogen, elixir-format
+msgid "now: %{value}"
+msgstr ""
+
+#: lib/huismus_web/components/rule_components.ex:251
+#, elixir-autogen, elixir-format
+msgid "otherwise"
+msgstr ""
+
+#: lib/huismus_web/live/rules_live.ex:301
+#, elixir-autogen, elixir-format
+msgid "refused by the device"
+msgstr ""
+
+#: lib/huismus_web/live/device_live.ex:129
+#, elixir-autogen, elixir-format
+msgid "rule %{number}"
+msgstr ""
+
+#: lib/huismus_web/components/rule_components.ex:246
+#, elixir-autogen, elixir-format
+msgid "rule %{number}, %{line}"
+msgstr ""
+
+#: lib/huismus_web/components/rule_components.ex:182
+#, elixir-autogen, elixir-format
+msgid "since %{time}"
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:411
+#, elixir-autogen, elixir-format
+msgid "to"
+msgstr ""
+
+#: lib/huismus_web/capability.ex:78
+#: lib/huismus_web/components/rule_components.ex:392
+#: lib/huismus_web/live/device_live.ex:111
+#, elixir-autogen, elixir-format
+msgid "unknown"
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:535
+#, elixir-autogen, elixir-format
+msgid "until above"
+msgstr ""
+
+#: lib/huismus_web/live/rule_live.ex:536
+#, elixir-autogen, elixir-format
+msgid "until below"
 msgstr ""

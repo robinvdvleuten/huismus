@@ -16,11 +16,13 @@ Works now, through two integrations:
 Huismus also shows the Itho to Apple Home, as a Matter bridge. Without an Itho, it runs
 without that integration and the bridge.
 
-The home page shows the devices by area. The pencil next to a device gives it a name of
-your own and an area, such as a bathroom or the garden; other apps keep their own names.
+The home page starts with what needs attention, such as smoke, a low battery or a device
+that cannot be reached, and then shows the devices by area. The page of a device has
+everything it reports, and gives it a name of your own and an area, such as a bathroom or
+the garden; other apps keep their own names.
 The [Rules](#rules) page sets devices by itself, such as the fan when the bathroom is
 humid; the Integrations page shows each integration's status, such as pairing for Matter
-and whether the Itho add-on is online.
+and whether the Itho add-on is connected.
 
 [docs/device-model.md](docs/device-model.md) describes the device model and the contract
 between the core and an integration.
@@ -122,16 +124,16 @@ A rule on the Rules page keeps devices as you want them. It is a list of lines, 
 can set several devices:
 
 ```text
-1. Curtain, Itho
-   1. while Smoke alarm · Smoke is yes
-        Curtain · Open 100 %
-        Itho · Fan speed 0 %
+1. Curtain and 1 more
+   1. while Smoke alarm: Smoke
+        Curtain: Open
+        Itho: Fan speed 0 %
 
 2. Itho
    1. while Bathroom · Humidity is above 70 %, until below 60 %
-        Itho · Fan speed 80 %
+        Fan speed 80 %
    otherwise
-        Itho · Fan speed 20 %
+        Fan speed 20 %
 ```
 
 - Each device follows the first line that holds and sets it, from the top rule down. So with
@@ -140,12 +142,13 @@ can set several devices:
   is left as it is.
 - Huismus sets a device when another line takes over, not all the time. What you change by
   hand or in another app stays until then, or until you press "Set again".
-- The page shows which line decides on each device now and why, and what happened before.
+- The page shows which line decides on each device now and why, which line comes first when
+  one holds but does not decide, and what happened before.
 - A line whose sensor cannot be reached stays as it was for ten minutes, and then does not
   hold. Smoke is different: it stays on until the alarm itself reports that it is over. If the
   alarm is broken, turn off the rules that read it.
-- The form shows what a rule would do right now, before you save it. A saved rule starts at
-  once, so turn off what sets the same device in another app.
+- The form shows what each part of a rule does right now, and what saving it changes. A saved
+  rule starts at once, so turn off what sets the same device in another app.
 
 ## Backing up
 
