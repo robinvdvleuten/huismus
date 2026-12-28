@@ -6,6 +6,7 @@ defmodule HuismusWeb.IthoLive do
   use HuismusWeb, :live_view
 
   alias Huismus.Itho
+  alias HuismusWeb.Clock
 
   @impl true
   def mount(_params, _session, socket) do
@@ -24,7 +25,7 @@ defmodule HuismusWeb.IthoLive do
         {online_label(@itho.online)}
       </span>
       <span :if={@itho.last_seen} id="itho-last-seen" class="text-base-content/70">
-        {gettext("Last message at %{time}", time: Calendar.strftime(@itho.last_seen, "%H:%M:%S"))}
+        {gettext("Last message at %{time}", time: Clock.local_seconds(@itho.last_seen))}
       </span>
       <span :if={!@itho.last_seen} class="text-base-content/70">
         {gettext("Point the add-on's MQTT settings at Huismus; see the README.")}

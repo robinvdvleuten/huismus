@@ -19,24 +19,37 @@ defmodule Huismus.Matter.SensorsTest do
     FakeSensor.update_attribute(2, :window_covering, :feature_map, 0b101)
 
     fabric = Fabric.new()
-    {:ok, device} = Commissioner.commission({127, 0, 0, 1}, port, @passcode, fabric)
-    start_supervised!({Sensors, %{fabric | device: device}})
+    {:ok, node} = Commissioner.commission({127, 0, 0, 1}, port, @passcode, fabric)
+    fabric = Fabric.put_node(fabric, node)
+    sensors = start_supervised!({Sensors, fabric: fabric, node: node})
     on_exit(fn -> Home.remove_entry("matter") end)
 
-    state = :sys.replace_state(Sensors, &put_in(&1.channel.attempt_timeout, @attempt_ms))
+    sensors_state = :sys.get_state(sensors)
+    session = sensors_state.session
+
+    session_state =
+      :sys.replace_state(session, &put_in(&1.channel.attempt_timeout, @attempt_ms))
+
     FakeSensor.stop_node(@passcode)
     {:ok, socket} = :gen_udp.open(port, [:binary, ip: {127, 0, 0, 1}, active: true])
-    {:ok, sensors_port} = :inet.port(state.channel.socket)
+    {:ok, sensors_port} = :inet.port(session_state.channel.socket)
     Home.subscribe()
 
     hub = %Channel{
       socket: socket,
       peer: {{127, 0, 0, 1}, sensors_port},
-      session: other_end(state.channel.session)
+      session: other_end(session_state.channel.session)
     }
 
     [%{id: id}] = Home.devices()
-    %{hub: hub, id: id, subscription_id: state.subscription_id}
+
+    %{
+      hub: hub,
+      id: id,
+      sensors: sensors,
+      session: session,
+      subscription_id: sensors_state.subscription_id
+    }
   end
 
   defp other_end(session) do
@@ -83,27 +96,29 @@ defmodule Huismus.Matter.SensorsTest do
 
     # And until the hub has it, the answer comes again too.
     assert_receive {:udp, _socket, _address, _port, ^lost}, 2 * @attempt_ms
-    assert {:ok, hub, %{opcode: :status_response}} = Channel.receive_frame(hub, lost)
-    Channel.acknowledge(hub, 1)
+
+    assert {:ok, hub, %{opcode: :status_response, message_counter: answer_counter}} =
+             Channel.receive_frame(hub, lost)
+
+    Channel.send_ack(hub, 1, answer_counter)
     refute_receive {:udp, _socket, _address, _port, ^lost}, 2 * @attempt_ms
   end
 
   test "takes a list that is split over two messages as one", context do
-    %{hub: hub, subscription_id: subscription_id} = context
+    %{hub: hub, sensors: sensors, subscription_id: subscription_id} = context
     parts = {0, 0x001D, 0x0003}
-    sensors = Process.whereis(Sensors)
 
     {hub, _frame, _counter} = report(hub, 1, subscription_id, [{parts, {:array, []}}], true)
     assert_receive {:udp, _socket, _address, _port, answer}
     # Not half of it: that would drop the devices on the missing endpoints.
-    assert :sys.get_state(Sensors).values[parts] == [1, 2]
+    assert :sys.get_state(sensors).values[parts] == [1, 2]
 
     {:ok, hub, _message} = Channel.receive_frame(hub, answer)
     rest = [{parts, {:uint, 1}}, {parts, {:uint, 2}}, {parts, {:uint, 3}}]
     report(hub, 1, subscription_id, rest)
     assert_receive {:udp, _socket, _address, _port, _answer}
-    assert :sys.get_state(Sensors).values[parts] == [1, 2, 3]
-    assert Process.whereis(Sensors) == sensors
+    assert :sys.get_state(sensors).values[parts] == [1, 2, 3]
+    assert Process.alive?(sensors)
   end
 
   test "waits for an answer to every attempt of a command", %{hub: hub, id: id} do
@@ -123,22 +138,22 @@ defmodule Huismus.Matter.SensorsTest do
     refute_received {:udp, _socket, _address, _port, ^frame}
   end
 
-  test "sends a command again after the network was away", %{hub: hub, id: id} do
-    %{channel: %{peer: peer}} = :sys.get_state(Sensors)
+  test "sends a command again after the network was away", %{hub: hub, id: id, session: session} do
+    %{channel: %{peer: peer}} = :sys.get_state(session)
     # Sending there fails, as it does without a network.
     away = {{255, 255, 255, 255}, 5540}
-    :sys.replace_state(Sensors, &put_in(&1.channel.peer, away))
+    :sys.replace_state(session, &put_in(&1.channel.peer, away))
     command = Task.async(fn -> Home.command(id, %{"position" => 0.25}) end)
     refute_receive {:udp, _socket, _address, _port, _frame}, 50
 
-    :sys.replace_state(Sensors, &put_in(&1.channel.peer, peer))
+    :sys.replace_state(session, &put_in(&1.channel.peer, peer))
     assert_receive {:udp, _socket, _address, _port, frame}, 2 * @attempt_ms
     accept(hub, frame)
     assert Task.await(command) == :ok
   end
 
-  test "keeps the session's keys out of what a crash logs" do
-    state = :sys.get_state(Sensors)
+  test "keeps the session's keys out of what a crash logs", %{session: session} do
+    state = :sys.get_state(session)
     printed = inspect(state, limit: :infinity, printable_limit: :infinity)
 
     for key <- [state.channel.session.encrypt_key, state.channel.session.decrypt_key],
@@ -146,12 +161,14 @@ defmodule Huismus.Matter.SensorsTest do
   end
 
   defp accept(hub, frame) do
-    {:ok, hub, %{opcode: :invoke_request} = command} = Channel.receive_frame(hub, frame)
+    {:ok, hub, %{opcode: :invoke_request, message_counter: counter} = command} =
+      Channel.receive_frame(hub, frame)
+
     path = %{endpoint: 2, cluster: 0x0102, command: 0x05}
 
     answer =
       IM.encode(%IM.InvokeResponse{invoke_responses: [{:status, %{path: path, status: 0}}]})
 
-    Channel.respond(hub, command, :interaction_model, :invoke_response, answer)
+    Channel.send_response(hub, command, :interaction_model, :invoke_response, answer, counter)
   end
 end

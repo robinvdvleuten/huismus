@@ -23,12 +23,12 @@ defmodule HuismusWeb.HomeLive do
   end
 
   @impl true
-  def handle_info(_event, socket), do: {:noreply, load(socket)}
+  def handle_info(:rules_changed, socket), do: {:noreply, load(socket, Rules.list())}
+  def handle_info(_event, socket), do: {:noreply, load(socket, Rules.live_list())}
 
   # In each area the hubs come first, then the devices behind them.
-  defp load(socket) do
+  defp load(socket, saved \\ Rules.live_list()) do
     all = Home.devices()
-    saved = Rules.list()
 
     needed =
       for {_id, rule} <- Rules.running(saved),
@@ -48,7 +48,7 @@ defmodule HuismusWeb.HomeLive do
       groups: groups,
       attention: Attention.list(all, needed),
       rules: index(saved),
-      wanted: Rules.memory().devices
+      wanted: Rules.live_memory().devices
     )
   end
 

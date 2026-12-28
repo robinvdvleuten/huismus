@@ -7,9 +7,12 @@
 # General application configuration
 import Config
 
+config :elixir, :time_zone_database, Tz.TimeZoneDatabase
+
 config :huismus,
   ecto_repos: [Huismus.Repo],
-  generators: [timestamp_type: :utc_datetime]
+  generators: [timestamp_type: :utc_datetime],
+  time_zone: "Europe/Amsterdam"
 
 config :huismus, Huismus.Repo,
   # A pairing that was saved must survive a power cut.

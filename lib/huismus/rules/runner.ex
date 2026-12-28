@@ -4,6 +4,10 @@ defmodule Huismus.Rules.Runner do
   every ten seconds for the clock, it asks `Huismus.Rules.Engine` what the
   rules want of each device, and sets those of which that changed.
 
+  Publishes the live rules list, current engine memory, and per-device delivery
+  status into an ETS table (`:huismus_rules_live`) so LiveViews read directly
+  from memory without hitting SQLite on every sensor tick.
+
   Every device is set on its own, so that one that cannot be reached does not
   keep the others waiting. A setting is finished when the device reports it.
   Until then it waits for a device that cannot be reached, and tries one that
@@ -17,6 +21,7 @@ defmodule Huismus.Rules.Runner do
   alias Huismus.{Home, Rules}
   alias Huismus.Rules.{Decision, Engine, Rule}
 
+  @table :huismus_rules_live
   @tick_ms 10_000
   @retry_ms 60_000
   @attempts 3
@@ -32,8 +37,36 @@ defmodule Huismus.Rules.Runner do
   @doc "Sets a device again, after it was changed by hand or did not answer."
   def resume(device_id), do: GenServer.cast(__MODULE__, {:resume, device_id})
 
+  @doc "Reads the cached list of saved rules from ETS, or `:error` if the runner is not started."
+  def saved_rules, do: ets_get(:saved)
+
+  @doc "Reads the current engine memory from ETS, or `:error` if the runner is not started."
+  def memory, do: ets_get(:memory)
+
+  @doc "Reads live per-device delivery states from ETS, or `%{}` if the runner is not started."
+  def deliveries do
+    case ets_get(:deliveries) do
+      {:ok, deliveries} -> deliveries
+      :error -> %{}
+    end
+  end
+
+  defp ets_get(key) do
+    case :ets.whereis(@table) do
+      :undefined ->
+        :error
+
+      tid ->
+        case :ets.lookup(tid, key) do
+          [{^key, value}] -> {:ok, value}
+          [] -> :error
+        end
+    end
+  end
+
   @impl true
   def init(opts) do
+    :ets.new(@table, [:named_table, :protected, read_concurrency: true])
     Home.subscribe()
     Rules.subscribe()
     {:ok, tasks} = Task.Supervisor.start_link()
@@ -43,13 +76,15 @@ defmodule Huismus.Rules.Runner do
       tick_ms: Keyword.get(opts, :tick_ms, @tick_ms),
       retry_ms: Keyword.get(opts, :retry_ms, @retry_ms),
       changes_ms: Keyword.get(opts, :changes_ms, @changes_ms),
+      saved: [],
       rules: [],
       memory: Engine.restarted(Rules.memory()),
       # By device id, how far its setting is.
       deliveries: %{}
     }
 
-    {:ok, load(state), {:continue, :tick}}
+    state = state |> load() |> publish_snapshot()
+    {:ok, state, {:continue, :tick}}
   end
 
   @impl true
@@ -64,7 +99,9 @@ defmodule Huismus.Rules.Runner do
   def handle_info(:rules_changed, state) do
     # What the user changes does not count as changing too often.
     deliveries = Map.new(state.deliveries, fn {id, d} -> {id, %{d | changes: []}} end)
-    {:noreply, %{state | deliveries: deliveries} |> load() |> run()}
+    state = %{state | deliveries: deliveries} |> load() |> run()
+    Rules.broadcast_ran()
+    {:noreply, state}
   end
 
   def handle_info(:rules_ran, state), do: {:noreply, state}
@@ -98,7 +135,7 @@ defmodule Huismus.Rules.Runner do
       Logger.warning("rule #{saved.id} is off, as it cannot be read: #{inspect(reason)}")
     end
 
-    %{state | rules: Rules.running(saved)}
+    %{state | saved: saved, rules: Rules.running(saved)}
   end
 
   defp run(state), do: run(state, state.memory)
@@ -109,7 +146,8 @@ defmodule Huismus.Rules.Runner do
     world = Rules.world(Map.values(devices))
 
     state = decide(state, before, world)
-    Enum.reduce(Map.keys(state.memory.devices), state, &deliver(&1, &2, devices))
+    state = Enum.reduce(Map.keys(state.memory.devices), state, &deliver(&1, &2, devices))
+    publish_snapshot(state)
   end
 
   defp decide(state, before, world) do
@@ -183,7 +221,7 @@ defmodule Huismus.Rules.Runner do
         state
 
       # After another setting, what it reports may still be from before that.
-      Rules.has?(device, set) and delivery.sent in [nil, set] ->
+      Home.matches?(device, set) and delivery.sent in [nil, set] ->
         finish(state, id, if(delivery.sent, do: "set", else: "already"))
 
       now() < delivery.retry_at ->
@@ -232,6 +270,31 @@ defmodule Huismus.Rules.Runner do
     memory = Engine.done(state.memory, id)
     Rules.finished(memory, id, result)
     change_delivery(%{state | memory: memory}, id, &%{&1 | sent: nil})
+  end
+
+  defp publish_snapshot(state) do
+    deliveries =
+      Map.new(state.deliveries, fn {id, d} ->
+        done? = match?(%{done: true}, state.memory.devices[id])
+
+        status =
+          cond do
+            d.waits -> :rate_limited
+            d.task != nil -> :sending
+            not done? and d.attempts > 0 -> :retrying
+            true -> :idle
+          end
+
+        {id, %{status: status, attempts: d.attempts, error: d.error}}
+      end)
+
+    :ets.insert(@table, [
+      {:saved, state.saved},
+      {:memory, state.memory},
+      {:deliveries, deliveries}
+    ])
+
+    state
   end
 
   defp now, do: System.monotonic_time(:millisecond)

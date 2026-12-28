@@ -1,16 +1,20 @@
 defmodule HuismusWeb.Clock do
   @moduledoc "Moments as the clock on the wall has them."
 
-  @doc "A moment, with its date when that is not today."
-  def local(datetime) do
-    local =
-      datetime
-      |> DateTime.to_naive()
-      |> NaiveDateTime.to_erl()
-      |> :calendar.universal_time_to_local_time()
-      |> NaiveDateTime.from_erl!()
+  alias Huismus.Clock
 
-    today? = NaiveDateTime.to_date(local) == NaiveDateTime.to_date(NaiveDateTime.local_now())
+  @doc "A moment in the configured time zone, with its date when that is not today."
+  def local(
+        %DateTime{} = datetime,
+        now \\ DateTime.utc_now(),
+        tz \\ Clock.time_zone()
+      ) do
+    local = Clock.to_local(datetime, tz)
+    today? = DateTime.to_date(local) == DateTime.to_date(Clock.to_local(now, tz))
     Calendar.strftime(local, if(today?, do: "%H:%M", else: "%-d %b %H:%M"))
   end
+
+  @doc "A moment with seconds, in the configured time zone."
+  def local_seconds(%DateTime{} = datetime, tz \\ Clock.time_zone()),
+    do: datetime |> Clock.to_local(tz) |> Calendar.strftime("%H:%M:%S")
 end

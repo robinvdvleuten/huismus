@@ -177,7 +177,7 @@ defmodule Huismus.Matter.Bridge do
 
   defp read do
     case Storage.get(@setup) do
-      {:ok, binary} -> {:ok, :erlang.binary_to_term(binary, [:safe])}
+      {:ok, binary} -> decode_setup(binary)
       :error -> {:error, :not_started}
     end
   end
@@ -198,8 +198,36 @@ defmodule Huismus.Matter.Bridge do
           unique_id: Base.encode16(:crypto.strong_rand_bytes(16))
         }
 
-        :ok = Storage.put(@setup, :erlang.term_to_binary(setup))
+        :ok = Storage.put(@setup, encode_setup(setup))
         setup
+    end
+  end
+
+  defp encode_setup(setup) do
+    JSON.encode!(%{
+      "version" => 1,
+      "passcode" => setup.passcode,
+      "discriminator" => setup.discriminator,
+      "salt" => Base.encode64(setup.salt),
+      "unique_id" => setup.unique_id
+    })
+  end
+
+  defp decode_setup(binary) do
+    with {:ok,
+          %{
+            "version" => 1,
+            "passcode" => passcode,
+            "discriminator" => discriminator,
+            "salt" => salt,
+            "unique_id" => unique_id
+          }}
+         when is_integer(passcode) and is_integer(discriminator) and is_binary(salt) and
+                is_binary(unique_id) <- JSON.decode(binary),
+         {:ok, salt} <- Base.decode64(salt) do
+      {:ok, %{passcode: passcode, discriminator: discriminator, salt: salt, unique_id: unique_id}}
+    else
+      _ -> {:error, :invalid_setup}
     end
   end
 

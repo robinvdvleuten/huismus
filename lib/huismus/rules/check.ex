@@ -3,6 +3,11 @@ defmodule Huismus.Rules.Check do
   Checks a rule against the devices there are and the other rules, when it is
   saved. Rules may set the same device, as their order decides. A saved rule is
   not checked again: a device that is gone may return.
+
+  Returns `:ok` or `{:error, [{path, reason}, ...]}` where `path` pinpoints
+  where each error occurred (such as `[:line, line_id, :if]`,
+  `[:line, line_id, :set, {device_id, key}]`, `[:otherwise, {device_id, key}]`,
+  or `[:line, line_id]` / `[:rule]`).
   """
 
   alias Huismus.Home.Kind
@@ -16,35 +21,78 @@ defmodule Huismus.Rules.Check do
           into: %{},
           do: {{device.id, capability.key}, capability.kind}
 
-    with :ok <- all([rule.otherwise | Enum.map(rule.lines, & &1.set)], &set(&1, kinds)),
-         :ok <- all(rule.lines, &condition(&1.if, kinds)),
-         do: no_circle([rule | others])
+    errors =
+      check_lines(rule.lines, kinds) ++
+        check_set(rule.otherwise, [:otherwise], kinds) ++
+        check_circles(rule, others)
+
+    case errors do
+      [] -> :ok
+      errors -> {:error, errors}
+    end
   end
 
-  defp set(set, kinds) do
-    all(settings(set), fn {of, value} ->
-      with {:ok, kind} <- kind(of, kinds), do: Kind.check_command(kind, value)
+  defp check_lines(lines, kinds) do
+    Enum.flat_map(lines, fn line ->
+      check_set(line.set, [:line, line.id, :set], kinds) ++
+        check_condition(line.if, [:line, line.id, :if], kinds)
     end)
+  end
+
+  defp check_set(set, base_path, kinds) do
+    for {of, value} <- settings(set),
+        {:error, reason} <- [check_setting(of, value, kinds)],
+        do: {base_path ++ [of], reason}
+  end
+
+  defp check_setting(of, value, kinds) do
+    with {:ok, kind} <- kind(of, kinds), do: Kind.check_command(kind, value)
   end
 
   defp settings(set),
     do: for({device, values} <- set, {key, value} <- values, do: {{device, key}, value})
 
-  defp condition({name, of, than, margin}, kinds) when name in [:above, :below] do
-    with {:ok, kind} <- number(of, kinds), :ok <- than(than, kind, kinds) do
-      # A measurement moves all the time, so it would switch all the time.
-      if kind.state_class == :measurement and margin == 0, do: {:error, :no_margin}, else: :ok
+  defp check_condition({name, of, than, margin}, path, kinds) when name in [:above, :below] do
+    case number(of, kinds) do
+      {:ok, kind} ->
+        than_errors =
+          case than(than, kind, kinds) do
+            :ok -> []
+            {:error, reason} -> [{path, reason}]
+          end
+
+        # A measurement moves all the time, so it would switch all the time.
+        margin_errors =
+          if kind.state_class == :measurement and margin == 0,
+            do: [{path, :no_margin}],
+            else: []
+
+        than_errors ++ margin_errors
+
+      {:error, reason} ->
+        [{path, reason}]
     end
   end
 
-  defp condition({:is, of, value}, kinds),
-    do: with({:ok, kind} <- kind(of, kinds), do: Kind.check(kind, value))
+  defp check_condition({:is, of, value}, path, kinds) do
+    case with({:ok, kind} <- kind(of, kinds), do: Kind.check(kind, value)) do
+      :ok -> []
+      {:error, reason} -> [{path, reason}]
+    end
+  end
 
-  defp condition({:between, _from, _to}, _kinds), do: :ok
-  defp condition({:lasts, _minutes, condition}, kinds), do: condition(condition, kinds)
+  defp check_condition({:between, _from, _to}, _path, _kinds), do: []
 
-  defp condition({name, conditions}, kinds) when name in [:all, :any],
-    do: all(conditions, &condition(&1, kinds))
+  defp check_condition({:lasts, _minutes, condition}, path, kinds),
+    do: check_condition(condition, path, kinds)
+
+  defp check_condition({name, conditions}, path, kinds) when name in [:all, :any] do
+    conditions
+    |> Enum.with_index()
+    |> Enum.flat_map(fn {cond_item, index} ->
+      check_condition(cond_item, path ++ [index], kinds)
+    end)
+  end
 
   defp than({of, _plus}, %{unit: unit}, kinds) do
     case number(of, kinds) do
@@ -70,17 +118,29 @@ defmodule Huismus.Rules.Check do
 
   # Lines that react to what each other sets, or to what they set themselves,
   # could switch forever.
-  defp no_circle(rules) do
+  defp check_circles(rule, others) do
     leads_to =
-      for rule <- rules, line <- rule.lines, read <- Rule.reads(line.if) do
+      for r <- [rule | others], line <- r.lines, read <- Rule.reads(line.if) do
         {read, for({of, _value} <- settings(line.set), do: of)}
       end
       |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
       |> Map.new(fn {of, set} -> {of, Enum.concat(set)} end)
 
-    if Enum.any?(Map.keys(leads_to), &(&1 in reached([&1], [], leads_to))),
-      do: {:error, :circle},
-      else: :ok
+    cyclic =
+      MapSet.new(for key <- Map.keys(leads_to), key in reached([key], [], leads_to), do: key)
+
+    if MapSet.size(cyclic) == 0 do
+      []
+    else
+      culprits =
+        for line <- rule.lines,
+            reads = Rule.reads(line.if),
+            sets = for({of, _v} <- settings(line.set), do: of),
+            Enum.any?(reads, &(&1 in cyclic)) and Enum.any?(sets, &(&1 in cyclic)),
+            do: {[:line, line.id], :circle}
+
+      if culprits == [], do: [{[:rule], :circle}], else: culprits
+    end
   end
 
   defp reached([], reached, _leads_to), do: reached
@@ -89,6 +149,4 @@ defmodule Huismus.Rules.Check do
     next = Enum.uniq(Enum.flat_map(from, &Map.get(leads_to, &1, []))) -- reached
     reached(next, next ++ reached, leads_to)
   end
-
-  defp all(items, fun), do: Enum.find_value(items, :ok, &with(:ok <- fun.(&1), do: nil))
 end

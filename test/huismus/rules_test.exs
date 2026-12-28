@@ -61,29 +61,38 @@ defmodule Huismus.RulesTest do
     assert Rules.list() == []
   end
 
-  test "refuses what a device cannot take or does not have", %{fan: fan, curtain: curtain} do
+  test "refuses what a device cannot take or does not have, with error paths", %{
+    fan: fan,
+    curtain: curtain
+  } do
     humid = above([fan, "humidity"], 0.7)
 
-    for {json, reason} <- [
-          {rule(curtain, "position", 1, humid), :out_of_range},
-          {rule(curtain, "position", "open", humid), :invalid_value},
-          {rule(curtain, "temperature", 20, humid), :not_settable},
-          {rule(curtain, "colour", 1, humid), {:unknown_capability, {curtain, "colour"}}},
+    for {json, expected} <- [
+          {rule(curtain, "position", 1, humid),
+           [{[:line, "a", :set, {curtain, "position"}], :out_of_range}]},
+          {rule(curtain, "position", "open", humid),
+           [{[:line, "a", :set, {curtain, "position"}], :invalid_value}]},
+          {rule(curtain, "temperature", 20, humid),
+           [{[:line, "a", :set, {curtain, "temperature"}], :not_settable}]},
+          {rule(curtain, "colour", 1, humid),
+           [{[:line, "a", :set, {curtain, "colour"}], {:unknown_capability, {curtain, "colour"}}}]},
           {rule(curtain, "position", 0, above(["gone", "humidity"], 0.7)),
-           {:unknown_capability, {"gone", "humidity"}}},
-          {rule(curtain, "position", 0, above([fan, "smoke"], 0.7)), :not_a_number},
-          {rule(curtain, "position", 0, above([fan, "humidity"], 0.7, 0)), :no_margin},
+           [{[:line, "a", :if], {:unknown_capability, {"gone", "humidity"}}}]},
+          {rule(curtain, "position", 0, above([fan, "smoke"], 0.7)),
+           [{[:line, "a", :if], :not_a_number}]},
+          {rule(curtain, "position", 0, above([fan, "humidity"], 0.7, 0)),
+           [{[:line, "a", :if], :no_margin}]},
           {rule(curtain, "position", 0, %{"is" => %{"of" => [fan, "smoke"], "value" => "yes"}}),
-           :invalid_value},
+           [{[:line, "a", :if], :invalid_value}]},
           {rule(
              curtain,
              "position",
              0,
              above([fan, "humidity"], %{"of" => [curtain, "temperature"], "plus" => 0})
-           ), :other_unit},
-          {rule(curtain, "position", 0, %{"after" => %{}}), {:unknown, "after"}}
+           ), [{[:line, "a", :if], :other_unit}]},
+          {rule(curtain, "position", 0, %{"after" => %{}}), [{[:rule], {:unknown, "after"}}]}
         ],
-        do: assert(Rules.save(json) == {:error, reason})
+        do: assert(Rules.save(json) == {:error, expected})
 
     assert Rules.list() == []
   end
@@ -92,11 +101,13 @@ defmodule Huismus.RulesTest do
     humid = above([fan, "humidity"], 0.7)
     set = &%{fan => %{"fan_speed" => &1}, curtain => %{"position" => &2}}
 
-    assert Rules.save(rule([line("a", humid, set.(0.8, 1))])) == {:error, :out_of_range}
+    assert Rules.save(rule([line("a", humid, set.(0.8, 1))])) ==
+             {:error, [{[:line, "a", :set, {curtain, "position"}], :out_of_range}]}
+
     json = rule([line("a", humid, set.(0.8, 0.9))])
 
     assert Rules.save(Map.put(json, "otherwise", %{fan => %{"fan_speed" => 2}})) ==
-             {:error, :out_of_range}
+             {:error, [{[:otherwise, {fan, "fan_speed"}], :out_of_range}]}
 
     assert {:ok, _} = Rules.save(json)
   end
@@ -136,13 +147,19 @@ defmodule Huismus.RulesTest do
       speed = [fan, "fan_speed"]
       position = [curtain, "position"]
 
-      assert Rules.save(rule([fan_on(speed, "a", fan)])) == {:error, :circle}
+      assert Rules.save(rule([fan_on(speed, "a", fan)])) ==
+               {:error, [{[:line, "a"], :circle}]}
 
       both = rule([fan_on(position, "a", fan), close_on(speed, "b", curtain)])
-      assert Rules.save(both) == {:error, :circle}
+
+      assert Rules.save(both) ==
+               {:error, [{[:line, "a"], :circle}, {[:line, "b"], :circle}]}
 
       assert {:ok, saved} = Rules.save(rule([fan_on(position, "a", fan)]))
-      assert Rules.save(rule([close_on(speed, "a", curtain)])) == {:error, :circle}
+
+      assert Rules.save(rule([close_on(speed, "a", curtain)])) ==
+               {:error, [{[:line, "a"], :circle}]}
+
       # Changing a rule does not count what it was.
       assert {:ok, _} = Rules.save(saved, rule([close_on(speed, "a", curtain)]))
     end

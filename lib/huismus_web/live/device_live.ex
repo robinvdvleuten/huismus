@@ -18,7 +18,7 @@ defmodule HuismusWeb.DeviceLive do
   @impl true
   def mount(%{"id" => id}, _session, socket) do
     if connected?(socket) do
-      Home.subscribe()
+      Home.subscribe(id)
       Rules.subscribe()
     end
 
@@ -33,10 +33,14 @@ defmodule HuismusWeb.DeviceLive do
   end
 
   @impl true
-  def handle_info(_event, socket), do: {:noreply, load(socket, socket.assigns.device.id)}
+  def handle_info(:rules_changed, socket),
+    do: {:noreply, load(socket, socket.assigns.device.id, Rules.list())}
 
-  defp load(socket, id) do
-    case Enum.find(Home.devices(), &(&1.id == id)) do
+  def handle_info(_event, socket),
+    do: {:noreply, load(socket, socket.assigns.device.id, Rules.live_list())}
+
+  defp load(socket, id, saved \\ Rules.live_list()) do
+    case Home.device(id) do
       nil ->
         socket
         |> put_flash(:error, gettext("That device is gone."))
@@ -46,8 +50,8 @@ defmodule HuismusWeb.DeviceLive do
         assign(socket,
           page_title: Capability.device_name(device),
           device: device,
-          rules: index(Rules.list()),
-          wanted: Rules.memory().devices
+          rules: index(saved),
+          wanted: Rules.live_memory().devices
         )
     end
   end

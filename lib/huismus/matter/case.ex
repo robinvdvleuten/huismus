@@ -11,13 +11,13 @@ defmodule Huismus.Matter.CASE do
   with the fabric's IPK could pose as the device.
   """
 
-  alias Huismus.Matter.{Certificate, Channel, Fabric}
+  alias Huismus.Matter.{Certificate, Channel, Fabric, Session}
   alias MatterEx.CASE.Messages
   alias MatterEx.Crypto.Certificate, as: Crypto
 
   @doc """
   Opens a CASE session to node `node_id` at `address` and `port`.
-  Returns `{:ok, channel}` as `Channel.establish/5` does.
+  Returns `{:ok, session}` as `Session.establish/5` does.
   """
   def establish(address, port, %Fabric{} = fabric, node_id, opts \\ []) do
     initiator =
@@ -33,7 +33,7 @@ defmodule Huismus.Matter.CASE do
         peer_fabric_id: fabric.fabric_id
       )
 
-    Channel.establish(address, port, __MODULE__, initiator, opts)
+    Session.establish(address, port, __MODULE__, initiator, opts)
   end
 
   @doc false

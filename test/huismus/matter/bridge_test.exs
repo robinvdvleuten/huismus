@@ -17,10 +17,11 @@ defmodule Huismus.Matter.BridgeTest do
     start_supervised!({Bridge, port: 0, tcp: false})
     {fabric, node_id} = pair()
 
-    {:ok, channel} = CASE.establish({127, 0, 0, 1}, Bridge.port(), fabric, node_id)
+    {:ok, session} = CASE.establish({127, 0, 0, 1}, Bridge.port(), fabric, node_id)
     # Huismus reads no device types, so the test asks for them too.
     paths = [%{cluster: 0x001D, attribute: 0} | Device.paths()]
-    {:ok, _channel, values, _sub} = Interaction.subscribe(channel, paths, 1, 60)
+    {:ok, values, _sub} = Interaction.subscribe(session, paths, 1, 60)
+    Huismus.Matter.Session.close(session)
 
     assert values[{0, 0x001D, 3}] == [1, 2]
     assert values[{1, 0x001D, 3}] == [2]
@@ -67,8 +68,9 @@ defmodule Huismus.Matter.BridgeTest do
     start_supervised!({Bridge, port: 0, tcp: false})
     {:ok, code} = Bridge.setup_code()
     {fabric, node_id} = pair()
-    {:ok, channel} = CASE.establish({127, 0, 0, 1}, Bridge.port(), fabric, node_id)
-    {:ok, _channel, values, _sub} = Interaction.subscribe(channel, Device.paths(), 1, 60)
+    {:ok, session} = CASE.establish({127, 0, 0, 1}, Bridge.port(), fabric, node_id)
+    {:ok, values, _sub} = Interaction.subscribe(session, Device.paths(), 1, 60)
+    Huismus.Matter.Session.close(session)
     unique_id = Device.node_uid(values, nil)
     assert unique_id =~ ~r/^[0-9A-F]{32}$/
 
@@ -76,15 +78,16 @@ defmodule Huismus.Matter.BridgeTest do
     start_supervised!({Bridge, port: 0, tcp: false})
 
     assert Bridge.setup_code() == {:ok, code}
-    {:ok, channel} = CASE.establish({127, 0, 0, 1}, Bridge.port(), fabric, node_id)
-    {:ok, _channel, values, _sub} = Interaction.subscribe(channel, Device.paths(), 1, 60)
+    {:ok, session} = CASE.establish({127, 0, 0, 1}, Bridge.port(), fabric, node_id)
+    {:ok, values, _sub} = Interaction.subscribe(session, Device.paths(), 1, 60)
+    Huismus.Matter.Session.close(session)
     assert Device.node_uid(values, nil) == unique_id
   end
 
   test "the fan follows the Itho, and the Itho the fan" do
     Process.flag(:trap_exit, true)
     # The integration's state is shared; start without a speed.
-    Agent.update(Huismus.Itho, &%{&1 | speed: nil})
+    Huismus.Itho.reset()
     on_exit(fn -> Home.remove_entry("itho") end)
     start_supervised!({Bridge, port: 0, tcp: false})
 
@@ -132,7 +135,7 @@ defmodule Huismus.Matter.BridgeTest do
   end
 
   test "a controller's speed survives other devices' reports" do
-    Agent.update(Huismus.Itho, &%{&1 | speed: nil})
+    Huismus.Itho.reset()
     on_exit(fn -> for entry <- ["itho", "test"], do: Home.remove_entry(entry) end)
     start_supervised!({Bridge, port: 0, tcp: false})
 

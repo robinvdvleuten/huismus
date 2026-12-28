@@ -37,6 +37,20 @@ defmodule HuismusWeb.RuleDraftTest do
 
   defp above(than), do: %{"of" => ["bath", "humidity"], "than" => than, "margin" => 0.1}
 
+  defp cond_params(draft, changes) do
+    [line] = draft.lines
+    [cond_item] = line.conditions
+
+    %{
+      "lines" => %{
+        "0" => %{
+          "id" => line.id,
+          "conditions" => %{"0" => Map.put(changes, "id", cond_item.id)}
+        }
+      }
+    }
+  end
+
   test "a rule survives being opened and saved in the form" do
     json =
       json(
@@ -74,66 +88,83 @@ defmodule HuismusWeb.RuleDraftTest do
 
     assert [
              %{
-               "settings" => [%{"value" => "50"}, %{"value" => "7"}],
-               "conditions" => [%{"than" => "70", "until" => "60"}]
+               settings: [%{value: "50"}, %{value: "7"}],
+               conditions: [%{than: "70", until: "60"}]
              }
              | _
-           ] =
-             draft["lines"]
+           ] = draft.lines
 
     assert RuleDraft.to_json(draft, @capabilities) == {:ok, json}
   end
 
-  test "says what is missing or the wrong way around" do
-    assert RuleDraft.to_json(RuleDraft.new(), @capabilities) == {:error, :incomplete}
+  test "says what is missing or the wrong way around, with paths" do
+    assert {:error, [{[:line, _id, :set], :incomplete}]} =
+             RuleDraft.to_json(RuleDraft.new(), @capabilities)
 
     {:ok, draft} = draft(json([line("a", %{"above" => above(0.7)}, 0.8)]))
-    %{"lines" => [%{"conditions" => [%{"id" => id}]}]} = draft
 
     change = fn changes ->
-      RuleDraft.merge(draft, %{"lines" => %{"a" => %{"conditions" => %{id => changes}}}})
+      draft
+      |> RuleDraft.apply_params(cond_params(draft, changes))
       |> RuleDraft.to_json(@capabilities)
     end
 
-    assert change.(%{"until" => "80"}) == {:error, {:until, 1}}
-    assert change.(%{"until" => ""}) == {:error, :incomplete}
-    assert change.(%{"minutes" => "-1"}) == {:error, :incomplete}
-    assert change.(%{"of" => "hall/smoke"}) == {:error, :incomplete}
+    assert change.(%{"until" => "80"}) == {:error, [{[:line, "a", :if], :until}]}
+    assert change.(%{"until" => ""}) == {:error, [{[:line, "a", :if], :incomplete}]}
+    assert change.(%{"minutes" => "-1"}) == {:error, [{[:line, "a", :if], :incomplete}]}
+    assert change.(%{"of" => "hall/smoke"}) == {:error, [{[:line, "a", :if], :incomplete}]}
     assert {:ok, _} = change.(%{"minutes" => "0"})
   end
 
   test "adds and removes devices, in a line and in the otherwise" do
     {:ok, draft} = draft(json([line("a", %{"above" => above(0.7)}, 0.8)]))
     draft = RuleDraft.add_setting(draft, "a")
-    assert RuleDraft.to_json(draft, @capabilities) == {:error, :incomplete}
+    assert {:error, [{[:line, "a", :set], :incomplete}]} = RuleDraft.to_json(draft, @capabilities)
 
-    [%{"settings" => [_, %{"id" => id}]}] = draft["lines"]
-    put = &RuleDraft.merge(draft, %{"lines" => %{"a" => %{"settings" => %{id => &1}}}})
+    [%{settings: [first_s, second_s]}] = draft.lines
+
+    put = fn changes ->
+      RuleDraft.apply_params(draft, %{
+        "lines" => %{
+          "0" => %{
+            "id" => "a",
+            "settings" => %{
+              "0" => %{"id" => first_s.id},
+              "1" => Map.put(changes, "id", second_s.id)
+            }
+          }
+        }
+      })
+    end
 
     twice = put.(%{"of" => "fan/fan_speed", "value" => "20"})
-    assert RuleDraft.to_json(twice, @capabilities) == {:error, {:twice, 1}}
+    assert RuleDraft.to_json(twice, @capabilities) == {:error, [{[:line, "a", :set], :twice}]}
 
     both = put.(%{"of" => "curtain/position", "value" => "0"})
     assert {:ok, %{"lines" => [%{"set" => set}]}} = RuleDraft.to_json(both, @capabilities)
     assert set == Map.put(fan(0.8), "curtain", %{"position" => 0.0})
 
     # Another line is for the same devices, and so is the otherwise.
-    of = fn settings -> Enum.map(settings, & &1["of"]) end
-    %{"lines" => [_, added]} = RuleDraft.add_line(both)
-    assert of.(added["settings"]) == ["fan/fan_speed", "curtain/position"]
+    of = fn settings -> Enum.map(settings, & &1.of) end
+    %{lines: [_, added]} = RuleDraft.add_line(both)
+    assert of.(added.settings) == ["fan/fan_speed", "curtain/position"]
     both = both |> RuleDraft.add_setting(nil) |> RuleDraft.add_setting(nil)
-    assert of.(both["otherwise"]) == ["fan/fan_speed", "curtain/position"]
+    assert of.(both.otherwise) == ["fan/fan_speed", "curtain/position"]
 
-    [first, second] = both["otherwise"]
-    both = both |> RuleDraft.delete_setting(nil, first["id"]) |> RuleDraft.delete_setting("a", id)
-    assert both["otherwise"] == [second]
-    assert [%{"settings" => [%{"of" => "fan/fan_speed"}]}] = both["lines"]
+    [first, second] = both.otherwise
+
+    both =
+      both
+      |> RuleDraft.delete_setting(nil, first.id)
+      |> RuleDraft.delete_setting("a", second_s.id)
+
+    assert both.otherwise == [second]
+    assert [%{settings: [%{of: "fan/fan_speed"}]}] = both.lines
   end
 
   test "keeps what an input that is not shown had" do
     {:ok, draft} = draft(json([line("a", %{"above" => above(0.7)}, 0.8)]))
-    %{"lines" => [%{"conditions" => [%{"id" => id}]}]} = draft
-    put = &RuleDraft.merge(&1, %{"lines" => %{"a" => %{"conditions" => %{id => %{"of" => &2}}}}})
+    put = &RuleDraft.apply_params(&1, cond_params(&1, %{"of" => &2}))
 
     assert draft |> put.("time") |> put.("bath/humidity") == draft
   end
@@ -141,14 +172,12 @@ defmodule HuismusWeb.RuleDraftTest do
   test "compares with a fixed value again when the other has another unit" do
     condition = %{"above" => above(%{"of" => ["living", "humidity"], "plus" => 0})}
     {:ok, draft} = draft(json([line("a", condition, 0.8)]))
-    %{"lines" => [%{"conditions" => [%{"id" => id}]}]} = draft
 
     than = fn of ->
-      changes = %{"of" => of, "than" => "20", "until" => "10"}
-      params = %{"lines" => %{"a" => %{"conditions" => %{id => changes}}}}
+      params = cond_params(draft, %{"of" => of, "than" => "20", "until" => "10"})
 
       {:ok, %{"lines" => [%{"if" => %{"above" => above}}]}} =
-        draft |> RuleDraft.merge(params) |> RuleDraft.to_json(@capabilities)
+        draft |> RuleDraft.apply_params(params) |> RuleDraft.to_json(@capabilities)
 
       above["than"]
     end
@@ -164,8 +193,7 @@ defmodule HuismusWeb.RuleDraftTest do
     {:ok, rule} = Rule.parse(json)
     {:ok, draft} = RuleDraft.from_rule(rule, Map.delete(@capabilities, {"bath", "humidity"}))
 
-    assert %{"lines" => [%{"settings" => [%{"value" => "80"}], "conditions" => [%{"of" => ""}]}]} =
-             draft
+    assert %{lines: [%{settings: [%{value: "80"}], conditions: [%{of: ""}]}]} = draft
   end
 
   test "refuses a rule it could only show in part" do

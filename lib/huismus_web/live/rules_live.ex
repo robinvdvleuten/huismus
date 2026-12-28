@@ -26,22 +26,28 @@ defmodule HuismusWeb.RulesLive do
   end
 
   @impl true
-  def handle_info(event, socket) do
-    socket = if event in [:rules_changed, :rules_ran], do: load_decisions(socket), else: socket
-    {:noreply, load(socket)}
+  def handle_info(:rules_changed, socket) do
+    saved = Rules.list()
+    {:noreply, socket |> load_decisions(saved) |> load(saved)}
   end
 
-  defp load_decisions(socket) do
-    devices = for {_id, item} <- index(Rules.list()), id <- Rule.devices(item.rule), do: id
+  def handle_info(:rules_ran, socket) do
+    saved = Rules.live_list()
+    {:noreply, socket |> load_decisions(saved) |> load(saved)}
+  end
+
+  def handle_info(_event, socket), do: {:noreply, load(socket, Rules.live_list())}
+
+  defp load_decisions(socket, saved \\ Rules.live_list()) do
+    devices = for {_id, item} <- index(saved), id <- Rule.devices(item.rule), do: id
     assign(socket, decisions: Map.new(devices, &{&1, Rules.decisions(&1)}))
   end
 
-  defp load(socket) do
+  defp load(socket, saved \\ Rules.live_list()) do
     devices = Home.devices()
     capabilities = Capability.index(devices)
     world = Rules.world(devices)
-    saved = Rules.list()
-    memory = Rules.memory()
+    memory = Rules.live_memory()
 
     assign(socket,
       world: world,
@@ -50,9 +56,9 @@ defmodule HuismusWeb.RulesLive do
       can_set?: Enum.any?(capabilities, fn {_of, capability} -> capability.kind.settable end),
       saved: saved,
       rules: index(saved),
-      # What the engine decides here is what the runner decides on the same
-      # event; what was wanted before says what a device was really set to.
+      # Live state straight from the Runner's ETS table (no SQLite read per tick).
       wanted: memory.devices,
+      deliveries: Rules.live_deliveries(),
       now: Engine.decide(Rules.running(saved), memory, world)
     )
   end
@@ -207,7 +213,7 @@ defmodule HuismusWeb.RulesLive do
   end
 
   defp resumable?(%{done: true, set: set}, device) when set != nil,
-    do: Home.reachable?(device) and not Rules.has?(device, set)
+    do: Home.reachable?(device) and not Home.matches?(device, set)
 
   defp resumable?(_wanted, _device), do: false
 
@@ -223,9 +229,13 @@ defmodule HuismusWeb.RulesLive do
   defp status(id, wanted, now, device, assigns) do
     value = values_text(id, now.set, assigns.capabilities)
     reachable? = Home.reachable?(device)
+    delivery = assigns.deliveries[id]
 
     cond do
-      # For a moment, or for a minute when it changed too often.
+      match?(%{status: :rate_limited}, delivery) ->
+        gettext("Waiting: changed too often in a minute. Next: %{value}", value: value)
+
+      # For a moment before the runner handles the same event.
       wanted == nil or {now.by, now.set} != {wanted.by, wanted.set} ->
         gettext("About to set: %{value}", value: value)
 

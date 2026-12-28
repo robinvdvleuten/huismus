@@ -13,24 +13,42 @@ defmodule Huismus.Rules do
 
   require Logger
 
-  alias Huismus.{Home, Repo}
-  alias Huismus.Rules.{Check, Decision, Engine, Memory, Rule, SavedRule}
+  alias Huismus.{Clock, Home, Repo}
+  alias Huismus.Rules.{Check, Decision, Engine, Memory, Rule, Runner, SavedRule}
 
   @topic "rules"
-
-  # How far a device may report from what it was set to, as part of its range:
-  # it rounds, and a curtain stops almost where it should.
-  @tolerance 0.02
 
   # Of each device.
   @kept_decisions 50
 
   def subscribe, do: Phoenix.PubSub.subscribe(Huismus.PubSub, @topic)
 
+  @doc false
+  def broadcast_ran, do: broadcast(:rules_ran)
+
   defp broadcast(message), do: Phoenix.PubSub.broadcast(Huismus.PubSub, @topic, message)
 
   @doc "Every rule from the first to the last, also those that are off or cannot be read."
   def list, do: Repo.all(from(r in SavedRule, order_by: [r.position, r.id]))
+
+  @doc "The cached rule list from `Huismus.Rules.Runner`'s ETS table, falling back to the database."
+  def live_list do
+    case Runner.saved_rules() do
+      {:ok, saved} -> saved
+      :error -> list()
+    end
+  end
+
+  @doc "The live engine memory from `Huismus.Rules.Runner`'s ETS table, falling back to the database."
+  def live_memory do
+    case Runner.memory() do
+      {:ok, memory} -> memory
+      :error -> memory()
+    end
+  end
+
+  @doc "The live per-device delivery states from `Huismus.Rules.Runner`'s ETS table."
+  def live_deliveries, do: Runner.deliveries()
 
   @doc "The rules of `list/0` that `Huismus.Rules.Engine` decides with."
   def running(saved) do
@@ -43,7 +61,7 @@ defmodule Huismus.Rules do
   def memory do
     case Repo.one(Memory) do
       nil -> Engine.new()
-      %{memory: memory} -> :erlang.binary_to_term(memory)
+      %{memory: memory} -> Memory.decode(memory)
     end
   end
 
@@ -83,7 +101,7 @@ defmodule Huismus.Rules do
   # a restart would then find them as they were before.
   defp write(memory, fun) do
     Repo.transact(fn ->
-      row = %Memory{id: 1, memory: :erlang.term_to_binary(memory)}
+      row = %Memory{id: 1, memory: Memory.encode(memory)}
       Repo.insert!(row, on_conflict: {:replace, [:memory]}, conflict_target: :id)
       {:ok, fun.()}
     end)
@@ -114,12 +132,17 @@ defmodule Huismus.Rules do
     changed(result)
   end
 
-  @doc "Whether the rule in `json` could be saved as `saved`: `:ok`, or what is wrong with it."
+  @doc "Whether the rule in `json` could be saved as `saved`: `:ok`, or `{:error, [{path, reason}]}`."
   def check(%SavedRule{} = saved, json) do
     others = for %{id: id} = other when id != saved.id <- list(), do: Rule.parse(other.rule)
 
-    with {:ok, rule} <- Rule.parse(json),
-         do: Check.check(rule, Home.devices(), for({:ok, other} <- others, do: other))
+    case Rule.parse(json) do
+      {:ok, rule} ->
+        Check.check(rule, Home.devices(), for({:ok, other} <- others, do: other))
+
+      {:error, reason} ->
+        {:error, [{[:rule], reason}]}
+    end
   end
 
   @doc "Turns a rule on or off. Turned on, it starts afresh."
@@ -158,7 +181,7 @@ defmodule Huismus.Rules do
   has no known values. `alarms` are those of a latching
   `Huismus.Home.Kind` that are on.
   """
-  def world(devices) do
+  def world(devices, at \\ DateTime.utc_now(), tz \\ Clock.time_zone()) do
     known =
       for device <- devices,
           Home.reachable?(device),
@@ -168,26 +191,8 @@ defmodule Huismus.Rules do
     values = for {of, value, _kind} <- known, into: %{}, do: {of, value}
     alarms = for {of, true, %{latching: true}} <- known, do: of
 
-    time = NaiveDateTime.to_time(NaiveDateTime.local_now())
-    %{values: values, alarms: alarms, at: DateTime.utc_now(), time: time}
+    %{values: values, alarms: alarms, at: at, time: Clock.local_time(at, tz)}
   end
-
-  @doc "Whether `device` reports what is in `set`, or close to it."
-  def has?(device, set) do
-    Enum.all?(set, fn {key, value} ->
-      case Enum.find(device.capabilities, &(&1.key == key)) do
-        %{state: %{value: reported}, kind: kind} -> same?(reported, value, kind)
-        _ -> false
-      end
-    end)
-  end
-
-  defp same?(reported, value, kind) when is_number(reported) and is_number(value) do
-    range = if kind.min && kind.max, do: kind.max - kind.min, else: 0
-    abs(reported - value) <= max(range * @tolerance, kind.step || 0)
-  end
-
-  defp same?(reported, value, _kind), do: reported == value
 
   @doc "The latest decisions about a device, the newest first."
   def decisions(device_id),

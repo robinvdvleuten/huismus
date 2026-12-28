@@ -7,9 +7,19 @@ defmodule HuismusWeb.IntegrationsLive do
 
   alias Huismus.Integration
 
+  @sections %{
+    "itho" => HuismusWeb.IthoLive,
+    "matter" => HuismusWeb.MatterLive
+  }
+
   @impl true
   def mount(_params, _session, socket) do
-    integrations = for integration <- Integration.all(), do: integration.manifest()
+    integrations =
+      for integration <- Integration.all() do
+        manifest = integration.manifest()
+        Map.put(manifest, :section, Map.get(@sections, manifest.id))
+      end
+
     {:ok, assign(socket, page_title: gettext("Integrations"), integrations: integrations)}
   end
 

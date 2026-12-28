@@ -236,14 +236,13 @@ defmodule HuismusWeb.RulesLiveTest do
 
     assert has_element?(view, "#rule-preview", "Fill in the empty fields.")
 
-    [line, condition] = ids(view)
-    [first] = settings(view, line)
-    put = &form.(%{"lines" => %{line => &1}})
-    condition = &put.(%{"conditions" => %{condition => &1}})
+    [line] = line_ids(view)
+    put = &form.(%{"lines" => %{"0" => &1}})
+    condition = &put.(%{"conditions" => %{"0" => &1}})
     setting = &put.(%{"settings" => %{&1 => &2}})
 
-    setting.(first, %{"of" => "#{context.fan}/fan_speed"})
-    setting.(first, %{"value" => "80"})
+    setting.("0", %{"of" => "#{context.fan}/fan_speed"})
+    setting.("0", %{"value" => "80"})
     # The line cannot look at what it sets.
     refute has_element?(view, "#line-#{line} [id^=condition] option", "Fan speed")
     condition.(%{"of" => humidity})
@@ -253,15 +252,13 @@ defmodule HuismusWeb.RulesLiveTest do
     assert has_element?(view, "#rule-preview", "Saving changes nothing now.")
 
     view |> element("#line-#{line} button", "Add device") |> render_click()
-    [_, second] = settings(view, line)
-    setting.(second, %{"of" => "#{context.fan}/fan_speed"})
-    setting.(second, %{"value" => "10"})
+    setting.("1", %{"of" => "#{context.fan}/fan_speed"})
+    setting.("1", %{"value" => "10"})
     assert has_element?(view, "#rule-preview", "Line 1: The same thing is set twice.")
-    setting.(second, %{"of" => "#{context.curtain}/position"})
+    setting.("1", %{"of" => "#{context.curtain}/position"})
 
     view |> element("#otherwise button", "Add device") |> render_click()
-    [otherwise] = settings(view, "otherwise")
-    form.(%{"otherwise" => %{otherwise => %{"value" => "20"}}})
+    form.(%{"otherwise" => %{"0" => %{"value" => "20"}}})
 
     assert has_element?(view, "#rule-preview", "Saving sets Fan: Fan speed 20 %.")
     report("Bathroom", %{"humidity" => 0.8})
@@ -278,11 +275,8 @@ defmodule HuismusWeb.RulesLiveTest do
     assert rule["otherwise"] == fan(context, 0.2)
   end
 
-  defp ids(view) do
-    [_, line, condition] =
-      Regex.run(~r/lines\]\[(\w+)\]\[conditions\]\[(\w+)\]/, render(view))
-
-    [line, condition]
+  defp line_ids(view) do
+    ~r/id="line-(\w+)"/ |> Regex.scan(render(view), capture: :all_but_first) |> List.flatten()
   end
 
   # The ids of the settings in a line, or in the otherwise.
@@ -308,17 +302,15 @@ defmodule HuismusWeb.RulesLiveTest do
     view |> element("button", "Add line") |> render_click()
     [added] = Regex.run(~r/id="line-(\w{10})"/, render(view), capture: :all_but_first)
     # For the same devices as the line above it.
-    [setting] = settings(view, added)
     view |> element("#line-#{added} button", "Move up") |> render_click()
-    [_, condition] = Regex.run(~r/\[#{added}\]\[conditions\]\[(\w+)\]/, render(view))
 
     change = fn condition_params ->
       params = %{
-        "settings" => %{setting => %{"value" => "100"}},
-        "conditions" => %{condition => condition_params}
+        "settings" => %{"0" => %{"value" => "100"}},
+        "conditions" => %{"0" => condition_params}
       }
 
-      view |> form("#rule-form", rule: %{"lines" => %{added => params}}) |> render_change()
+      view |> form("#rule-form", rule: %{"lines" => %{"0" => params}}) |> render_change()
     end
 
     change.(%{"of" => "#{context.bathroom}/smoke"})
@@ -345,8 +337,7 @@ defmodule HuismusWeb.RulesLiveTest do
     refute has_element?(view, "#line-s", "Holds:")
 
     {:ok, view, _html} = live(context.conn, ~p"/rules/#{low}")
-    [_, condition] = ids(view)
-    lines = %{"a" => %{"conditions" => %{condition => %{"until" => "90"}}}}
+    lines = %{"0" => %{"conditions" => %{"0" => %{"until" => "90"}}}}
     view |> form("#rule-form", rule: %{"lines" => lines}) |> render_change()
     assert has_element?(view, "#line-a", "It would end before it starts.")
     assert has_element?(view, "#rule-error", "Line 1: It would end before it starts.")
@@ -364,7 +355,7 @@ defmodule HuismusWeb.RulesLiveTest do
     {:ok, view, _html} = live(context.conn, ~p"/rules/new")
 
     # Another device has this name too, so here it has its area.
-    group = "#line-#{hd(ids(view))} [id^=condition] optgroup[label=Upstairs] option"
+    group = "#line-#{hd(line_ids(view))} [id^=condition] optgroup[label=Upstairs] option"
     assert has_element?(view, group, "Upstairs · Fan · Humidity")
     assert has_element?(view, "[id^=condition] optgroup[label='No area'] option", "Curtain · ")
     # No groups when nothing in the list has an area.
@@ -372,7 +363,8 @@ defmodule HuismusWeb.RulesLiveTest do
     refute has_element?(view, "[id^=setting] optgroup")
   end
 
-  test "keeps what was filled in when the page starts afresh", context do
+  test "keeps what was filled in when the page starts afresh via standard form recovery",
+       context do
     saved = create(context)
     {:ok, view, _html} = live(context.conn, ~p"/rules/#{saved.id}")
     view |> element("button", "Add line") |> render_click()
@@ -381,19 +373,43 @@ defmodule HuismusWeb.RulesLiveTest do
     view |> element("#line-#{added} button", "Move up") |> render_click()
     [setting] = settings(view, added)
 
-    [draft] =
-      view
-      |> element("#rule-form input[name='rule[draft]']")
-      |> render()
-      |> LazyHTML.from_fragment()
-      |> LazyHTML.attribute("value")
+    # Simulate LiveView's standard phx-change recovery replaying the DOM inputs
+    # into a freshly mounted LiveView after reconnect.
+    recovered_params = %{
+      "lines" => %{
+        "0" => %{
+          "id" => added,
+          "settings" => %{
+            "0" => %{"id" => setting, "of" => "#{context.fan}/fan_speed", "value" => "35"}
+          },
+          "conditions" => %{"0" => %{"id" => "c1", "of" => ""}}
+        },
+        "1" => %{
+          "id" => "a",
+          "settings" => %{
+            "0" => %{"id" => "s2", "of" => "#{context.fan}/fan_speed", "value" => "80"}
+          },
+          "conditions" => %{
+            "0" => %{
+              "id" => "c2",
+              "of" => "#{context.bathroom}/humidity",
+              "compare" => "above",
+              "than" => "70",
+              "until" => "60"
+            }
+          }
+        }
+      },
+      "otherwise" => %{
+        "0" => %{"id" => "o1", "of" => "#{context.fan}/fan_speed", "value" => "20"},
+        "1" => %{"id" => "o2", "of" => "", "value" => ""}
+      }
+    }
 
-    # What was typed last may not have reached the page before.
-    typed = %{added => %{"settings" => %{setting => %{"value" => "35"}}}}
     {:ok, view, _html} = live(context.conn, ~p"/rules/#{saved.id}")
     refute has_element?(view, "#line-#{added}")
 
-    render_hook(view, "recover", %{"rule" => %{"draft" => draft, "lines" => typed}})
+    render_hook(view, "change", %{"rule" => recovered_params})
 
     assert has_element?(view, "#line-#{added} legend", "Line 1")
     assert has_element?(view, "#setting-#{setting} input[value='35']")
@@ -405,16 +421,14 @@ defmodule HuismusWeb.RulesLiveTest do
     create_smoke(context)
     report("Bathroom", %{"smoke" => true})
     {:ok, view, _html} = live(context.conn, ~p"/rules/new")
-    [line, condition] = ids(view)
-    [setting] = settings(view, line)
 
     put = fn setting_params, condition_params ->
       line_params = %{
-        "settings" => %{setting => setting_params},
-        "conditions" => %{condition => condition_params}
+        "settings" => %{"0" => setting_params},
+        "conditions" => %{"0" => condition_params}
       }
 
-      view |> form("#rule-form", rule: %{"lines" => %{line => line_params}}) |> render_change()
+      view |> form("#rule-form", rule: %{"lines" => %{"0" => line_params}}) |> render_change()
     end
 
     put.(%{"of" => "#{context.fan}/fan_speed"}, %{"of" => "#{context.bathroom}/humidity"})

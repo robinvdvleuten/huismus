@@ -1,27 +1,27 @@
 defmodule Huismus.Matter.Interaction do
   @moduledoc """
-  Interaction Model requests to a device over an established session.
+  Interaction Model requests to a device over an established `Huismus.Matter.Session`.
   """
 
-  alias Huismus.Matter.Channel
+  alias Huismus.Matter.{Channel, Session}
   alias MatterEx.IM
 
   @doc """
   Invokes `command` of `cluster` on `endpoint`. `fields` maps context tags to
   typed TLV values, such as `%{0 => {:uint, 60}}`.
 
-  Returns the response fields, which are empty for commands that answer with
-  a status only.
+  Returns `{:ok, fields}`, which are empty for commands that answer with a
+  status only, or `{:error, reason}`.
   """
-  def invoke(%Channel{} = channel, endpoint, cluster, command, fields) do
+  def invoke(session, endpoint, cluster, command, fields) do
     exchange_id = Channel.new_exchange_id()
     request = invoke_request(endpoint, cluster, command, fields)
 
-    with {:ok, channel, reply} <-
-           Channel.request(channel, exchange_id, :interaction_model, :invoke_request, request),
-         channel = Channel.acknowledge(channel, exchange_id),
+    with {:ok, reply} <-
+           Session.request(session, exchange_id, :interaction_model, :invoke_request, request),
+         :ok <- Session.acknowledge(session, exchange_id),
          {:ok, fields} <- invoke_result(reply) do
-      {:ok, channel, fields}
+      {:ok, fields}
     end
   end
 
@@ -58,11 +58,12 @@ defmodule Huismus.Matter.Interaction do
   reports their values now, then whenever they change, and at least every
   `max_interval` seconds so we know it is still there.
 
-  Returns `{:ok, channel, values, %{subscription_id: id, max_interval: s}}`,
+  Returns `{:ok, values, %{subscription_id: id, max_interval: s}}`,
   where `values` is `%{{endpoint, cluster, attribute} => value}`. Attributes
-  the device cannot read for us are left out. Later reports arrive on exchanges the device starts; see `report/2`.
+  the device cannot read for us are left out. Later reports arrive on exchanges
+  the device starts; see `report/2`.
   """
-  def subscribe(%Channel{} = channel, paths, min_interval, max_interval) do
+  def subscribe(session, paths, min_interval, max_interval) do
     request =
       IM.encode(%IM.SubscribeRequest{
         attribute_paths: paths,
@@ -74,9 +75,9 @@ defmodule Huismus.Matter.Interaction do
 
     exchange_id = Channel.new_exchange_id()
 
-    with {:ok, channel, reply} <-
-           Channel.request(channel, exchange_id, :interaction_model, :subscribe_request, request) do
-      collect(channel, exchange_id, reply, %{})
+    with {:ok, reply} <-
+           Session.request(session, exchange_id, :interaction_model, :subscribe_request, request) do
+      collect(session, exchange_id, reply, %{})
     end
   end
 
@@ -111,32 +112,32 @@ defmodule Huismus.Matter.Interaction do
 
   # The device answers in ReportData chunks, each wanting a status back, and
   # then confirms the subscription.
-  defp collect(channel, exchange_id, %{opcode: :report_data} = message, values) do
+  defp collect(session, exchange_id, %{opcode: :report_data} = message, values) do
     with {:ok, report} <- report(message, values),
-         {:ok, channel, reply} <-
-           Channel.request(channel, exchange_id, :interaction_model, :status_response, ok()),
-         do: collect(channel, exchange_id, reply, report.values)
+         {:ok, reply} <-
+           Session.request(session, exchange_id, :interaction_model, :status_response, ok()),
+         do: collect(session, exchange_id, reply, report.values)
   end
 
-  defp collect(channel, exchange_id, %{opcode: :subscribe_response} = reply, values) do
+  defp collect(session, exchange_id, %{opcode: :subscribe_response} = reply, values) do
     case IM.decode(:subscribe_response, reply.payload) do
       {:ok, %IM.SubscribeResponse{subscription_id: id, max_interval: max_interval}} ->
-        {:ok, Channel.acknowledge(channel, exchange_id), values,
-         %{subscription_id: id, max_interval: max_interval}}
+        :ok = Session.acknowledge(session, exchange_id)
+        {:ok, values, %{subscription_id: id, max_interval: max_interval}}
 
       _ ->
         {:error, :unexpected_response}
     end
   end
 
-  defp collect(_channel, _exchange_id, %{opcode: :status_response} = reply, _values) do
+  defp collect(_session, _exchange_id, %{opcode: :status_response} = reply, _values) do
     case IM.decode(:status_response, reply.payload) do
       {:ok, %IM.StatusResponse{status: status}} -> {:error, {:status, status}}
       _ -> {:error, :unexpected_response}
     end
   end
 
-  defp collect(_channel, _exchange_id, _reply, _values), do: {:error, :unexpected_response}
+  defp collect(_session, _exchange_id, _reply, _values), do: {:error, :unexpected_response}
 
   defp ok, do: IM.encode(%IM.StatusResponse{status: 0})
 

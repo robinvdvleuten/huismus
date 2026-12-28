@@ -19,7 +19,7 @@ defmodule HuismusWeb.HomeLiveTest do
     # As the add-on does on connecting; Huismus.Itho may still hold another
     # test's "offline".
     :ok = MqttX.Client.publish(addon, "itho/lwt", "online")
-    Agent.update(Huismus.Itho, &%{&1 | speed: nil})
+    Huismus.Itho.reset()
 
     # A unit of its own, as Home keeps what one had.
     uid = "58:2A:BD:#{System.unique_integer([:positive])}"

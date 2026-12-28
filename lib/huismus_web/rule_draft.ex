@@ -1,120 +1,100 @@
 defmodule HuismusWeb.RuleDraft do
   @moduledoc """
-  A rule as the form has it: everything is text, in the units people use, and
-  may be missing. Lines, settings and conditions have ids, so that the inputs
-  keep their place when one is added, moved or deleted.
+  Embedded Ecto schema for a rule in the editor form: values are kept as text
+  in display units, with stable IDs on lines, settings, and conditions so
+  LiveView `inputs_for` and automatic form recovery preserve every element.
 
-  A line has a list of settings, each for one capability, and so has the
-  otherwise. A line also has one list of conditions, of which all or one must hold, and each
-  can have to hold for a time. The format can nest further; no form makes
-  such a rule, and `from_rule/2` says so.
+  `to_json/2` converts a draft to rule JSON or returns `{:error, [{path, reason}]}`
+  using the same path format as `Huismus.Rules.Check`.
   """
+  use Ecto.Schema
+
+  import Ecto.Changeset
 
   alias HuismusWeb.Capability
+  alias HuismusWeb.RuleDraft.{Condition, Line, Setting}
 
-  def new, do: %{"lines" => [line([setting()])], "otherwise" => []}
-
-  defp line(settings) do
-    %{"id" => id(), "settings" => settings, "match" => "all", "conditions" => [condition()]}
+  @primary_key false
+  embedded_schema do
+    embeds_many :lines, Line, on_replace: :delete
+    embeds_many :otherwise, Setting, on_replace: :delete
   end
 
-  defp setting(of \\ ""), do: %{"id" => id(), "of" => of, "value" => ""}
-
-  defp condition do
-    %{
-      "id" => id(),
-      "of" => "",
-      "compare" => "above",
-      "other" => "",
-      "than" => "",
-      "until" => "",
-      "value" => "",
-      "from" => "",
-      "to" => "",
-      "minutes" => ""
+  def new do
+    %__MODULE__{
+      lines: [Line.new(id(), [Setting.new(id())], [Condition.new(id())])],
+      otherwise: []
     }
+  end
+
+  def changeset(%__MODULE__{} = draft, params \\ %{}) do
+    draft
+    |> cast(params, [])
+    |> cast_embed(:lines, with: &Line.changeset/2)
+    |> cast_embed(:otherwise, with: &Setting.changeset/2)
+  end
+
+  @doc "Applies form params to `draft` through its Ecto changeset."
+  def apply_params(%__MODULE__{} = draft, params) do
+    draft |> changeset(params) |> apply_changes()
   end
 
   # Never one that was used before, as the engine remembers a line by its id.
   defp id, do: Base.encode16(:crypto.strong_rand_bytes(5), case: :lower)
 
-  @doc "Puts what the form sent in the draft. What it did not show stays as it was."
-  def merge(draft, params) do
-    lines =
-      for line <- draft["lines"] do
-        changes = params["lines"][line["id"]] || %{}
-
-        line
-        |> Map.merge(Map.take(changes, ["match"]))
-        |> Map.update!("settings", &merge_each(&1, changes["settings"]))
-        |> Map.update!("conditions", &merge_each(&1, changes["conditions"]))
-      end
-
-    %{"lines" => lines, "otherwise" => merge_each(draft["otherwise"], params["otherwise"])}
-  end
-
-  defp merge_each(items, changes),
-    do: Enum.map(items, &Map.merge(&1, changes[&1["id"]] || %{}))
-
-  @doc """
-  The draft as text for a hidden input. After a reconnect the page starts
-  afresh, and `recover/1` makes the draft of what the form sends then.
-  """
-  def to_text(draft), do: Jason.encode!(draft)
-
-  def recover(%{"draft" => text} = params), do: text |> Jason.decode!() |> merge(params)
-
   @doc "Adds a line for the same devices as the last one."
-  def add_line(draft) do
+  def add_line(%__MODULE__{} = draft) do
     settings =
-      case List.last(draft["lines"]) do
-        nil -> [setting()]
-        line -> Enum.map(line["settings"], &setting(&1["of"]))
+      case List.last(draft.lines) do
+        nil -> [Setting.new(id())]
+        line -> Enum.map(line.settings, &Setting.new(id(), &1.of))
       end
 
-    Map.update!(draft, "lines", &(&1 ++ [line(settings)]))
+    %{draft | lines: draft.lines ++ [Line.new(id(), settings, [Condition.new(id())])]}
   end
 
-  def delete_line(draft, id),
-    do: Map.update!(draft, "lines", &without(&1, id))
+  def delete_line(%__MODULE__{} = draft, line_id),
+    do: %{draft | lines: without(draft.lines, line_id)}
 
   @doc "Moves a line up, before the one above it."
-  def raise_line(draft, id) do
-    Map.update!(draft, "lines", fn lines ->
-      index = Enum.find_index(lines, &(&1["id"] == id))
-      if index in [nil, 0], do: lines, else: Enum.slide(lines, index, index - 1)
-    end)
+  def raise_line(%__MODULE__{} = draft, line_id) do
+    lines =
+      case Enum.find_index(draft.lines, &(&1.id == line_id)) do
+        index when index in [nil, 0] -> draft.lines
+        index -> Enum.slide(draft.lines, index, index - 1)
+      end
+
+    %{draft | lines: lines}
   end
 
   @doc "Adds a setting to a line, or to the otherwise when `line_id` is nil."
-  def add_setting(draft, nil) do
+  def add_setting(%__MODULE__{} = draft, nil) do
     # What a line sets most often needs an otherwise.
-    of_lines = for line <- draft["lines"], setting <- line["settings"], do: setting["of"]
-    left = of_lines -- Enum.map(draft["otherwise"], & &1["of"])
-    Map.update!(draft, "otherwise", &(&1 ++ [setting(List.first(left, ""))]))
+    of_lines = for line <- draft.lines, setting <- line.settings, do: setting.of
+    left = of_lines -- Enum.map(draft.otherwise, & &1.of)
+    %{draft | otherwise: draft.otherwise ++ [Setting.new(id(), List.first(left, ""))]}
   end
 
-  def add_setting(draft, line_id),
-    do: update_line(draft, line_id, "settings", &(&1 ++ [setting()]))
+  def add_setting(%__MODULE__{} = draft, line_id),
+    do: update_line(draft, line_id, &%{&1 | settings: &1.settings ++ [Setting.new(id())]})
 
-  def delete_setting(draft, nil, id), do: Map.update!(draft, "otherwise", &without(&1, id))
+  def delete_setting(%__MODULE__{} = draft, nil, setting_id),
+    do: %{draft | otherwise: without(draft.otherwise, setting_id)}
 
-  def delete_setting(draft, line_id, id),
-    do: update_line(draft, line_id, "settings", &without(&1, id))
+  def delete_setting(%__MODULE__{} = draft, line_id, setting_id),
+    do: update_line(draft, line_id, &%{&1 | settings: without(&1.settings, setting_id)})
 
-  def add_condition(draft, line_id),
-    do: update_line(draft, line_id, "conditions", &(&1 ++ [condition()]))
+  def add_condition(%__MODULE__{} = draft, line_id),
+    do: update_line(draft, line_id, &%{&1 | conditions: &1.conditions ++ [Condition.new(id())]})
 
-  def delete_condition(draft, line_id, id),
-    do: update_line(draft, line_id, "conditions", &without(&1, id))
+  def delete_condition(%__MODULE__{} = draft, line_id, condition_id),
+    do: update_line(draft, line_id, &%{&1 | conditions: without(&1.conditions, condition_id)})
 
-  defp without(items, id), do: Enum.reject(items, &(&1["id"] == id))
+  defp without(items, target_id), do: Enum.reject(items, &(&1.id == target_id))
 
-  defp update_line(draft, line_id, field, fun) do
-    Map.update!(draft, "lines", fn lines ->
-      for line <- lines,
-          do: if(line["id"] == line_id, do: Map.update!(line, field, fun), else: line)
-    end)
+  defp update_line(%__MODULE__{} = draft, line_id, fun) do
+    lines = Enum.map(draft.lines, &if(&1.id == line_id, do: fun.(&1), else: &1))
+    %{draft | lines: lines}
   end
 
   @doc "The capability an input chose, or nil."
@@ -125,15 +105,15 @@ defmodule HuismusWeb.RuleDraft do
   was chosen before stays in the draft, but does not count for a capability in
   another unit.
   """
-  def other(condition, capabilities) do
-    case {chosen(condition["of"], capabilities), chosen(condition["other"], capabilities)} do
+  def other(%Condition{} = condition, capabilities) do
+    case {chosen(condition.of, capabilities), chosen(condition.other, capabilities)} do
       {%{kind: kind}, %{kind: other}} ->
-        if comparable?(kind, other) and condition["other"] != condition["of"],
-          do: condition["other"],
+        if comparable?(kind, other) and condition.other != condition.of,
+          do: condition.other,
           else: ""
 
       _not_chosen_or_gone ->
-        condition["other"]
+        condition.other
     end
   end
 
@@ -144,133 +124,138 @@ defmodule HuismusWeb.RuleDraft do
   def option({device_id, key}), do: "#{device_id}/#{key}"
 
   @doc "The capability of an option, as `{device_id, key}`."
-  def of(text), do: text |> String.split("/", parts: 2) |> List.to_tuple()
+  def of(text) when is_binary(text), do: text |> String.split("/", parts: 2) |> List.to_tuple()
+  def of(_), do: {""}
 
   @doc """
-  The draft as the JSON of a rule, or `{:error, :incomplete}`, or an error
-  with the number of its line, or `:otherwise`: `{:until, number}` when it would
-  end before it starts, `{:twice, number}` when it sets one thing twice.
+  Converts `draft` to rule JSON, or returns `{:error, [{path, reason}]}` using
+  the same path format as `Huismus.Rules.Check`.
   """
-  def to_json(draft, capabilities) do
-    with {:ok, lines} <- lines(draft["lines"], capabilities),
-         {:ok, otherwise} <- settings(draft["otherwise"], :otherwise, capabilities) do
+  def to_json(%__MODULE__{} = draft, capabilities) do
+    with {:ok, lines} <- lines_to_json(draft.lines, capabilities),
+         {:ok, otherwise} <- settings_to_json(draft.otherwise, [:otherwise], capabilities) do
       json = %{"version" => 1, "kind" => "while", "lines" => lines}
       {:ok, if(otherwise == %{}, do: json, else: Map.put(json, "otherwise", otherwise))}
     end
   end
 
-  defp lines(lines, capabilities) do
-    lines
-    |> Enum.with_index(1)
-    |> each(fn {line, number} ->
-      with {:ok, set} <- settings(line["settings"], number, capabilities),
-           {:ok, conditions} <- each(line["conditions"], &condition(&1, number, capabilities)),
-           {:ok, condition} <- join(line["match"], conditions),
-           do: {:ok, %{"id" => line["id"], "if" => condition, "set" => set}}
+  defp lines_to_json([], _capabilities), do: {:error, [{[:rule], {:invalid, "lines"}}]}
+
+  defp lines_to_json(lines, capabilities) do
+    each(lines, fn line ->
+      with {:ok, set} <- settings_to_json(line.settings, [:line, line.id, :set], capabilities),
+           {:ok, conditions} <-
+             each(line.conditions, &condition_to_json(&1, [:line, line.id, :if], capabilities)),
+           {:ok, condition} <- join(line.match, conditions, [:line, line.id, :if]),
+           do: {:ok, %{"id" => line.id, "if" => condition, "set" => set}}
     end)
   end
 
-  defp settings(settings, number, capabilities) do
-    with {:ok, settings} <- each(settings, &setting(&1, capabilities)) do
-      if Enum.uniq_by(settings, &elem(&1, 0)) == settings,
-        do: {:ok, Enum.reduce(settings, %{}, &put_setting/2)},
-        else: {:error, {:twice, number}}
+  defp settings_to_json(settings, path, capabilities) do
+    with {:ok, pairs} <- each(settings, &setting_to_json(&1, path, capabilities)) do
+      if Enum.uniq_by(pairs, &elem(&1, 0)) == pairs,
+        do: {:ok, Enum.reduce(pairs, %{}, &put_setting/2)},
+        else: {:error, [{path, :twice}]}
     end
   end
 
-  defp setting(setting, capabilities) do
-    with %{kind: kind} <- chosen(setting["of"], capabilities) || {:error, :incomplete},
-         {:ok, value} <- read(kind, setting["value"]),
-         do: {:ok, {of(setting["of"]), value}}
+  defp setting_to_json(%Setting{} = setting, path, capabilities) do
+    with %{kind: kind} <- chosen(setting.of, capabilities) || {:error, [{path, :incomplete}]},
+         {:ok, value} <- read(kind, setting.value, path),
+         do: {:ok, {of(setting.of), value}}
   end
 
   defp put_setting({{device, key}, value}, set),
     do: Map.update(set, device, %{key => value}, &Map.put(&1, key, value))
 
-  defp join(_match, []), do: {:error, :incomplete}
-  defp join(_match, [condition]), do: {:ok, condition}
-  defp join("any", conditions), do: {:ok, %{"any" => conditions}}
-  defp join(_all, conditions), do: {:ok, %{"all" => conditions}}
+  defp join(_match, [], path), do: {:error, [{path, :incomplete}]}
+  defp join(_match, [condition], _path), do: {:ok, condition}
+  defp join("any", conditions, _path), do: {:ok, %{"any" => conditions}}
+  defp join(_all, conditions, _path), do: {:ok, %{"all" => conditions}}
 
-  defp condition(condition, number, capabilities) do
-    with {:ok, json} <- simple(condition, number, capabilities),
-         do: lasts(json, condition["minutes"])
+  defp condition_to_json(%Condition{} = condition, path, capabilities) do
+    with {:ok, json} <- simple_to_json(condition, path, capabilities),
+         do: lasts(json, condition.minutes, path)
   end
 
   # The form does not ask it of a time.
-  defp lasts(%{"between" => _} = json, _minutes), do: {:ok, json}
-  defp lasts(json, ""), do: {:ok, json}
+  defp lasts(%{"between" => _} = json, _minutes, _path), do: {:ok, json}
+  defp lasts(json, "", _path), do: {:ok, json}
 
-  defp lasts(json, minutes) do
+  defp lasts(json, minutes, path) do
     case Integer.parse(minutes) do
       {minutes, ""} when minutes > 0 -> {:ok, %{"lasts" => %{"minutes" => minutes, "if" => json}}}
       {0, ""} -> {:ok, json}
-      _ -> {:error, :incomplete}
+      _ -> {:error, [{path, :incomplete}]}
     end
   end
 
-  defp simple(%{"of" => "time", "from" => from, "to" => to}, _number, _capabilities) do
+  defp simple_to_json(%Condition{of: "time", from: from, to: to}, path, _capabilities) do
     if from != "" and to != "",
       do: {:ok, %{"between" => %{"from" => from, "to" => to}}},
-      else: {:error, :incomplete}
+      else: {:error, [{path, :incomplete}]}
   end
 
-  defp simple(condition, number, capabilities) do
-    case chosen(condition["of"], capabilities) do
-      %{kind: %{type: :number} = kind} -> threshold(condition, kind, number, capabilities)
-      %{kind: kind} -> is(condition, kind)
-      nil -> {:error, :incomplete}
+  defp simple_to_json(%Condition{} = condition, path, capabilities) do
+    case chosen(condition.of, capabilities) do
+      %{kind: %{type: :number} = kind} -> threshold(condition, kind, path, capabilities)
+      %{kind: kind} -> is_condition(condition, kind, path)
+      nil -> {:error, [{path, :incomplete}]}
     end
   end
 
-  defp is(condition, kind) do
-    with {:ok, value} <- read(kind, condition["value"]),
-         do: {:ok, %{"is" => %{"of" => pair(condition["of"]), "value" => value}}}
+  defp is_condition(condition, kind, path) do
+    with {:ok, value} <- read(kind, condition.value, path),
+         do: {:ok, %{"is" => %{"of" => pair(condition.of), "value" => value}}}
   end
 
-  defp threshold(condition, kind, number, capabilities) do
-    with {:ok, than} <- read(kind, condition["than"]),
-         {:ok, until} <- read(kind, condition["until"]),
-         {:ok, than_json} <- than(other(condition, capabilities), than, capabilities) do
-      name = if condition["compare"] == "below", do: "below", else: "above"
+  defp threshold(condition, kind, path, capabilities) do
+    with {:ok, than} <- read(kind, condition.than, path),
+         {:ok, until} <- read(kind, condition.until, path),
+         {:ok, than_json} <- than(other(condition, capabilities), than, path, capabilities) do
+      name = if condition.compare == "below", do: "below", else: "above"
       margin = Float.round(if(name == "above", do: than - until, else: until - than), 6)
-      json = %{"of" => pair(condition["of"]), "than" => than_json, "margin" => margin}
-      if margin < 0, do: {:error, {:until, number}}, else: {:ok, %{name => json}}
+      json = %{"of" => pair(condition.of), "than" => than_json, "margin" => margin}
+      if margin < 0, do: {:error, [{path, :until}]}, else: {:ok, %{name => json}}
     end
   end
 
-  defp than("", number, _capabilities), do: {:ok, number}
+  defp than("", number, _path, _capabilities), do: {:ok, number}
 
-  defp than(other, number, capabilities) do
+  defp than(other, number, path, capabilities) do
     if chosen(other, capabilities),
       do: {:ok, %{"of" => pair(other), "plus" => number}},
-      else: {:error, :incomplete}
+      else: {:error, [{path, :incomplete}]}
   end
 
   defp pair(text), do: text |> of() |> Tuple.to_list()
 
-  defp read(kind, text),
-    do: with(:error <- Capability.from_input(kind, text), do: {:error, :incomplete})
+  defp read(kind, text, path),
+    do: with(:error <- Capability.from_input(kind, text), do: {:error, [{path, :incomplete}]})
 
   defp each(items, fun) do
     Enum.reduce_while(items, {:ok, []}, fn item, {:ok, done} ->
       case fun.(item) do
-        {:ok, value} -> {:cont, {:ok, done ++ [value]}}
+        {:ok, value} -> {:cont, {:ok, [value | done]}}
         error -> {:halt, error}
       end
     end)
+    |> case do
+      {:ok, done} -> {:ok, Enum.reverse(done)}
+      error -> error
+    end
   end
 
   @doc """
-  The draft of a `Huismus.Rules.Rule`, or :error when the form cannot show
+  The draft of a `Huismus.Rules.Rule`, or `:error` when the form cannot show
   it. What belongs to a device that is gone is empty, to choose another.
   """
   def from_rule(rule, capabilities) do
     if Enum.all?(rule.lines, &flat?(&1.if)) do
       {:ok,
-       %{
-         "lines" => Enum.map(rule.lines, &from_line(&1, capabilities)),
-         "otherwise" => from_set(rule.otherwise, capabilities)
+       %__MODULE__{
+         lines: Enum.map(rule.lines, &from_line(&1, capabilities)),
+         otherwise: from_set(rule.otherwise, capabilities)
        }}
     else
       :error
@@ -280,10 +265,10 @@ defmodule HuismusWeb.RuleDraft do
   defp from_set(set, capabilities) do
     for {device, values} <- set, {key, value} <- values, of = {device, key} do
       if capabilities[of],
-        do: %{setting(option(of)) | "value" => input(of, value, capabilities)},
-        else: setting()
+        do: Setting.new(id(), option(of), input(of, value, capabilities)),
+        else: Setting.new(id())
     end
-    |> Enum.sort_by(&(capabilities[of(&1["of"])] || %{device: ""}).device)
+    |> Enum.sort_by(&(capabilities[of(&1.of)] || %{device: ""}).device)
   end
 
   defp flat?({name, conditions}) when name in [:all, :any], do: Enum.all?(conditions, &single?/1)
@@ -301,23 +286,23 @@ defmodule HuismusWeb.RuleDraft do
         condition -> {"all", [condition]}
       end
 
-    %{
-      "id" => line.id,
-      "settings" => from_set(line.set, capabilities),
-      "match" => match,
-      "conditions" => Enum.map(conditions, &Map.merge(condition(), from(&1, capabilities)))
-    }
+    Line.new(
+      line.id,
+      from_set(line.set, capabilities),
+      Enum.map(conditions, &Condition.new(id(), from(&1, capabilities))),
+      match
+    )
   end
 
   defp from({:lasts, minutes, condition}, capabilities),
-    do: Map.put(from(condition, capabilities), "minutes", to_string(minutes))
+    do: Map.put(from(condition, capabilities), :minutes, to_string(minutes))
 
   defp from({:between, from, to}, _capabilities),
-    do: %{"of" => "time", "from" => clock(from), "to" => clock(to)}
+    do: %{of: "time", from: clock(from), to: clock(to)}
 
   defp from({:is, of, value}, capabilities) do
     if capabilities[of],
-      do: %{"of" => option(of), "value" => to_string(value)},
+      do: %{of: option(of), value: to_string(value)},
       else: %{}
   end
 
@@ -327,11 +312,11 @@ defmodule HuismusWeb.RuleDraft do
 
     if capabilities[of] && (other == nil or capabilities[other]) do
       %{
-        "of" => option(of),
-        "compare" => to_string(name),
-        "other" => if(other, do: option(other), else: ""),
-        "than" => input(of, number, capabilities),
-        "until" => input(of, until, capabilities)
+        of: option(of),
+        compare: to_string(name),
+        other: if(other, do: option(other), else: ""),
+        than: input(of, number, capabilities),
+        until: input(of, until, capabilities)
       }
     else
       %{}

@@ -4,7 +4,7 @@ defmodule HuismusWeb.DeviceComponents do
 
   import HuismusWeb.RuleComponents, only: [by_text: 3]
 
-  alias Huismus.{Home, Rules}
+  alias Huismus.Home
   alias HuismusWeb.{Attention, Capability, Clock, ControlComponent}
 
   attr :device, :map,
@@ -64,7 +64,7 @@ defmodule HuismusWeb.DeviceComponents do
        when is_map_key(set, key) do
     known? = Enum.any?(device.capabilities, &(&1.key == key and &1.state.value != nil))
 
-    if Home.reachable?(device) and done and known? and not Rules.has?(device, set),
+    if Home.reachable?(device) and done and known? and not Home.matches?(device, set),
       do: gettext("changed by hand or another app"),
       else: by_text(by, nil, rules)
   end

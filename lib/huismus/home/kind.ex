@@ -10,7 +10,10 @@ defmodule Huismus.Home.Kind do
   is gone: once on, it counts as on until the device reports that it is off.
   It is a boolean that is on when it is true.
   """
-  use Gettext, backend: HuismusWeb.Gettext
+
+  # How far a device may report from what it was set to, as part of its range:
+  # it rounds, and a curtain stops almost where it should.
+  @tolerance 0.02
 
   @defaults %{
     unit: nil,
@@ -32,7 +35,7 @@ defmodule Huismus.Home.Kind do
   @core [
     %{
       id: "temperature",
-      name: gettext_noop("Temperature"),
+      name: "Temperature",
       type: :number,
       unit: :celsius,
       decimals: 1,
@@ -40,7 +43,7 @@ defmodule Huismus.Home.Kind do
     },
     %{
       id: "humidity",
-      name: gettext_noop("Humidity"),
+      name: "Humidity",
       type: :number,
       unit: :ratio,
       decimals: 1,
@@ -50,7 +53,7 @@ defmodule Huismus.Home.Kind do
     },
     %{
       id: "battery",
-      name: gettext_noop("Battery"),
+      name: "Battery",
       type: :number,
       unit: :ratio,
       decimals: 0,
@@ -61,7 +64,7 @@ defmodule Huismus.Home.Kind do
     },
     %{
       id: "position",
-      name: gettext_noop("Open"),
+      name: "Open",
       type: :number,
       unit: :ratio,
       decimals: 0,
@@ -72,7 +75,7 @@ defmodule Huismus.Home.Kind do
     },
     %{
       id: "fan_speed",
-      name: gettext_noop("Fan speed"),
+      name: "Fan speed",
       type: :number,
       unit: :ratio,
       decimals: 0,
@@ -83,19 +86,19 @@ defmodule Huismus.Home.Kind do
     },
     %{
       id: "smoke",
-      name: gettext_noop("Smoke"),
+      name: "Smoke",
       type: :boolean,
-      yes: gettext_noop("Smoke"),
-      no: gettext_noop("No smoke"),
+      yes: "Smoke",
+      no: "No smoke",
       latching: true,
       ui: :alarm
     },
     %{
       id: "problem",
-      name: gettext_noop("Problem"),
+      name: "Problem",
       type: :boolean,
-      yes: gettext_noop("Problem"),
-      no: gettext_noop("No problem"),
+      yes: "Problem",
+      no: "No problem",
       ui: :alarm,
       category: :diagnostic
     }
@@ -103,25 +106,23 @@ defmodule Huismus.Home.Kind do
 
   @by_id Map.new(@core, &{&1.id, Map.merge(@defaults, &1)})
 
+  @doc "Fills in default fields on a kind definition."
+  def normalize(%{} = kind), do: Map.merge(@defaults, kind)
+
   @doc """
   The kind of `capability`, narrowed by the fields the capability sets
   (`settable`, `min`, `max`, `step` and `values`), or nil for a kind that is
-  neither a core kind nor in the manifest of the integration its prefix names.
+  neither a core kind nor in `extra_kinds`.
   """
-  def of(capability) do
-    with %{} = kind <- get(capability.kind),
+  def of(capability, extra_kinds \\ %{}) do
+    with %{} = kind <- get(capability.kind, extra_kinds),
          do: Map.merge(kind, Map.take(capability, [:settable, :min, :max, :step, :values]))
   end
 
-  defp get(id) do
+  defp get(id, extra_kinds) do
     case String.split(id, ".", parts: 2) do
-      [_core] ->
-        Map.get(@by_id, id)
-
-      [prefix, _name] ->
-        with integration when integration != nil <- Huismus.Integration.get(prefix),
-             %{} = kind <- Enum.find(integration.manifest().kinds, &(&1.id == id)),
-             do: Map.merge(@defaults, kind)
+      [_core] -> Map.get(@by_id, id)
+      [_prefix, _name] -> with %{} = kind <- Map.get(extra_kinds, id), do: normalize(kind)
     end
   end
 
@@ -147,6 +148,17 @@ defmodule Huismus.Home.Kind do
   def check_command(%{settable: false}, _value), do: {:error, :not_settable}
   def check_command(%{}, nil), do: {:error, :invalid_value}
   def check_command(kind, value), do: check(kind, value)
+
+  @doc """
+  Whether a `reported` value matches a target `value` for `kind`, allowing
+  for device rounding and mechanical tolerance on numeric kinds.
+  """
+  def matches?(kind, reported, value) when is_number(reported) and is_number(value) do
+    range = if kind.min && kind.max, do: kind.max - kind.min, else: 0
+    abs(reported - value) <= max(range * @tolerance, kind.step || 0)
+  end
+
+  def matches?(_kind, reported, value), do: reported == value
 
   defp type?(:number, value), do: is_number(value)
   defp type?(:boolean, value), do: is_boolean(value)

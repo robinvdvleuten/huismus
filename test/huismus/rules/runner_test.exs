@@ -11,7 +11,7 @@ defmodule Huismus.Rules.RunnerTest do
   @entry "runner-test"
 
   setup do
-    Agent.update(Huismus.Itho, &%{&1 | uid: nil, online: nil, speed: nil})
+    Huismus.Itho.reset()
     Home.disconnected("itho")
 
     on_exit(fn ->

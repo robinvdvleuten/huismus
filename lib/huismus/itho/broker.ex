@@ -1,8 +1,8 @@
 defmodule Huismus.Itho.Broker do
   @moduledoc """
-  The MQTT broker the Itho add-on connects to, with the username and password
-  from the config. Logs every message it receives and hands it to
-  `Huismus.Itho`.
+  The MQTT broker an Itho entry connects to, with the username and password
+  from its options (or application config). Logs every message it receives and
+  hands it to `Huismus.Itho`.
   """
 
   use MqttX.Server
@@ -13,24 +13,43 @@ defmodule Huismus.Itho.Broker do
 
   @bad_username_or_password 0x86
 
-  def child_spec(_opts) do
+  @doc "The `MqttX.Server` name for `entry`."
+  def server_name("itho"), do: __MODULE__
+  def server_name(entry), do: :"huismus_itho_broker_#{entry}"
+
+  def child_spec(opts) do
+    opts = if is_list(opts), do: opts, else: []
+    entry = Keyword.get(opts, :entry, "itho")
+
     credentials = %{
-      username: Application.fetch_env!(:huismus, :mqtt_username),
-      password: Application.fetch_env!(:huismus, :mqtt_password)
+      username:
+        Keyword.get_lazy(opts, :username, fn ->
+          Application.fetch_env!(:huismus, :mqtt_username)
+        end),
+      password:
+        Keyword.get_lazy(opts, :password, fn ->
+          Application.fetch_env!(:huismus, :mqtt_password)
+        end)
     }
 
-    port = Application.fetch_env!(:huismus, :mqtt_port)
+    port = Keyword.get_lazy(opts, :port, fn -> Application.fetch_env!(:huismus, :mqtt_port) end)
 
     %{
-      id: __MODULE__,
+      id: {__MODULE__, entry},
       start:
-        {MqttX.Server, :start_link, [__MODULE__, credentials, [name: __MODULE__, port: port]]},
+        {MqttX.Server, :start_link,
+         [
+           __MODULE__,
+           %{entry: entry, credentials: credentials},
+           [name: server_name(entry), port: port]
+         ]},
       type: :supervisor
     }
   end
 
   @impl true
-  def init(credentials), do: %{credentials: credentials, client_id: nil}
+  def init(%{entry: entry, credentials: credentials}),
+    do: %{entry: entry, credentials: credentials, client_id: nil}
 
   @impl true
   def handle_connect(client_id, credentials, state) do
@@ -47,7 +66,7 @@ defmodule Huismus.Itho.Broker do
   def handle_publish(topic, payload, _opts, state) do
     topic = Topic.flatten(topic)
     Logger.info("#{topic} #{printable(payload)}")
-    Huismus.Itho.record(topic, payload)
+    Huismus.Itho.record(state.entry, topic, payload)
     {:ok, state}
   end
 

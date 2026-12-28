@@ -1,18 +1,20 @@
 defmodule Huismus.MatterTest do
-  # The fake sensor, the fake responder and Huismus.Matter have global names.
+  # The fake sensor, the fake responder and Huismus.Matter share test state.
   use HuismusWeb.ConnCase, async: false
 
   import Phoenix.LiveViewTest
 
   alias Huismus.Home
   alias Huismus.Matter
-  alias Huismus.Matter.{FakeMDNS, FakeSensor}
+  alias Huismus.Matter.{FakeMDNS, FakeSensor, Sensors}
 
   @passcode 20_202_021
 
   setup do
     # Leaves the shared controller as it found it, should a test fail halfway.
-    on_exit(fn -> if Matter.device(), do: Matter.forget() end)
+    on_exit(fn ->
+      for %{node_id: node_id} <- Matter.nodes(), do: Matter.forget(node_id)
+    end)
   end
 
   test "pairs from the page, follows the humidity and unpairs", %{conn: conn} do
@@ -24,6 +26,7 @@ defmodule Huismus.MatterTest do
 
     matter |> form("#pair-form", setup_code: code) |> render_submit()
     assert render_async(matter, 10_000) =~ "Paired. Its devices are under Devices."
+    assert [%{node_id: node_id}] = Matter.nodes()
 
     # A sensor outside a bridge: its measurements belong to the node.
     assert_receive {:state_changed, %{key: "humidity", new: 0.5, device_id: id}}, 5_000
@@ -35,17 +38,17 @@ defmodule Huismus.MatterTest do
 
     # After a restart only the database is left, and it is enough.
     flush()
-    :ok = Supervisor.terminate_child(Huismus.Integration.Supervisor, Matter)
-    {:ok, _pid} = Supervisor.restart_child(Huismus.Integration.Supervisor, Matter)
+    :ok = Supervisor.terminate_child(Huismus.Integration.Supervisor, {Matter, "matter"})
+    {:ok, _pid} = Supervisor.restart_child(Huismus.Integration.Supervisor, {Matter, "matter"})
     assert_receive {:device_updated, ^id}, 5_000
     assert [%{id: ^id}] = Home.devices()
 
     FakeSensor.update_attribute(1, :relative_humidity_measurement, :measured_value, 4250)
     assert_receive {:state_changed, %{device_id: ^id, key: "humidity", new: 0.425}}, 5_000
 
-    matter |> element("#unpair") |> render_click()
+    matter |> element("#unpair-#{node_id}") |> render_click()
     assert render_async(matter, 10_000) =~ "Unpaired."
-    assert Matter.device() == nil
+    assert Matter.nodes() == []
     assert Home.devices() == []
 
     # The device dropped Huismus's fabric.
@@ -91,11 +94,13 @@ defmodule Huismus.MatterTest do
 
     :ok = Matter.pair(code)
     assert_receive {:device_updated, id}, 5_000
+    [%{node_id: node_id}] = Matter.nodes()
+    sensors = Sensors.whereis("matter", node_id)
 
     # As if the device let more than the subscription's max interval pass.
     # get_state waits for the first connect, which sets the timer.
-    %{quiet_timer: {quiet, _timer}} = :sys.get_state(Huismus.Matter.Sensors)
-    send(Huismus.Matter.Sensors, {:quiet, quiet})
+    %{quiet_timer: {quiet, _timer}} = :sys.get_state(sensors)
+    send(sensors, {:quiet, quiet})
 
     assert_receive {:availability_changed, %{device_id: ^id, available: false}}, 5_000
     assert_receive {:availability_changed, %{device_id: ^id, available: true}}, 5_000
@@ -128,9 +133,11 @@ defmodule Huismus.MatterTest do
 
     :ok = Matter.pair(code)
     assert_receive {:availability_changed, %{device_id: id, available: true}}, 5_000
+    [%{node_id: node_id}] = Matter.nodes()
+    sensors = Sensors.whereis("matter", node_id)
 
     :ok = stop_supervised(Task)
-    Process.exit(Process.whereis(Huismus.Matter.Sensors), :kill)
+    Process.exit(sensors, :kill)
     assert_receive {:availability_changed, %{device_id: ^id, available: false}}, 5_000
     assert [%{available: false}] = Home.devices()
   end
@@ -156,7 +163,7 @@ defmodule Huismus.MatterTest do
     """)
 
     assert {:error, %Exqlite.Error{message: "disk is full"}} = Matter.pair(code)
-    assert Matter.device() == nil
+    assert Matter.nodes() == []
 
     # Else the device keeps a controller that does not know it.
     assert FakeSensor.read_attribute(0, :operational_credentials, :commissioned_fabrics) ==
@@ -167,7 +174,7 @@ defmodule Huismus.MatterTest do
     {:ok, view, _html} = live_isolated(conn, HuismusWeb.MatterLive)
     view |> form("#pair-form", setup_code: "1234-567-8901") |> render_submit()
     assert render_async(view, 1_000) =~ "not a valid 11-digit setup code"
-    assert Matter.device() == nil
+    assert Matter.nodes() == []
   end
 
   defp flush do

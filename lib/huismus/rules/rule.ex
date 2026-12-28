@@ -73,6 +73,41 @@ defmodule Huismus.Rules.Rule do
   def reads({name, conditions}) when name in [:all, :any],
     do: Enum.flat_map(conditions, &reads/1)
 
+  @doc "Parses a single condition from decoded JSON."
+  def parse_condition(json), do: condition(json)
+
+  @doc "Encodes a parsed condition back to its canonical JSON map."
+  def condition_to_json({name, {device, key}, than, margin}) when name in [:above, :below] do
+    than_json =
+      case than do
+        {{other_device, other_key}, plus} ->
+          %{"of" => [other_device, other_key], "plus" => plus}
+
+        number ->
+          number
+      end
+
+    %{Atom.to_string(name) => %{"of" => [device, key], "than" => than_json, "margin" => margin}}
+  end
+
+  def condition_to_json({:is, {device, key}, value}),
+    do: %{"is" => %{"of" => [device, key], "value" => value}}
+
+  def condition_to_json({:between, from, to}) do
+    %{
+      "between" => %{
+        "from" => Calendar.strftime(from, "%H:%M"),
+        "to" => Calendar.strftime(to, "%H:%M")
+      }
+    }
+  end
+
+  def condition_to_json({:lasts, minutes, condition}),
+    do: %{"lasts" => %{"minutes" => minutes, "if" => condition_to_json(condition)}}
+
+  def condition_to_json({name, conditions}) when name in [:all, :any],
+    do: %{Atom.to_string(name) => Enum.map(conditions, &condition_to_json/1)}
+
   defp lines([_ | _] = lines), do: each(lines, &line/1)
   defp lines(_lines), do: {:error, {:invalid, "lines"}}
 

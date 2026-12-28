@@ -6,7 +6,7 @@ defmodule HuismusWeb.ControlComponent do
   """
   use HuismusWeb, :live_component
 
-  alias Huismus.{Home, Rules}
+  alias Huismus.Home
   alias HuismusWeb.Capability
 
   # A shade takes half a minute.
@@ -43,7 +43,7 @@ defmodule HuismusWeb.ControlComponent do
 
     # What it had already it may not report again.
     Capability.format(kind, state.value) == Capability.format(kind, aim.value) or
-      (reported? && Rules.has?(device, %{key => aim.value}))
+      (reported? && Home.matches?(device, %{key => aim.value}))
   end
 
   @impl true

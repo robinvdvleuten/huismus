@@ -72,7 +72,8 @@ defmodule Huismus.MixProject do
       {:bandit, "~> 1.5"},
       {:matter_ex, "~> 0.5.1"},
       {:mqttx, "~> 0.13.0"},
-      {:thousand_island, "~> 1.4"}
+      {:thousand_island, "~> 1.4"},
+      {:tz, "~> 0.28"}
     ]
   end
 

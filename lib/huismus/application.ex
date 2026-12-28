@@ -28,12 +28,16 @@ defmodule Huismus.Application do
   # Home forgets its devices when it stops, and the integrations announce them
   # only when they start, so they restart with it.
   defp home do
-    integrations = Huismus.Integration.all()
+    Huismus.Home.ensure_instances_table()
 
-    # The Matter bridge comes after them, as it shows the Itho, and has nothing
-    # to show without it; the tests start their own, off the network.
+    integrations =
+      for {module, opts} <- Huismus.Integration.entries(),
+          do: Supervisor.child_spec({module, opts}, id: {module, opts[:entry]})
+
+    # The Matter bridge exposes bridgeable devices (e.g. fans) from Home to
+    # external controllers like Apple Home; the tests start their own, off the network.
     bridge =
-      if Huismus.Itho in integrations and Application.get_env(:huismus, :start_bridge, true),
+      if Application.get_env(:huismus, :start_bridge, true),
         do: [{Huismus.Matter.Bridge, announce: true}],
         else: []
 
@@ -42,6 +46,7 @@ defmodule Huismus.Application do
       if Application.get_env(:huismus, :start_rules, true), do: [Huismus.Rules.Runner], else: []
 
     children = [
+      {Registry, keys: :unique, name: Huismus.Integration.Registry},
       Huismus.Home,
       supervisor(Huismus.Integration.Supervisor, integrations ++ bridge, strategy: :one_for_one)
       | rules

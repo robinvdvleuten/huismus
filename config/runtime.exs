@@ -64,6 +64,10 @@ end
 config :huismus, HuismusWeb.Endpoint,
   http: [port: String.to_integer(System.get_env("PORT", "4000"))]
 
+if tz = System.get_env("TZ") do
+  if tz != "", do: config(:huismus, time_zone: tz)
+end
+
 if config_env() == :dev do
   # Reload browser tabs when matching files change.
   config :huismus, HuismusWeb.Endpoint,

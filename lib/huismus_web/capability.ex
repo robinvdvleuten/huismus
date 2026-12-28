@@ -131,4 +131,24 @@ defmodule HuismusWeb.Capability do
 
   defp decimals(value, decimals) when decimals in [nil, 0], do: Integer.to_string(round(value))
   defp decimals(value, decimals), do: :erlang.float_to_binary(value / 1, decimals: decimals)
+
+  # Keeps kind labels visible to `mix gettext.extract` while core and
+  # integrations stay free of `HuismusWeb.Gettext`.
+  @doc false
+  def kind_translations do
+    [
+      gettext_noop("Temperature"),
+      gettext_noop("Humidity"),
+      gettext_noop("Battery"),
+      gettext_noop("Open"),
+      gettext_noop("Fan speed"),
+      gettext_noop("Smoke"),
+      gettext_noop("No smoke"),
+      gettext_noop("Problem"),
+      gettext_noop("No problem"),
+      gettext_noop("Ventilation setpoint"),
+      gettext_noop("Filter dirty"),
+      gettext_noop("Filter clean")
+    ]
+  end
 end

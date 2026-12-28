@@ -1,16 +1,16 @@
 defmodule Huismus.Matter.Bridge.Fan do
   @moduledoc """
-  Ties the bridge's fan to the Itho in `Huismus.Home`, both ways.
+  Ties the bridge's fan endpoint to a fan device in `Huismus.Home`, both ways.
 
-  A controller writes the fan's mode or its percentage; the fan sets the
-  other and its current speed, as Fan Control asks of it, and the Itho gets
-  the speed. The speed the Itho was set to goes to the fan's setting, the
-  speed it runs at to its current speed, and whether it can be reached to
-  Reachable. MatterEx reports our own updates the same way as a controller's
-  writes, so a change counts only when the attributes differ from what this
-  process last left them at.
+  It is decoupled from any specific integration: it bridges the first device
+  in `Huismus.Home` with a settable `fan_speed` capability (or the device
+  selected by `:device_id`). A controller writes the fan's mode or its
+  percentage; the fan sets the other and its current speed, as Fan Control
+  asks of it, and sends `Home.command/2`. MatterEx reports our own updates the
+  same way as a controller's writes, so a change counts only when the
+  attributes differ from what this process last left them at.
 
-  After a controller's write the fan shows that speed until the Itho reports
+  After a controller's write the fan shows that speed until the device reports
   it, so other changes in Home meanwhile do not put the old speed back.
   """
   use GenServer
@@ -19,7 +19,7 @@ defmodule Huismus.Matter.Bridge.Fan do
   alias Huismus.Matter.Bridge.Device
 
   @fan_control 0x0202
-  # How long the Itho may take to report a speed a controller set.
+  # How long the device may take to report a speed a controller set.
   @settle_ms 5_000
 
   # FanMode values; the bridge offers Off, Low, Medium and High.
@@ -29,15 +29,22 @@ defmodule Huismus.Matter.Bridge.Fan do
   @high 3
   @on 4
 
-  def start_link(_opts), do: GenServer.start_link(__MODULE__, nil, name: __MODULE__)
+  def start_link(opts \\ []), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
 
   @impl true
-  def init(nil) do
+  def init(opts) do
+    opts = if is_list(opts), do: opts, else: []
     {:ok, _owner} = Registry.register(Device.Reporting, :changes, nil)
     Home.subscribe()
     # last: the attributes as this process left them.
-    # pending: {percent, ref} of a write the Itho has not reported yet, or nil.
-    {:ok, follow_itho(%{last: read(), pending: nil})}
+    # pending: {percent, ref} of a write the device has not reported yet, or nil.
+    state = %{
+      device_id: Keyword.get(opts, :device_id),
+      last: read(),
+      pending: nil
+    }
+
+    {:ok, follow_fan(state)}
   end
 
   @impl true
@@ -47,20 +54,20 @@ defmodule Huismus.Matter.Bridge.Fan do
       else: {:noreply, state}
   end
 
-  # The Itho's speed, its availability, or the Itho itself changed. Other
+  # The fan's speed, its availability, or the device itself changed. Other
   # devices' changes take the same path and change nothing.
   def handle_info({:state_changed, change}, state),
-    do: {:noreply, state |> reported(change) |> follow_itho()}
+    do: {:noreply, state |> reported(change) |> follow_fan()}
 
   def handle_info({event, _change}, state)
       when event in [:availability_changed, :device_status_changed],
-      do: {:noreply, follow_itho(state)}
+      do: {:noreply, follow_fan(state)}
 
-  def handle_info({:device_updated, _id}, state), do: {:noreply, follow_itho(state)}
+  def handle_info({:device_updated, _id}, state), do: {:noreply, follow_fan(state)}
 
-  # The Itho never reported the speed, so show what it does.
+  # The device never reported the speed, so show what it does.
   def handle_info({:settle, ref}, %{pending: {_percent, ref}} = state),
-    do: {:noreply, follow_itho(%{state | pending: nil})}
+    do: {:noreply, follow_fan(%{state | pending: nil})}
 
   def handle_info(_message, state), do: {:noreply, state}
 
@@ -73,63 +80,70 @@ defmodule Huismus.Matter.Bridge.Fan do
         else: percent_for(now.fan_mode, last.percent_setting)
 
     with percent when is_integer(percent) <- percent,
-         %{id: id} <- itho(),
+         %{id: id} <- target_fan(state),
          :ok <- Home.command(id, %{"fan_speed" => percent / 100}) do
       ref = make_ref()
       Process.send_after(self(), {:settle, ref}, @settle_ms)
       %{state | last: put(speed(percent, percent), now), pending: {percent, ref}}
     else
-      # Not taken, so the fan goes back to what the Itho does.
-      _not_taken -> follow_itho(%{state | last: put(last, now), pending: nil})
+      # Not taken, so the fan goes back to what the device reports.
+      _not_taken -> follow_fan(%{state | last: put(last, now), pending: nil})
     end
   end
 
-  # The Itho may already have another speed by now, so this looks at the change
+  # The device may already have another speed by now, so this looks at the change
   # itself and not at Home.
   defp reported(%{pending: {percent, _ref}} = state, %{key: "fan_speed"} = change) do
-    if round(change.new * 100) == percent and itho()[:id] == change.device_id,
+    target = target_fan(state)
+
+    if (round(change.new * 100) == percent and target) && target.id == change.device_id,
       do: %{state | pending: nil},
       else: state
   end
 
   defp reported(state, _change), do: state
 
-  defp follow_itho(state) do
-    case itho() do
+  defp follow_fan(state) do
+    case target_fan(state) do
       nil ->
         set(:bridged_device_basic_information, :reachable, false)
         state
 
-      itho ->
-        set(:bridged_device_basic_information, :unique_id, itho.uid)
-        set(:bridged_device_basic_information, :node_label, itho.name)
-        set(:bridged_device_basic_information, :reachable, Home.reachable?(itho))
+      device ->
+        set(:bridged_device_basic_information, :unique_id, device.uid)
+        set(:bridged_device_basic_information, :node_label, device.name)
+        set(:bridged_device_basic_information, :reachable, Home.reachable?(device))
 
-        follow_speed(state, percent(itho, "fan_speed"), percent(itho, "ventilation_setpoint"))
+        follow_speed(state, percent(device, "fan_speed"), percent(device, "ventilation_setpoint"))
     end
   end
 
   defp follow_speed(%{pending: {_percent, _ref}} = state, _setting, _current), do: state
   defp follow_speed(state, nil, nil), do: state
 
-  # The add-on sends the set speed only when it changes, so after a restart it
-  # is unknown until then; the speed the unit runs at, from its status, stands
-  # in for it meanwhile.
+  # Some fans send the set speed only when it changes, so after a restart it is
+  # unknown until then; a reported setpoint stands in for it meanwhile.
   defp follow_speed(state, setting, current) do
     speed = speed(setting || current, current || setting)
     %{state | last: put(speed, state.last)}
   end
 
-  defp percent(itho, key) do
-    case Enum.find(itho.capabilities, &(&1.key == key)) do
+  defp percent(device, key) do
+    case Enum.find(device.capabilities, &(&1.key == key)) do
       %{state: %{value: value}} when value != nil -> round(value * 100)
       _unknown -> nil
     end
   end
 
-  # shortcut: the first Itho in Home, as Huismus.Itho has one; pick by uid
-  # once there can be more.
-  defp itho, do: Enum.find(Home.devices(), &(&1.entry == Huismus.Itho.manifest().id))
+  defp target_fan(%{device_id: id}) when is_binary(id), do: Home.device(id)
+
+  defp target_fan(_state) do
+    Home.devices()
+    |> Enum.sort_by(& &1.id)
+    |> Enum.find(fn device ->
+      Enum.any?(device.capabilities, &(&1.key == "fan_speed" and &1.kind.settable))
+    end)
+  end
 
   defp speed(setting, current),
     do: %{percent_setting: setting, percent_current: current, fan_mode: mode_for(setting)}

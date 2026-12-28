@@ -31,7 +31,7 @@ defaults; an integration lists its own kinds in its manifest (section 4).
 | Field | Meaning | Default |
 |---|---|---|
 | `id` | `"temperature"`, or `"<integration>.<name>"` for an integration's own kind | required |
-| `name` | Label to show, marked for translation with `gettext_noop` | required |
+| `name` | Label to show (translated in `HuismusWeb`) | required |
 | `type` | `:number`, `:boolean`, `:enum` or `:string` (`:event` and `:action` not built yet) | required |
 | `unit` | A canonical unit, see 2.1 | `nil` |
 | `decimals` | Decimals to show | `nil` |
@@ -141,46 +141,40 @@ Today an entry is named after its integration, as each integration has one.
 | Function | Meaning | The core |
 |---|---|---|
 | `announce(entry, device)` | This device exists and looks like this. Send it at start and whenever the description changes. Sending it again does no harm. | Maps the uid to a device id, creating one if new, and stores the description, without the capabilities whose kind it does not know (4.3). Broadcasts `device_updated`. |
-| `synced(entry, uids)` | These are all of the entry's devices right now. Send it after start and when the set changes. | Marks the entry's other devices `:missing`. It deletes nothing. |
-| `report(entry, uid, values, measured_at \\ now)` | These capabilities had these values, `%{key => value}`, at this time. | Validates each value (4.3) and stores it. Broadcasts `state_changed` for each value that changed. |
+| `synced(entry, uids, opts \\ [])` | These are all of the entry's devices right now (or behind a hub with `via: hub_uid`). Send it after start and when the set changes. | Marks the other devices `:missing`. It deletes nothing. |
+| `report(entry, uid, values, measured_at \\ now)` | These capabilities had these values, `%{key => value}`, at this time (UTC `DateTime`). | Validates each value (4.3) and stores it. Broadcasts `state_changed` for each value that changed. |
 | `disconnected(entry)` | The entry has no connection. Send it at start and when the connection is lost. | Marks the entry's devices unavailable, those behind a hub through the hub, until `available` says otherwise. |
 | `available(entry, uid, boolean)` | The device can or cannot be reached. | Stores it. Broadcasts `availability_changed` when it changed. |
 
-An integration must announce a device before it reports for it, report
-only keys the device announced, report values in their canonical form, and
-report `available(…, false)` when it loses a device instead of leaving
-stale values.
+An integration registers its entry and manifest kinds with `Home.register_entry(entry, module)` at start. It must announce a device before it reports for it, report only keys the device announced, report values in their canonical form, and report `available(…, false)` when it loses a device instead of leaving stale values.
 
-When the user removes an entry, such as unpairing the Matter hub, the core
-marks its devices removed with `Home.remove_entry(entry)`. A device that
-comes back while Huismus runs gets its old device id again.
+When the user removes an entry, the core marks its devices removed with `Home.remove_entry(entry)`. Removing one node (and any devices behind it via `via`) uses `Home.remove_device(entry, uid)`. A device that comes back while Huismus runs gets its old device id again.
 
 ### 4.2 Core → integration
 
-An integration is a module with the `Huismus.Integration` behaviour, listed
-in `Huismus.Integration.all/0`. The application starts each one as a child,
-so its `child_spec/1` starts every process it needs, such as the Itho
-integration's MQTT broker. The Itho is in it only when its MQTT login is
-set, and the Matter bridge, which shows the Itho, starts only with it. When
-the core restarts it has forgotten every device, so the application restarts
-the integrations with it.
+An integration is a module with the `Huismus.Integration` behaviour. The
+application starts each configured entry as a child with its `entry` id,
+registering it in `Huismus.Integration.Registry` and with `Huismus.Home`.
+The Matter bridge runs independently of any specific integration and bridges
+fan devices from `Huismus.Home`. When the core restarts it has forgotten
+every device, so the application restarts the integrations with it.
 
 ```elixir
 @callback manifest() :: %{
-  id: String.t(),          # also the entry name and the prefix of its kinds
+  id: String.t(),          # integration id and the prefix of its kinds
   name: String.t(),
   contract: pos_integer(), # the version of this contract it speaks: 1
-  kinds: [map()],          # its own kinds, see section 2
-  section: module() | nil  # a LiveView for its part of the Integrations page, such as pairing
+  kinds: [map()]           # its own kinds, see section 2
 }
 
-@callback command(uid :: String.t(), values :: map()) :: :ok | {:error, term()}
+@callback command(entry :: String.t(), uid :: String.t(), values :: map()) ::
+            :ok | {:error, term()}
 
 @callback child_spec(opts :: term()) :: Supervisor.child_spec()
 ```
 
 `Home.command(device_id, %{key => value})` checks every value first (4.3)
-and only then calls the integration's `command/2`. The integration answers
+and only then calls the registered entry's `command/3`. The integration answers
 `:ok` once the device took the command. The new value then reaches the core
 the normal way, through `report`; the core does not write the commanded
 value itself.
@@ -206,7 +200,9 @@ A command is checked as a whole: if one value fails, nothing is sent.
 
 ### 4.4 Events
 
-The core broadcasts on the PubSub topic `"home"`, with its own device ids:
+The core broadcasts on the PubSub topic `"home"` (and per-device events on
+`"home:device:<id>"`, with `:areas_changed` also on `"home:areas"`), with
+its own device ids:
 
 ```elixir
 {:state_changed, %{device_id: id, key: key, old: value, new: value, at: DateTime.t()}}
@@ -252,11 +248,12 @@ it is new, one kind in `Huismus.Home.Kind`.
 `position` is settable when the endpoint's WindowCovering FeatureMap has
 Lift and PositionAwareLift; without both, GoToLiftPercentage is optional.
 The command is GoToLiftPercentage (0x05) with how far to close, in
-ten-thousandths. It goes over the subscription's session, on an exchange of
-its own: the process that owns the socket hands each answer to the command
-waiting on its exchange, and each message the device starts to the
-subscription. A device that does not answer gives `{:error, :unavailable}`;
-one that refuses gives `{:error, {:status, status}}`.
+ten-thousandths. It goes over the node's `Huismus.Matter.Session` on an
+exchange of its own: the session process owns the UDP socket and MRP
+retransmissions, hands each answer back to the waiting caller, and forwards
+messages the device starts to the node's `Huismus.Matter.Sensors` process.
+A device that does not answer gives `{:error, :unavailable}`; one that
+refuses gives `{:error, {:status, status}}`.
 
 ### 5.2 Itho (`Huismus.Itho`)
 

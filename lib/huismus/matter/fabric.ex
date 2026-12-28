@@ -3,9 +3,10 @@ defmodule Huismus.Matter.Fabric do
   Huismus's own Matter fabric: the root certificate authority every device it
   commissions trusts, and Huismus's own identity in it.
 
-  Losing this loses every pairing Huismus made. It is kept in the database;
-  restoring that restores the pairings. Devices keep the fabrics of their other controllers,
-  such as the Aqara app, so those never depend on it.
+  Losing this loses every pairing Huismus made. It is kept in the database as
+  versioned JSON; restoring that restores the pairings. Devices keep the
+  fabrics of their other controllers, such as the Aqara app, so those never
+  depend on it.
   """
 
   alias Huismus.Matter.{Certificate, Storage}
@@ -24,9 +25,8 @@ defmodule Huismus.Matter.Fabric do
     :node_id,
     :private_key,
     :noc,
-    # The device Huismus commissioned: %{node_id, fabric_index}, or nil.
-    # shortcut: one device, the hub; make this a map once Huismus pairs more.
-    :device
+    # Commissioned nodes in this fabric: %{node_id => %{node_id: id, fabric_index: index}}.
+    nodes: %{}
   ]
 
   # shortcut: Huismus has no vendor id of its own, so it uses the first test
@@ -72,6 +72,18 @@ defmodule Huismus.Matter.Fabric do
     %{fabric | noc: issue_noc(fabric, public_key, fabric.node_id)}
   end
 
+  @doc "Adds or replaces a commissioned node on `fabric`."
+  def put_node(%__MODULE__{} = fabric, %{node_id: node_id, fabric_index: _} = node),
+    do: %{fabric | nodes: Map.put(fabric.nodes, node_id, node)}
+
+  @doc "Removes a commissioned node from `fabric`."
+  def delete_node(%__MODULE__{} = fabric, node_id),
+    do: %{fabric | nodes: Map.delete(fabric.nodes, node_id)}
+
+  @doc "All commissioned nodes on `fabric`, sorted by `node_id`."
+  def nodes(%__MODULE__{nodes: nodes}),
+    do: nodes |> Map.values() |> Enum.sort_by(& &1.node_id)
+
   @doc "A random operational node id for a device joining the fabric."
   def new_node_id, do: random_id(@max_node_id)
 
@@ -105,21 +117,86 @@ defmodule Huismus.Matter.Fabric do
     do: MatterEx.Crypto.KDF.hkdf(compressed_id(fabric), fabric.ipk, "GroupKey v1.0", 16)
 
   @doc "Reads Huismus's fabric from the database, or makes it when there is none."
-  def load_or_create do
-    case Storage.get(@key) do
+  def load_or_create(key \\ @key) do
+    case Storage.get(key) do
       {:ok, binary} ->
-        # Not :safe: that refuses atoms no loaded module has made yet, such as
-        # :fabric_index at boot. Only Huismus writes this value.
-        {:ok, :erlang.binary_to_term(binary)}
+        decode(binary)
 
       :error ->
         fabric = new()
-        with :ok <- save(fabric), do: {:ok, fabric}
+        with :ok <- save(fabric, key), do: {:ok, fabric}
     end
   end
 
   @doc "Writes the fabric to the database, in place of the one there."
-  def save(%__MODULE__{} = fabric), do: Storage.put(@key, :erlang.term_to_binary(fabric))
+  def save(%__MODULE__{} = fabric, key \\ @key), do: Storage.put(key, encode(fabric))
+
+  @doc "Encodes `fabric` as versioned JSON."
+  def encode(%__MODULE__{} = fabric) do
+    JSON.encode!(%{
+      "version" => 1,
+      "fabric_id" => fabric.fabric_id,
+      "rcac_id" => fabric.rcac_id,
+      "root_public_key" => Base.encode64(fabric.root_public_key),
+      "root_private_key" => Base.encode64(fabric.root_private_key),
+      "root_cert" => Base.encode64(fabric.root_cert),
+      "ipk" => Base.encode64(fabric.ipk),
+      "node_id" => fabric.node_id,
+      "private_key" => Base.encode64(fabric.private_key),
+      "noc" => Base.encode64(fabric.noc),
+      "nodes" =>
+        for %{node_id: node_id, fabric_index: fabric_index} <- nodes(fabric) do
+          %{"node_id" => node_id, "fabric_index" => fabric_index}
+        end
+    })
+  end
+
+  @doc "Decodes a fabric from versioned JSON."
+  def decode(binary) when is_binary(binary) do
+    with {:ok, %{"version" => 1} = map} <- JSON.decode(binary),
+         {:ok, root_public_key} <- decode_bytes(map["root_public_key"]),
+         {:ok, root_private_key} <- decode_bytes(map["root_private_key"]),
+         {:ok, root_cert} <- decode_bytes(map["root_cert"]),
+         {:ok, ipk} <- decode_bytes(map["ipk"]),
+         {:ok, private_key} <- decode_bytes(map["private_key"]),
+         {:ok, noc} <- decode_bytes(map["noc"]),
+         {:ok, nodes} <- decode_nodes(map["nodes"]),
+         true <-
+           is_integer(map["fabric_id"]) and is_integer(map["rcac_id"]) and
+             is_integer(map["node_id"]) do
+      {:ok,
+       %__MODULE__{
+         fabric_id: map["fabric_id"],
+         rcac_id: map["rcac_id"],
+         root_public_key: root_public_key,
+         root_private_key: root_private_key,
+         root_cert: root_cert,
+         ipk: ipk,
+         node_id: map["node_id"],
+         private_key: private_key,
+         noc: noc,
+         nodes: nodes
+       }}
+    else
+      _ -> {:error, :invalid_fabric}
+    end
+  end
+
+  defp decode_nodes(list) when is_list(list) do
+    Enum.reduce_while(list, {:ok, %{}}, fn
+      %{"node_id" => node_id, "fabric_index" => fabric_index}, {:ok, acc}
+      when is_integer(node_id) and is_integer(fabric_index) ->
+        {:cont, {:ok, Map.put(acc, node_id, %{node_id: node_id, fabric_index: fabric_index})}}
+
+      _other, _acc ->
+        {:halt, :error}
+    end)
+  end
+
+  defp decode_nodes(_other), do: :error
+
+  defp decode_bytes(value) when is_binary(value), do: Base.decode64(value)
+  defp decode_bytes(_other), do: :error
 
   defp keypair, do: :crypto.generate_key(:ecdh, :prime256v1)
 

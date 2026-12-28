@@ -12,7 +12,7 @@ defmodule Huismus.IthoTest do
 
   setup do
     # The integration's state is shared; start each test as after a restart.
-    Agent.update(Huismus.Itho, &%{&1 | uid: nil, online: nil, speed: nil})
+    Huismus.Itho.reset()
     Home.disconnected("itho")
     Home.subscribe()
     Huismus.Itho.subscribe()
@@ -104,13 +104,13 @@ defmodule Huismus.IthoTest do
     :ok = MqttX.Client.publish(addon, "itho/deviceinfo", @deviceinfo)
     assert_receive {:availability_changed, %{device_id: id, available: true}}
 
-    Process.exit(Process.whereis(Huismus.Itho), :kill)
+    Process.exit(Huismus.Itho.whereis(), :kill)
     assert_receive {:availability_changed, %{device_id: ^id, available: false}}, 1_000
     MqttX.Client.disconnect(addon)
 
     # The add-on connects again once the broker is back, which this waits for.
     children = Supervisor.which_children(Huismus.Integration.Supervisor)
-    {_id, itho, _type, _modules} = List.keyfind(children, Huismus.Itho, 0)
+    {_id, itho, _type, _modules} = List.keyfind(children, {Huismus.Itho, "itho"}, 0)
     Supervisor.which_children(itho)
     {:ok, addon} = connect()
     disconnect_on_exit(addon)

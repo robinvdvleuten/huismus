@@ -9,7 +9,7 @@ defmodule Huismus.Matter.Commissioner do
   controllers on it stay as they are.
   """
 
-  alias Huismus.Matter.{CASE, Channel, Fabric, Interaction, PASE}
+  alias Huismus.Matter.{CASE, Fabric, Interaction, PASE, Session}
   alias MatterEx.Crypto.Certificate
   alias MatterEx.TLV
 
@@ -37,10 +37,10 @@ defmodule Huismus.Matter.Commissioner do
   # shortcut: no regulatory configuration, which only matters for devices that
   # still need a Wi-Fi or Thread network.
   def commission(address, port, passcode, %Fabric{} = fabric) do
-    with {:ok, channel} <- PASE.establish(address, port, passcode),
-         {:ok, device} <- close_after(channel, &add_to_fabric(&1, fabric)),
-         {:ok, channel} <- CASE.establish(address, port, fabric, device.node_id),
-         :ok <- close_after(channel, &complete/1) do
+    with {:ok, session} <- PASE.establish(address, port, passcode),
+         {:ok, device} <- close_after(session, &add_to_fabric(&1, fabric)),
+         {:ok, session} <- CASE.establish(address, port, fabric, device.node_id),
+         :ok <- close_after(session, &complete/1) do
       {:ok, device}
     end
   end
@@ -50,48 +50,48 @@ defmodule Huismus.Matter.Commissioner do
   then forgets Huismus; other fabrics on it stay.
   """
   def remove(address, port, %Fabric{} = fabric, device) do
-    with {:ok, channel} <- CASE.establish(address, port, fabric, device.node_id) do
-      close_after(channel, fn channel ->
+    with {:ok, session} <- CASE.establish(address, port, fabric, device.node_id) do
+      close_after(session, fn session ->
         fields = %{0 => {:uint, device.fabric_index}}
 
-        with {:ok, _channel, _response} <-
-               invoke_checked(channel, @operational_credentials, @remove_fabric, fields),
+        with {:ok, _response} <-
+               invoke_checked(session, @operational_credentials, @remove_fabric, fields),
              do: :ok
       end)
     end
   end
 
-  defp close_after(channel, fun) do
-    result = fun.(channel)
-    Channel.close(channel)
+  defp close_after(session, fun) do
+    result = fun.(session)
+    Session.close(session)
     result
   end
 
   # Disarms the fail-safe, so the device keeps what it got.
-  defp complete(channel) do
-    with {:ok, _channel, _response} <-
-           invoke_checked(channel, @general_commissioning, @commissioning_complete, %{}),
+  defp complete(session) do
+    with {:ok, _response} <-
+           invoke_checked(session, @general_commissioning, @commissioning_complete, %{}),
          do: :ok
   end
 
-  defp add_to_fabric(channel, fabric) do
+  defp add_to_fabric(session, fabric) do
     node_id = Fabric.new_node_id()
     nonce = :crypto.strong_rand_bytes(32)
 
-    with {:ok, channel, _response} <-
-           invoke_checked(channel, @general_commissioning, @arm_fail_safe, %{
+    with {:ok, _response} <-
+           invoke_checked(session, @general_commissioning, @arm_fail_safe, %{
              0 => {:uint, @fail_safe_seconds},
              1 => {:uint, 0}
            }),
-         {:ok, channel, %{0 => elements}} <-
-           invoke(channel, @operational_credentials, @csr_request, %{0 => {:bytes, nonce}}),
+         {:ok, %{0 => elements}} <-
+           invoke(session, @operational_credentials, @csr_request, %{0 => {:bytes, nonce}}),
          {:ok, public_key} <- csr_public_key(elements, nonce),
-         {:ok, channel, _} <-
-           invoke(channel, @operational_credentials, @add_trusted_root_certificate, %{
+         {:ok, _} <-
+           invoke(session, @operational_credentials, @add_trusted_root_certificate, %{
              0 => {:bytes, fabric.root_cert}
            }),
-         {:ok, _channel, %{1 => fabric_index}} <-
-           invoke_checked(channel, @operational_credentials, @add_noc, %{
+         {:ok, %{1 => fabric_index}} <-
+           invoke_checked(session, @operational_credentials, @add_noc, %{
              0 => {:bytes, Fabric.issue_noc(fabric, public_key, node_id)},
              2 => {:bytes, fabric.ipk},
              3 => {:uint, fabric.node_id},
@@ -99,19 +99,19 @@ defmodule Huismus.Matter.Commissioner do
            }) do
       {:ok, %{node_id: node_id, fabric_index: fabric_index}}
     else
-      {:ok, _channel, response} -> {:error, {:refused, response}}
+      {:ok, response} -> {:error, {:refused, response}}
       {:error, reason} -> {:error, reason}
     end
   end
 
-  defp invoke(channel, cluster, command, fields),
-    do: Interaction.invoke(channel, 0, cluster, command, fields)
+  defp invoke(session, cluster, command, fields),
+    do: Interaction.invoke(session, 0, cluster, command, fields)
 
   # Commands with a response put their status in field 0; 0 is success.
-  defp invoke_checked(channel, cluster, command, fields) do
-    case invoke(channel, cluster, command, fields) do
-      {:ok, channel, %{0 => 0} = response} -> {:ok, channel, response}
-      {:ok, _channel, response} -> {:error, {:refused, response}}
+  defp invoke_checked(session, cluster, command, fields) do
+    case invoke(session, cluster, command, fields) do
+      {:ok, %{0 => 0} = response} -> {:ok, response}
+      {:ok, response} -> {:error, {:refused, response}}
       {:error, reason} -> {:error, reason}
     end
   end

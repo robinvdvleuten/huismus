@@ -48,8 +48,8 @@ defmodule Huismus.Matter.StorageTest do
 
   @tag :tmp_dir
   test "takes over the files of older versions", %{tmp_dir: dir} do
-    fabric = %{Fabric.new() | device: %{node_id: 1, fabric_index: 2}}
-    File.write!(Path.join(dir, "fabric"), :erlang.term_to_binary(fabric))
+    fabric = Fabric.put_node(Fabric.new(), %{node_id: 1, fabric_index: 2})
+    File.write!(Path.join(dir, "fabric"), Fabric.encode(fabric))
     files = {MatterEx.Storage.FileSystem, dir: Path.join(dir, "bridge")}
     :ok = MatterEx.Storage.put(files, "huismus/setup", "setup")
     :ok = MatterEx.Storage.put(files, "matter/state", @secret)

@@ -4,10 +4,12 @@ defmodule Huismus.Matter.Sensors do
   the sensors, smoke alarms and curtains behind it, and announces and
   reports them to `Huismus.Home`.
 
-  Commands to those devices go over the same session, each on an exchange of
-  its own. This process owns the socket and takes every frame: an answer
-  goes to the command waiting on its exchange, a message the device starts
-  is a subscription report.
+  One `Sensors` process runs per commissioned node, registered in
+  `Huismus.Matter.Registry` by `{entry, node_id}`. Transport reliability (MRP)
+  and exchange demultiplexing live in `Huismus.Matter.Session`: commands
+  invoke directly on that session from the caller's process, while
+  peer-initiated subscription reports arrive here as
+  `{:matter_message, session, message}`.
 
   When the node stays quiet for longer than the subscription allows, for
   example after a restart, it is marked unavailable and connected again.
@@ -17,7 +19,7 @@ defmodule Huismus.Matter.Sensors do
   require Logger
 
   alias Huismus.Home
-  alias Huismus.Matter.{CASE, Channel, Device, Discovery, Fabric, Interaction}
+  alias Huismus.Matter.{CASE, Device, Discovery, Fabric, Interaction, Session}
 
   @min_interval 1
   @max_interval 60
@@ -26,47 +28,108 @@ defmodule Huismus.Matter.Sensors do
   @first_retry_ms 1_000
   @max_retry_ms 60_000
 
-  @doc """
-  Starts the subscription to the device `fabric` paired. It finds the
-  device's address with mDNS on every connect, so it follows a new address.
-  """
-  def start_link(fabric), do: GenServer.start_link(__MODULE__, fabric, name: __MODULE__)
+  @doc "Registry via-tuple for the subscription of `node_id` under `entry`."
+  def via(entry, node_id),
+    do: {:via, Registry, {Huismus.Matter.Registry, {entry, node_id}, %{node_uid: nil, uids: []}}}
 
-  @doc """
-  Sets `key` of the device `uid` to `value`. Returns `:ok`,
-  `{:error, :not_settable}`, `{:error, :unavailable}` when the device does
-  not answer, or `{:error, {:status, status}}` when it refuses.
-  """
-  def command(uid, key, value) do
-    case GenServer.whereis(__MODULE__) do
-      nil -> {:error, :unavailable}
-      # Five attempts of a second each, then the device's answer.
-      pid -> GenServer.call(pid, {:command, uid, key, value}, Channel.response_timeout() + 10_000)
+  @doc "Looks up the subscription PID for `node_id` under `entry`."
+  def whereis(entry, node_id) do
+    case Registry.lookup(Huismus.Matter.Registry, {entry, node_id}) do
+      [{pid, _meta}] -> pid
+      [] -> nil
     end
   end
 
+  @doc "Returns the non-blocking registry metadata `{pid, %{node_uid, uids}}` for `node_id`."
+  def lookup(entry, node_id) do
+    case Registry.lookup(Huismus.Matter.Registry, {entry, node_id}) do
+      [{pid, meta}] -> {pid, meta}
+      [] -> nil
+    end
+  end
+
+  def child_spec(opts) do
+    entry = Keyword.get(opts, :entry, "matter")
+    %{node_id: node_id} = Keyword.fetch!(opts, :node)
+
+    %{
+      id: {__MODULE__, entry, node_id},
+      start: {__MODULE__, :start_link, [opts]},
+      restart: :permanent
+    }
+  end
+
+  @doc """
+  Starts the subscription to one commissioned node. Accepts `:fabric`, `:node`,
+  optional `:entry` (default `"matter"`), optional `:home` (default `Huismus.Home`),
+  and optional `:name` (defaults to `via(entry, node.node_id)`).
+  """
+  def start_link(opts) do
+    entry = Keyword.get(opts, :entry, "matter")
+    %{node_id: node_id} = Keyword.fetch!(opts, :node)
+    name = Keyword.get(opts, :name, via(entry, node_id))
+    GenServer.start_link(__MODULE__, opts, name: name)
+  end
+
+  @doc "Returns the node's current uid (either its reported UniqueID or fallback)."
+  def node_uid(server), do: GenServer.call(server, :node_uid)
+
+  @doc "Returns whether this subscription owns `uid` (the node or a bridged device behind it)."
+  def owns?(server, uid) do
+    GenServer.call(server, {:owns?, uid})
+  catch
+    :exit, _ -> false
+  end
+
+  @doc """
+  Sets `key` of the device `uid` to `value` on the node managed by `server`.
+  Returns `:ok`, `{:error, :not_settable}`, `{:error, :unavailable}` when the
+  device does not answer, or `{:error, {:status, status}}` when it refuses.
+  """
+  def command(server, uid, key, value) do
+    case GenServer.call(server, {:prepare_command, uid, key, value}) do
+      {:ok, session, {endpoint, cluster, command, fields}} ->
+        case Interaction.invoke(session, endpoint, cluster, command, fields) do
+          {:ok, _fields} -> :ok
+          {:error, reason} when reason in [:timeout, :closed] -> {:error, :unavailable}
+          {:error, reason} -> {:error, reason}
+        end
+
+      error ->
+        error
+    end
+  catch
+    :exit, _reason -> {:error, :unavailable}
+  end
+
   @impl true
-  def init(fabric) do
-    # After a crash Home still has the devices as the last process left them.
-    Home.disconnected(entry())
+  def init(opts) do
+    fabric = Keyword.fetch!(opts, :fabric)
+    node = Keyword.fetch!(opts, :node)
+    entry = Keyword.get(opts, :entry, "matter")
+    home = Keyword.get(opts, :home, Home)
+    fallback_uid = Base.encode16(Fabric.compressed_id(fabric)) <> "-#{node.node_id}"
 
     state = %{
       fabric: fabric,
-      channel: nil,
+      node: node,
+      entry: entry,
+      home: home,
+      session: nil,
       subscription_id: nil,
-      node_uid: Base.encode16(Fabric.compressed_id(fabric)) <> "-#{fabric.device.node_id}",
+      node_uid: fallback_uid,
       values: %{},
       announced: %{},
       max_interval: @max_interval,
       quiet_timer: nil,
       retry_ms: @first_retry_ms,
       # What the messages so far of a report in several gave, by its exchange.
-      partial: {nil, %{}},
-      # Messages of ours without an acknowledgement or answer yet, by their
-      # counter: %{exchange_id, frame, attempt, acked, from}. `from` waits for
-      # the answer to a command; it is nil for our answer to a report.
-      pending: %{}
+      partial: {nil, %{}}
     }
+
+    # After a crash Home still has this node's devices as the last process left them.
+    update_registry(state, fallback_uid, [])
+    mark_unavailable(state)
 
     {:ok, state, {:continue, :connect}}
   end
@@ -75,25 +138,19 @@ defmodule Huismus.Matter.Sensors do
   def handle_continue(:connect, state), do: {:noreply, connect(state)}
 
   @impl true
-  def handle_call({:command, _uid, _key, _value}, _from, %{channel: nil} = state),
+  def handle_call(:node_uid, _from, state),
+    do: {:reply, current_node_uid(state), state}
+
+  def handle_call({:owns?, uid}, _from, state),
+    do: {:reply, Map.has_key?(state.announced, uid), state}
+
+  def handle_call({:prepare_command, _uid, _key, _value}, _from, %{session: nil} = state),
     do: {:reply, {:error, :unavailable}, state}
 
-  def handle_call({:command, uid, key, value}, from, state) do
+  def handle_call({:prepare_command, uid, key, value}, _from, state) do
     case Device.command(state.values, state.node_uid, uid, key, value) do
-      {endpoint, cluster, command, fields} ->
-        exchange_id = Channel.new_exchange_id()
-        request = Interaction.invoke_request(endpoint, cluster, command, fields)
-
-        sent =
-          Channel.send_request(
-            state.channel,
-            exchange_id,
-            :interaction_model,
-            :invoke_request,
-            request
-          )
-
-        {:noreply, sent(state, sent, exchange_id, from)}
+      {_endpoint, _cluster, _command, _fields} = target ->
+        {:reply, {:ok, state.session, target}, state}
 
       error ->
         {:reply, error, state}
@@ -103,83 +160,45 @@ defmodule Huismus.Matter.Sensors do
   @impl true
   def handle_info(:connect, state), do: {:noreply, connect(state)}
 
-  def handle_info({:udp, socket, address, port, data}, %{channel: %{socket: socket}} = state) do
-    state =
-      with true <- {address, port} == state.channel.peer,
-           {:ok, channel, message} <- Channel.receive_frame(state.channel, data) do
-        %{state | channel: channel} |> acked(message.ack_counter) |> take(message)
-      else
-        {:skip, channel} -> %{state | channel: channel}
-        false -> state
-      end
-
-    Channel.receive_once(state.channel)
-    {:noreply, state}
+  def handle_info({:matter_message, session, message}, %{session: session} = state) do
+    {:noreply, take_message(state, message)}
   end
-
-  def handle_info({:retry, counter}, state) do
-    case state.pending[counter] do
-      %{acked: false, attempt: attempt} = pending ->
-        if attempt < Channel.attempts() do
-          Channel.resend(state.channel, pending.frame)
-          retry(counter, state.channel)
-          {:noreply, put_in(state.pending[counter].attempt, attempt + 1)}
-        else
-          {:noreply, finish(state, counter, {:error, :unavailable})}
-        end
-
-      _acked_or_done ->
-        {:noreply, state}
-    end
-  end
-
-  def handle_info({:no_answer, counter}, state),
-    do: {:noreply, finish(state, counter, {:error, :unavailable})}
 
   def handle_info({:quiet, id}, %{quiet_timer: {id, _timer}} = state) do
     Logger.warning("Matter device went quiet, connecting again")
-    Channel.close(state.channel)
-    Home.disconnected(entry())
-    state = Enum.reduce(Map.keys(state.pending), state, &finish(&2, &1, {:error, :unavailable}))
-    {:noreply, connect(%{state | channel: nil, partial: {nil, %{}}})}
+    if state.session, do: Session.close(state.session)
+    mark_unavailable(state)
+    {:noreply, connect(%{state | session: nil, partial: {nil, %{}}})}
   end
 
-  # A frame from a closed socket, or a timer that was replaced.
+  # A message from a closed session, or a timer that was replaced.
   def handle_info(_message, state), do: {:noreply, state}
 
-  defp take(state, %{opcode: :standalone_ack}), do: state
+  @impl true
+  def terminate(_reason, state) do
+    if state.session, do: Session.close(state.session)
+    :ok
+  end
 
-  # A message the device starts: a subscription report.
-  defp take(state, %{initiator: true, exchange_id: id} = message) do
+  defp take_message(state, %{exchange_id: id} = message) do
     earlier = with {^id, values} <- state.partial, do: values, else: (_ -> %{})
 
     case Interaction.report(message, earlier) do
-      {:ok, report} -> state |> answer(message, report.answer) |> take_report(id, report)
-      {:error, _reason} -> answer(state, message, nil)
-    end
-  end
+      {:ok, report} ->
+        answer(state.session, message, report.answer)
+        take_report(state, id, report)
 
-  # The answer to a command of ours, unless it comes after we gave up.
-  defp take(state, %{exchange_id: id} = message) do
-    state = %{state | channel: Channel.acknowledge(state.channel, id)}
-
-    case Enum.find(state.pending, fn {_, sent} -> sent.from && sent.exchange_id == id end) do
-      {counter, _sent} ->
-        result = with {:ok, _fields} <- Interaction.invoke_result(message), do: :ok
-        finish(state, counter, result)
-
-      nil ->
+      {:error, _reason} ->
+        answer(state.session, message, nil)
         state
     end
   end
 
-  defp answer(state, message, nil),
-    do: %{state | channel: Channel.acknowledge(state.channel, message.exchange_id, false)}
+  defp answer(session, message, nil),
+    do: Session.acknowledge(session, message.exchange_id, false)
 
-  defp answer(state, message, payload) do
-    sent = Channel.respond(state.channel, message, :interaction_model, :status_response, payload)
-    sent(state, sent, message.exchange_id, nil)
-  end
+  defp answer(session, message, payload),
+    do: Session.respond(session, message, :interaction_model, :status_response, payload)
 
   defp take_report(state, id, %{subscription_id: subscription} = report)
        when subscription == state.subscription_id do
@@ -191,54 +210,19 @@ defmodule Huismus.Matter.Sensors do
 
   defp take_report(state, _id, _old_subscription), do: state
 
-  defp sent(state, {channel, frame, counter}, exchange_id, from) do
-    retry(counter, channel)
-    sent = %{exchange_id: exchange_id, frame: frame, attempt: 1, acked: false, from: from}
-    %{state | channel: channel, pending: Map.put(state.pending, counter, sent)}
-  end
-
-  defp acked(state, counter) do
-    case state.pending[counter] do
-      nil ->
-        state
-
-      # The device has our answer to its report, and that is all.
-      %{from: nil} ->
-        finish(state, counter, :ok)
-
-      # The device has our command and now has its own time to answer.
-      %{acked: false} ->
-        Process.send_after(self(), {:no_answer, counter}, Channel.response_timeout())
-        put_in(state.pending[counter].acked, true)
-
-      %{acked: true} ->
-        state
-    end
-  end
-
-  defp retry(counter, channel),
-    do: Process.send_after(self(), {:retry, counter}, Channel.ack_timeout(channel))
-
-  defp finish(state, counter, reply) do
-    {sent, rest} = Map.pop(state.pending, counter)
-    if sent && sent.from, do: GenServer.reply(sent.from, reply)
-    %{state | pending: rest}
-  end
-
   defp connect(state) do
     fabric = state.fabric
-    node_id = fabric.device.node_id
+    node_id = state.node.node_id
 
     with {:ok, address, port} <- Discovery.operational(fabric, node_id),
-         {:ok, channel} <- CASE.establish(address, port, fabric, node_id),
-         {:ok, channel, values, subscription} <-
-           subscribe_or_close(channel) do
+         {:ok, session} <- CASE.establish(address, port, fabric, node_id),
+         {:ok, values, subscription} <- subscribe_or_close(session) do
       Logger.info("subscribed to Matter node #{node_id}")
-      Channel.receive_once(channel)
+      :ok = Session.set_handler(session, self())
 
       %{
         state
-        | channel: channel,
+        | session: session,
           subscription_id: subscription.subscription_id,
           max_interval: subscription.max_interval,
           retry_ms: @first_retry_ms
@@ -249,19 +233,19 @@ defmodule Huismus.Matter.Sensors do
     else
       {:error, reason} ->
         Logger.warning("could not subscribe to Matter device: #{inspect(reason)}")
-        Home.disconnected(entry())
+        mark_unavailable(state)
         Process.send_after(self(), :connect, state.retry_ms)
         %{state | retry_ms: min(state.retry_ms * 2, @max_retry_ms)}
     end
   end
 
-  defp subscribe_or_close(channel) do
-    case Interaction.subscribe(channel, Device.paths(), @min_interval, @max_interval) do
-      {:ok, _channel, _values, _subscription} = ok ->
+  defp subscribe_or_close(session) do
+    case Interaction.subscribe(session, Device.paths(), @min_interval, @max_interval) do
+      {:ok, _values, _subscription} = ok ->
         ok
 
       error ->
-        Channel.close(channel)
+        Session.close(session)
         error
     end
   end
@@ -279,23 +263,32 @@ defmodule Huismus.Matter.Sensors do
   defp put_values(state, values) do
     all = Map.merge(state.values, values)
     devices = Device.devices(all, state.node_uid, Map.keys(values))
+    node_uid = Device.node_uid(all, state.node_uid)
+
+    # Register owned UIDs before announcing so commands arriving immediately
+    # after `{:device_updated, id}` can route to this process.
+    update_registry(state, node_uid, Enum.map(devices, & &1.uid))
+    GenServer.cast(Huismus.Matter.via(state.entry), {:node_uid, state.node.node_id, node_uid})
 
     announced =
       Map.new(devices, fn device ->
         description = Map.take(device, [:uid, :name, :via, :capabilities])
 
         if state.announced[device.uid] != description,
-          do: Home.announce(entry(), description)
+          do: Home.announce(state.entry, description, state.home)
 
         {device.uid, description}
       end)
 
     if Map.keys(announced) != Map.keys(state.announced),
-      do: Home.synced(entry(), Map.keys(announced))
+      do: Home.synced(state.entry, Map.keys(announced), via: node_uid, home: state.home)
 
     for device <- devices do
-      if device.values != %{}, do: Home.report(entry(), device.uid, device.values)
-      if is_boolean(device.reachable), do: Home.available(entry(), device.uid, device.reachable)
+      if device.values != %{},
+        do: Home.report(state.entry, device.uid, device.values, DateTime.utc_now(), state.home)
+
+      if is_boolean(device.reachable),
+        do: Home.available(state.entry, device.uid, device.reachable, state.home)
     end
 
     %{state | values: all, announced: announced}
@@ -303,9 +296,42 @@ defmodule Huismus.Matter.Sensors do
 
   # Only the node: the core counts the devices behind it unavailable with it.
   defp available(state) do
-    Home.available(entry(), Device.node_uid(state.values, state.node_uid), true)
+    Home.available(state.entry, current_node_uid(state), true, state.home)
     state
   end
 
-  defp entry, do: Huismus.Matter.manifest().id
+  # Marks this node unavailable (or all entry devices if the node was never
+  # announced by this process yet, e.g. immediately after a crash).
+  defp mark_unavailable(state) do
+    uid = current_node_uid(state)
+
+    if Enum.any?(Home.devices(state.home), &(&1.entry == state.entry and &1.uid == uid)) do
+      Home.available(state.entry, uid, false, state.home)
+    else
+      # After a crash before the node reports its UniqueID again, mark any
+      # orphaned root node belonging to this entry that has no live subscription.
+      for device <- Home.devices(state.home),
+          device.entry == state.entry and device.via == nil,
+          not owned_by_other_live_node?(state, device.uid) do
+        Home.available(state.entry, device.uid, false, state.home)
+      end
+    end
+  end
+
+  defp owned_by_other_live_node?(state, uid) do
+    Registry.select(Huismus.Matter.Registry, [
+      {{{state.entry, :"$1"}, :_, :"$2"}, [{:"/=", :"$1", state.node.node_id}], [:"$2"]}
+    ])
+    |> Enum.any?(fn %{uids: uids} -> uid in uids end)
+  end
+
+  defp update_registry(state, node_uid, uids) do
+    Registry.update_value(
+      Huismus.Matter.Registry,
+      {state.entry, state.node.node_id},
+      fn _ -> %{node_uid: node_uid, uids: uids} end
+    )
+  end
+
+  defp current_node_uid(state), do: Device.node_uid(state.values, state.node_uid)
 end
