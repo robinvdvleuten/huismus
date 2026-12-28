@@ -142,6 +142,8 @@ can set several devices:
   is left as it is.
 - Huismus sets a device when another line takes over, not all the time. What you change by
   hand or in another app stays until then, or until you press "Set again".
+- Huismus does not see the remote of an Itho. After "high" on the remote, the unit ignores the
+  speed that Huismus sets, also with smoke, until you choose auto or medium on the remote.
 - The page shows which line decides on each device now and why, which line comes first when
   one holds but does not decide, and what happened before.
 - A line whose sensor cannot be reached stays as it was for ten minutes, and then does not

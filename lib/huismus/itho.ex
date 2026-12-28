@@ -55,7 +55,8 @@ defmodule Huismus.Itho do
     }
   ]
 
-  # The speed the add-on last set, by whoever set it, as its own Home
+  # The speed the add-on last set, by whoever set it through the add-on (so
+  # not with a remote that is paired with the unit itself), as its own Home
   # Assistant discovery reads it for CVE units: itho/state, 0 to 255.
   @fan_speed %{key: "fan_speed", kind: "fan_speed", step: 1 / @speed_steps}
 

@@ -277,7 +277,8 @@ Huismus's MQTT broker.
 | `fan_rpm` | `itho.fan_rpm` | `Fan speed (rpm)` | as is |
 | `filter_dirty` | `itho.filter_dirty` | `Filter dirty` | not 0 |
 
-`fan_speed` is the speed the add-on last set, by whoever set it; the add-on
+`fan_speed` is the speed the add-on last set, by whoever set it through the
+add-on (so not with a remote paired with the unit itself); the add-on
 publishes it retained on `itho/state` when it changes, which can be before
 the first `itho/deviceinfo`. Huismus keeps no retained messages over a
 restart, so after one the speed is unknown until it next changes; a
