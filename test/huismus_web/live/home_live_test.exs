@@ -38,6 +38,8 @@ defmodule HuismusWeb.HomeLiveTest do
     Huismus.Itho.record("itho/state", "51")
     {:ok, view, _html} = live(conn, ~p"/")
     assert has_element?(view, "##{id}-fan_speed-text", "Fan speed 20 %")
+    assert has_element?(view, "##{id}-fan_speed-preview[for='#{id}-fan_speed-slider']")
+    assert has_element?(view, "##{id}-fan_speed-slider[data-scale='100'][data-unit='%']")
 
     set(view, id, "0.5")
     assert_receive {:mqtt, "itho/cmd", ~s|{"speed":128}|}

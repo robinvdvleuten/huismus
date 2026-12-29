@@ -105,48 +105,124 @@ defmodule HuismusWeb.ControlComponent do
         {@failure}
       </p>
       <form id={"#{@id}-form"} phx-change="set" phx-target={@myself} class="[&_.fieldset]:mb-0">
-        <.input
-          id={"#{@id}-slider"}
-          name="value"
-          value={@value}
-          data-value={@value}
-          type="range"
-          min={@capability.kind.min}
-          max={@capability.kind.max}
-          step={@capability.kind.step || 0.01}
-          disabled={!@reachable?}
-          phx-debounce="300"
-          phx-hook=".Slider"
-          class={
-            [
-              "range w-full",
-              # Unknown: an empty track, not a thumb halfway that reads as 50 %.
-              @value == nil &&
-                "[--range-fill:0] [&::-moz-range-thumb]:opacity-0 [&::-webkit-slider-thumb]:opacity-0"
-            ]
-          }
-          aria-label={Capability.name(@capability.kind)}
-          aria-valuetext={
-            if @value == nil,
-              do: gettext("Unknown"),
-              else: Capability.format(@capability.kind, @value)
-          }
-        />
+        <div class="relative">
+          <output
+            id={"#{@id}-preview"}
+            for={"#{@id}-slider"}
+            phx-update="ignore"
+            class="pointer-events-none absolute bottom-full z-10 mb-1.5 hidden -translate-x-1/2 rounded-full bg-base-content px-2 py-0.5 text-xs font-medium whitespace-nowrap text-base-100 tabular-nums shadow-sm"
+          />
+          <.input
+            id={"#{@id}-slider"}
+            name="value"
+            value={@value}
+            data-value={@value}
+            data-scale={if @capability.kind.unit == :ratio, do: 100, else: 1}
+            data-decimals={@capability.kind.decimals || 0}
+            data-unit={Capability.unit(@capability.kind)}
+            type="range"
+            min={@capability.kind.min}
+            max={@capability.kind.max}
+            step={@capability.kind.step || 0.01}
+            disabled={!@reachable?}
+            phx-debounce="300"
+            phx-hook=".Slider"
+            class={
+              [
+                "range w-full",
+                # Unknown: an empty track, not a thumb halfway that reads as 50 %.
+                @value == nil &&
+                  "[--range-fill:0] [&::-moz-range-thumb]:opacity-0 [&::-webkit-slider-thumb]:opacity-0"
+              ]
+            }
+            aria-label={Capability.name(@capability.kind)}
+            aria-valuetext={
+              if @value == nil,
+                do: gettext("Unknown"),
+                else: Capability.format(@capability.kind, @value)
+            }
+          />
+        </div>
       </form>
       <script :type={Phoenix.LiveView.ColocatedHook} name=".Slider">
         // LiveView leaves an input that has the focus alone, so without this a
-        // slider that was just moved would not follow the device.
+        // slider that was just moved would not follow the device. Also shows a
+        // live value preview above the thumb while sliding.
         export default {
           mounted() {
             this.shown = this.el.dataset.value
-            this.el.addEventListener("pointerdown", () => this.held = true)
-            this.el.addEventListener("pointerup", () => this.held = false)
-            this.el.addEventListener("pointercancel", () => this.held = false)
+            this.preview = this.el.closest("form")?.querySelector("output")
+            this.onRelease = () => {
+              if (!this.held) return
+              this.held = false
+              this.hide()
+            }
+
+            this.el.addEventListener("pointerdown", () => {
+              if (this.el.disabled) return
+              this.held = true
+              clearTimeout(this.hideTimer)
+              if (this.shown != null && this.shown !== "") this.show()
+            })
+            this.el.addEventListener("input", () => {
+              this.show()
+              if (!this.held) {
+                clearTimeout(this.hideTimer)
+                this.hideTimer = setTimeout(() => this.hide(), 800)
+              }
+            })
+            this.el.addEventListener("blur", () => {
+              this.held = false
+              this.hide()
+            })
+            window.addEventListener("pointerup", this.onRelease)
+            window.addEventListener("pointercancel", this.onRelease)
           },
           updated() {
             const value = this.el.dataset.value
             if (value !== this.shown && !this.held) this.el.value = value ?? ""
             this.shown = value
+          },
+          destroyed() {
+            clearTimeout(this.hideTimer)
+            window.removeEventListener("pointerup", this.onRelease)
+            window.removeEventListener("pointercancel", this.onRelease)
+          },
+          show() {
+            if (!this.preview) return
+            const text = this.format(this.el.value)
+            if (!text) return
+            this.el.setAttribute("aria-valuetext", text)
+            this.preview.textContent = text
+            this.preview.classList.remove("hidden")
+            this.position()
+          },
+          hide() {
+            clearTimeout(this.hideTimer)
+            this.preview?.classList.add("hidden")
+          },
+          position() {
+            const min = this.el.min === "" ? 0 : Number(this.el.min)
+            const max = this.el.max === "" ? 1 : Number(this.el.max)
+            const num = Number(this.el.value)
+            const ratio = max > min ? Math.min(1, Math.max(0, (num - min) / (max - min))) : 0
+            const width = this.el.offsetWidth
+            const thumb = this.el.offsetHeight
+            const center = thumb / 2 + ratio * (width - thumb)
+            const half = this.preview.offsetWidth / 2
+            const x = width <= this.preview.offsetWidth
+              ? width / 2
+              : Math.min(Math.max(center, half), width - half)
+            this.preview.style.left = `${x}px`
+          },
+          format(raw) {
+            const num = Number(raw)
+            if (Number.isNaN(num)) return ""
+            const scale = Number(this.el.dataset.scale || 1)
+            const decimals = Number(this.el.dataset.decimals || 0)
+            const unit = this.el.dataset.unit
+            const text = (num * scale).toFixed(decimals)
+            return unit ? `${text} ${unit}` : text
           }
         }
       </script>
