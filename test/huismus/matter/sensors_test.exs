@@ -27,11 +27,22 @@ defmodule Huismus.Matter.SensorsTest do
     sensors_state = :sys.get_state(sensors)
     session = sensors_state.session
 
-    session_state =
-      :sys.replace_state(session, &put_in(&1.channel.attempt_timeout, @attempt_ms))
-
     FakeSensor.stop_node(@passcode)
-    {:ok, socket} = :gen_udp.open(port, [:binary, ip: {127, 0, 0, 1}, active: true])
+    {:ok, socket} = :gen_udp.open(0, [:binary, ip: {127, 0, 0, 1}, active: true])
+    on_exit(fn -> :gen_udp.close(socket) end)
+    {:ok, hub_port} = :inet.port(socket)
+
+    session_state =
+      :sys.replace_state(session, fn state ->
+        channel = %{
+          state.channel
+          | attempt_timeout: @attempt_ms,
+            peer: {{127, 0, 0, 1}, hub_port}
+        }
+
+        %{state | channel: channel}
+      end)
+
     {:ok, sensors_port} = :inet.port(session_state.channel.socket)
     Home.subscribe()
 
