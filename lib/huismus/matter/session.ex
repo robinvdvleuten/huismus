@@ -45,9 +45,18 @@ defmodule Huismus.Matter.Session do
   def establish(address, port, protocol, handshake, opts \\ []) do
     busy_retries = Keyword.get(opts, :busy_retries, @busy_retries)
     max_busy_wait_ms = Keyword.get(opts, :max_busy_wait_ms, @max_busy_wait_ms)
+    on_event = Keyword.get(opts, :on_event)
 
     with {:ok, pid} <- start_link(address, port, opts) do
-      case attempt_handshake(pid, protocol, handshake, busy_retries, max_busy_wait_ms) do
+      case attempt_handshake(
+             pid,
+             protocol,
+             handshake,
+             busy_retries,
+             busy_retries,
+             max_busy_wait_ms,
+             on_event
+           ) do
         :ok ->
           {:ok, pid}
 
@@ -61,7 +70,15 @@ defmodule Huismus.Matter.Session do
   defp start_link(address, port, opts),
     do: GenServer.start_link(__MODULE__, {address, port, opts})
 
-  defp attempt_handshake(pid, protocol, handshake, retries_left, max_busy_wait_ms) do
+  defp attempt_handshake(
+         pid,
+         protocol,
+         handshake,
+         retries_left,
+         max_retries,
+         max_busy_wait_ms,
+         on_event
+       ) do
     {:send, opcode, payload, state} = protocol.initiate(handshake)
     exchange_id = Channel.new_exchange_id()
 
@@ -71,9 +88,23 @@ defmodule Huismus.Matter.Session do
 
       {:busy, wait_ms} when retries_left > 0 ->
         wait_ms = min(wait_ms, max_busy_wait_ms)
+        attempt = max_retries - retries_left + 1
         Logger.info("Matter #{inspect(protocol)} peer busy; retrying in #{wait_ms}ms")
+
+        if is_function(on_event, 1),
+          do: on_event.({:busy_retry, protocol, wait_ms, attempt, max_retries})
+
         if wait_ms > 0, do: Process.sleep(wait_ms)
-        attempt_handshake(pid, protocol, handshake, retries_left - 1, max_busy_wait_ms)
+
+        attempt_handshake(
+          pid,
+          protocol,
+          handshake,
+          retries_left - 1,
+          max_retries,
+          max_busy_wait_ms,
+          on_event
+        )
 
       {:busy, _wait_ms} ->
         {:error, {:status_report, :busy}}

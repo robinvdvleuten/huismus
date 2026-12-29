@@ -18,7 +18,7 @@ defmodule Huismus.Matter.Sensors do
 
   require Logger
 
-  alias Huismus.Home
+  alias Huismus.{Home, Matter}
   alias Huismus.Matter.{CASE, Device, Discovery, Fabric, Interaction, Session}
 
   @min_interval 1
@@ -129,6 +129,7 @@ defmodule Huismus.Matter.Sensors do
 
     # After a crash Home still has this node's devices as the last process left them.
     update_registry(state, fallback_uid, [])
+    Matter.update_node_status(entry, node.node_id, %{status: :connecting, last_error: nil})
     mark_unavailable(state)
 
     {:ok, state, {:continue, :connect}}
@@ -170,6 +171,19 @@ defmodule Huismus.Matter.Sensors do
 
   def handle_info({:quiet, id}, %{quiet_timer: {id, _timer}} = state) do
     Logger.warning("Matter device went quiet, connecting again")
+
+    Matter.record_event(
+      state.entry,
+      :warning,
+      {:node, state.node.node_id},
+      "Device went quiet, reconnecting"
+    )
+
+    Matter.update_node_status(state.entry, state.node.node_id, %{
+      status: :unreachable,
+      last_error: :quiet
+    })
+
     if state.session, do: Session.close(state.session)
     mark_unavailable(state)
     {:noreply, connect(%{state | session: nil, partial: {nil, %{}}})}
@@ -224,6 +238,10 @@ defmodule Huismus.Matter.Sensors do
     if report.more? do
       watch(%{state | partial: {id, report.values}})
     else
+      Matter.update_node_status(state.entry, state.node.node_id, %{
+        last_report_at: DateTime.utc_now()
+      })
+
       state = %{state | partial: {nil, %{}}} |> put_values(report.values, true) |> watch()
       state
     end
@@ -233,30 +251,92 @@ defmodule Huismus.Matter.Sensors do
     fabric = state.fabric
     node_id = state.node.node_id
 
-    with {:ok, address, port} <- Discovery.operational(fabric, node_id),
-         {:ok, session} <- CASE.establish(address, port, fabric, node_id),
-         {:ok, values, subscription} <- prime_and_subscribe(session) do
-      Logger.info("subscribed to Matter node #{node_id}")
-      :ok = Session.set_handler(session, self())
+    case Discovery.operational(fabric, node_id) do
+      {:ok, address, port} ->
+        peer = Matter.format_peer(address, port)
 
-      %{
-        state
-        | session: session,
-          subscription_id: subscription.subscription_id,
-          max_interval: subscription.max_interval,
-          retry_ms: @first_retry_ms
-      }
-      |> put_values(values, false)
-      |> available()
-      |> watch()
-    else
+        case_opts = [
+          on_event: fn
+            {:busy_retry, CASE, wait_ms, attempt, max} ->
+              Matter.record_event(
+                state.entry,
+                :warning,
+                {:node, node_id},
+                "CASE peer busy, retrying in #{wait_ms} ms (#{attempt}/#{max})",
+                peer
+              )
+
+            _other ->
+              :ok
+          end
+        ]
+
+        with {:ok, session} <- CASE.establish(address, port, fabric, node_id, case_opts),
+             {:ok, values, subscription} <- prime_and_subscribe(session) do
+          Logger.info("subscribed to Matter node #{node_id}")
+          :ok = Session.set_handler(session, self())
+          now = DateTime.utc_now()
+
+          Matter.update_node_status(state.entry, node_id, %{
+            status: :connected,
+            connected_at: now,
+            last_report_at: now,
+            last_error: nil,
+            peer: peer
+          })
+
+          Matter.record_event(
+            state.entry,
+            :info,
+            {:node, node_id},
+            "Subscribed (max interval #{subscription.max_interval} s)",
+            peer
+          )
+
+          %{
+            state
+            | session: session,
+              subscription_id: subscription.subscription_id,
+              max_interval: subscription.max_interval,
+              retry_ms: @first_retry_ms
+          }
+          |> put_values(values, false)
+          |> available()
+          |> watch()
+        else
+          {:error, reason} ->
+            connect_failed(state, reason, peer)
+        end
+
       {:error, reason} ->
-        Logger.warning("could not subscribe to Matter device: #{inspect(reason)}")
-        mark_unavailable(state)
-        Process.send_after(self(), :connect, state.retry_ms)
-        %{state | retry_ms: min(state.retry_ms * 2, @max_retry_ms)}
+        connect_failed(state, reason, nil)
     end
   end
+
+  defp connect_failed(state, reason, peer) do
+    Logger.warning("could not subscribe to Matter device: #{inspect(reason)}")
+
+    Matter.update_node_status(state.entry, state.node.node_id, %{
+      status: :unreachable,
+      last_error: reason,
+      peer: peer
+    })
+
+    Matter.record_event(
+      state.entry,
+      :error,
+      {:node, state.node.node_id},
+      "Could not subscribe: #{format_reason(reason)}",
+      peer
+    )
+
+    mark_unavailable(state)
+    Process.send_after(self(), :connect, state.retry_ms)
+    %{state | retry_ms: min(state.retry_ms * 2, @max_retry_ms)}
+  end
+
+  defp format_reason({:status_report, status}), do: "status_report #{inspect(status)}"
+  defp format_reason(reason), do: inspect(reason)
 
   defp prime_and_subscribe(session) do
     with {:ok, static} <- Interaction.read(session, Device.static_paths()),

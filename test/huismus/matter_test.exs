@@ -25,7 +25,8 @@ defmodule Huismus.MatterTest do
     {:ok, view, _html} = live(conn, ~p"/")
 
     matter |> form("#pair-form", setup_code: code) |> render_submit()
-    assert render_async(matter, 10_000) =~ "Paired. Its devices are under Devices."
+    assert render_async(matter, 10_000) =~ "Paired."
+    assert has_element?(matter, "#matter-nodes")
     assert [%{node_id: node_id}] = Matter.nodes()
 
     # A sensor outside a bridge: its measurements belong to the node.
@@ -172,8 +173,9 @@ defmodule Huismus.MatterTest do
 
   test "refuses a setup code that is not valid", %{conn: conn} do
     {:ok, view, _html} = live_isolated(conn, HuismusWeb.MatterLive)
-    view |> form("#pair-form", setup_code: "1234-567-8901") |> render_submit()
-    assert render_async(view, 1_000) =~ "not a valid 11-digit setup code"
+    html = view |> form("#pair-form", setup_code: "1234-567-8901") |> render_submit()
+    assert html =~ "not a valid 11-digit setup code"
+    refute has_element?(view, "#matter-pairing-status")
     assert Matter.nodes() == []
   end
 

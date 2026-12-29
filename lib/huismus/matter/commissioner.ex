@@ -36,10 +36,29 @@ defmodule Huismus.Matter.Commissioner do
   # checked; the setup code already shows this is the device the user means.
   # shortcut: no regulatory configuration, which only matters for devices that
   # still need a Wi-Fi or Thread network.
-  def commission(address, port, passcode, %Fabric{} = fabric) do
-    with {:ok, session} <- PASE.establish(address, port, passcode),
+  def commission(address, port, passcode, %Fabric{} = fabric, opts \\ []) do
+    on_progress = Keyword.get(opts, :on_progress, fn _ -> :ok end)
+
+    session_opts = [
+      on_event: fn
+        {:busy_retry, MatterEx.PASE, wait_ms, attempt, max} ->
+          on_progress.({:busy_retry, :pase, wait_ms, attempt, max})
+
+        {:busy_retry, CASE, wait_ms, attempt, max} ->
+          on_progress.({:busy_retry, :case, wait_ms, attempt, max})
+
+        _other ->
+          :ok
+      end
+    ]
+
+    on_progress.({:step, :pase})
+
+    with {:ok, session} <- PASE.establish(address, port, passcode, session_opts),
+         _ = on_progress.({:step, :commission}),
          {:ok, device} <- close_after(session, &add_to_fabric(&1, fabric)),
-         {:ok, session} <- CASE.establish(address, port, fabric, device.node_id),
+         _ = on_progress.({:step, :verify}),
+         {:ok, session} <- CASE.establish(address, port, fabric, device.node_id, session_opts),
          :ok <- close_after(session, &complete/1) do
       {:ok, device}
     end
