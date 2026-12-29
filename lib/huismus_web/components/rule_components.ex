@@ -224,7 +224,6 @@ defmodule HuismusWeb.RuleComponents do
         do: of
   end
 
-  # What always decides on `device` before the line `by` can, or nil.
   defp same_before(device, by, rules) do
     by_number = Enum.sort_by(rules, fn {_id, item} -> item.number end)
     turns = Engine.turns(for({id, %{on: true, rule: rule}} <- by_number, do: {id, rule}), device)
@@ -334,7 +333,11 @@ defmodule HuismusWeb.RuleComponents do
   end
 
   defp condition_text({:between, from, to}, _capabilities),
-    do: gettext("It is between %{from} and %{to}", from: clock(from), to: clock(to))
+    do:
+      gettext("It is between %{from} and %{to}",
+        from: Clock.format_time(from),
+        to: Clock.format_time(to)
+      )
 
   defp condition_text({:lasts, minutes, condition}, capabilities) do
     ngettext(
@@ -380,7 +383,7 @@ defmodule HuismusWeb.RuleComponents do
   defp now_text(condition, world, capabilities) do
     case Rule.reads(condition) do
       [] ->
-        gettext("now: %{value}", value: clock(world.time))
+        gettext("now: %{value}", value: Clock.format_time(world.time))
 
       reads ->
         gettext("now: %{value}",
@@ -391,6 +394,4 @@ defmodule HuismusWeb.RuleComponents do
 
   defp read_text(value, capability) when value == nil or capability == nil, do: gettext("unknown")
   defp read_text(value, capability), do: Capability.words(capability.kind, value)
-
-  defp clock(time), do: Calendar.strftime(time, "%H:%M")
 end

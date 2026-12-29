@@ -34,34 +34,21 @@ defmodule Huismus.Home do
     GenServer.start_link(__MODULE__, %{name: name, topic: topic}, gen_opts)
   end
 
-  def subscribe, do: subscribe_all(__MODULE__)
+  def subscribe do
+    %{topic: topic} = tables!(__MODULE__)
+    Phoenix.PubSub.subscribe(Huismus.PubSub, topic)
+  end
 
   @doc "Subscribes to events for a single device (and area changes)."
   def subscribe(device_id, home \\ __MODULE__) do
     %{topic: topic} = tables!(home)
-    Phoenix.PubSub.subscribe(Huismus.PubSub, "#{topic}:device:#{device_id}")
-    Phoenix.PubSub.subscribe(Huismus.PubSub, "#{topic}:areas")
-  end
-
-  @doc "Subscribes to all events from `home`."
-  def subscribe_all(home \\ __MODULE__) do
-    %{topic: topic} = tables!(home)
-    Phoenix.PubSub.subscribe(Huismus.PubSub, topic)
+    Phoenix.PubSub.subscribe(Huismus.PubSub, device_topic(topic, device_id))
+    Phoenix.PubSub.subscribe(Huismus.PubSub, areas_topic(topic))
   end
 
   @doc "Registers an integration entry and its manifest kinds with the core."
   def register_entry(entry, module, home \\ __MODULE__),
     do: GenServer.call(home, {:register_entry, entry, module})
-
-  @doc "Unregisters an integration entry from the core."
-  def unregister_entry(entry, home \\ __MODULE__),
-    do: GenServer.call(home, {:unregister_entry, entry})
-
-  @doc "Registered integration entries as `%{entry_id => %{module: module, manifest: manifest}}`."
-  def entries(home \\ __MODULE__) do
-    %{entries: table} = tables!(home)
-    Map.new(:ets.tab2list(table))
-  end
 
   @doc """
   Announces a device of `entry`, or replaces its description:
@@ -154,14 +141,8 @@ defmodule Huismus.Home do
     %{entries: table} = tables!(home)
 
     case :ets.lookup(table, entry) do
-      [{^entry, %{module: module}}] ->
-        {:ok, module}
-
-      [] ->
-        case Huismus.Integration.get(entry) do
-          nil -> {:error, :unavailable}
-          module -> {:ok, module}
-        end
+      [{^entry, %{module: module}}] -> {:ok, module}
+      [] -> {:error, :unavailable}
     end
   end
 
@@ -304,19 +285,8 @@ defmodule Huismus.Home do
 
   @impl true
   def handle_call({:register_entry, entry, module}, _from, state) do
-    manifest = module.manifest()
-    kinds = Map.new(manifest.kinds, &{&1.id, Kind.normalize(&1)})
-
-    :ets.insert(
-      state.tables.entries,
-      {entry, %{module: module, manifest: manifest, kinds: kinds}}
-    )
-
-    {:reply, :ok, state}
-  end
-
-  def handle_call({:unregister_entry, entry}, _from, state) do
-    :ets.delete(state.tables.entries, entry)
+    kinds = Map.new(module.manifest().kinds, &{&1.id, Kind.normalize(&1)})
+    :ets.insert(state.tables.entries, {entry, %{module: module, kinds: kinds}})
     {:reply, :ok, state}
   end
 
@@ -357,7 +327,7 @@ defmodule Huismus.Home do
   end
 
   def handle_call({:report, entry, uid, values, measured_at}, _from, state) do
-    with {:ok, device} <- fetch(state.tables, entry, uid) do
+    with {:ok, device} <- fetch(state.tables, entry, uid, :report) do
       for {key, value} <- values, do: put_value(state.tables, device, key, value, measured_at)
     end
 
@@ -365,7 +335,7 @@ defmodule Huismus.Home do
   end
 
   def handle_call({:available, entry, uid, available?}, _from, state) do
-    with {:ok, device} <- fetch(state.tables, entry, uid),
+    with {:ok, device} <- fetch(state.tables, entry, uid, :available),
          do: set_available(state.tables, device, available?)
 
     {:reply, :ok, state}
@@ -478,8 +448,6 @@ defmodule Huismus.Home do
     end
   end
 
-  # What the database knows about a device that is announced for the first
-  # time since the start.
   defp load(tables, entry, uid) do
     saved =
       Repo.get_by(Device, entry: entry, uid: uid) ||
@@ -501,10 +469,10 @@ defmodule Huismus.Home do
 
   defp put_device(tables, device), do: :ets.insert(tables.devices, {device.id, device})
 
-  defp fetch(tables, entry, uid) do
+  defp fetch(tables, entry, uid, action) do
     case lookup(tables, lookup_id(tables, entry, uid)) do
       nil ->
-        Logger.warning("#{entry} reported for #{inspect(uid)}, which it never announced")
+        Logger.warning("#{entry} sent #{action} for #{inspect(uid)}, which it never announced")
         :error
 
       device ->
@@ -520,10 +488,9 @@ defmodule Huismus.Home do
     event = {:availability_changed, %{device_id: device.id, available: available?, at: at}}
     broadcast_device(tables, device.id, event)
 
-    # Notify per-device subscribers of devices reached through this hub.
     for {_id, %{entry: entry, via: via, id: child_id}} <- :ets.tab2list(tables.devices),
         entry == device.entry and via == device.uid do
-      Phoenix.PubSub.broadcast(Huismus.PubSub, "#{tables.topic}:device:#{child_id}", event)
+      Phoenix.PubSub.broadcast(Huismus.PubSub, device_topic(tables.topic, child_id), event)
     end
 
     :ok
@@ -591,11 +558,14 @@ defmodule Huismus.Home do
 
   defp broadcast_device(tables, device_id, message) do
     Phoenix.PubSub.broadcast(Huismus.PubSub, tables.topic, message)
-    Phoenix.PubSub.broadcast(Huismus.PubSub, "#{tables.topic}:device:#{device_id}", message)
+    Phoenix.PubSub.broadcast(Huismus.PubSub, device_topic(tables.topic, device_id), message)
   end
 
   defp broadcast_areas(tables) do
     Phoenix.PubSub.broadcast(Huismus.PubSub, tables.topic, :areas_changed)
-    Phoenix.PubSub.broadcast(Huismus.PubSub, "#{tables.topic}:areas", :areas_changed)
+    Phoenix.PubSub.broadcast(Huismus.PubSub, areas_topic(tables.topic), :areas_changed)
   end
+
+  defp device_topic(topic, device_id), do: "#{topic}:device:#{device_id}"
+  defp areas_topic(topic), do: "#{topic}:areas"
 end

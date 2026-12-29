@@ -155,18 +155,8 @@ defmodule Huismus.Matter.Interaction do
     end
   end
 
-  defp collect_read(session, exchange_id, %{opcode: :status_response} = reply, _values) do
-    :ok = Session.acknowledge(session, exchange_id)
-
-    case IM.decode(:status_response, reply.payload) do
-      {:ok, %IM.StatusResponse{status: status}} ->
-        {:error, {:status, status}}
-
-      error ->
-        Logger.warning("Matter read status_response failed to decode: #{inspect(error)}")
-        {:error, :unexpected_response}
-    end
-  end
+  defp collect_read(session, exchange_id, %{opcode: :status_response} = reply, _values),
+    do: decode_status_response(session, exchange_id, reply, "read")
 
   defp collect_read(session, exchange_id, reply, _values) do
     :ok = Session.acknowledge(session, exchange_id)
@@ -200,18 +190,8 @@ defmodule Huismus.Matter.Interaction do
     end
   end
 
-  defp collect(session, exchange_id, %{opcode: :status_response} = reply, _values) do
-    :ok = Session.acknowledge(session, exchange_id)
-
-    case IM.decode(:status_response, reply.payload) do
-      {:ok, %IM.StatusResponse{status: status}} ->
-        {:error, {:status, status}}
-
-      error ->
-        Logger.warning("Matter subscribe status_response failed to decode: #{inspect(error)}")
-        {:error, :unexpected_response}
-    end
-  end
+  defp collect(session, exchange_id, %{opcode: :status_response} = reply, _values),
+    do: decode_status_response(session, exchange_id, reply, "subscribe")
 
   defp collect(session, exchange_id, reply, _values) do
     :ok = Session.acknowledge(session, exchange_id)
@@ -221,6 +201,19 @@ defmodule Huismus.Matter.Interaction do
     )
 
     {:error, :unexpected_response}
+  end
+
+  defp decode_status_response(session, exchange_id, reply, phase) do
+    :ok = Session.acknowledge(session, exchange_id)
+
+    case IM.decode(:status_response, reply.payload) do
+      {:ok, %IM.StatusResponse{status: status}} ->
+        {:error, {:status, status}}
+
+      error ->
+        Logger.warning("Matter #{phase} status_response failed to decode: #{inspect(error)}")
+        {:error, :unexpected_response}
+    end
   end
 
   defp ok, do: IM.encode(%IM.StatusResponse{status: 0})

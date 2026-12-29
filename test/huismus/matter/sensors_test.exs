@@ -132,7 +132,6 @@ defmodule Huismus.Matter.SensorsTest do
     report(hub, 1, subscription_id, rest)
     assert_receive {:udp, _socket, _address, _port, _answer}
     assert :sys.get_state(sensors).values[parts] == [1, 2, 3]
-    assert Process.alive?(sensors)
   end
 
   test "waits for an answer to every attempt of a command", %{hub: hub, id: id} do

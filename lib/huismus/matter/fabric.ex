@@ -11,8 +11,6 @@ defmodule Huismus.Matter.Fabric do
 
   alias Huismus.Matter.{Certificate, Storage}
 
-  @key "huismus/fabric"
-
   # Keeps the keys out of logs and crash reports.
   @derive {Inspect, except: [:root_private_key, :private_key, :ipk]}
   defstruct [
@@ -25,7 +23,6 @@ defmodule Huismus.Matter.Fabric do
     :node_id,
     :private_key,
     :noc,
-    # Commissioned nodes in this fabric: %{node_id => %{node_id: id, fabric_index: index}}.
     nodes: %{}
   ]
 
@@ -84,6 +81,19 @@ defmodule Huismus.Matter.Fabric do
   def nodes(%__MODULE__{nodes: nodes}),
     do: nodes |> Map.values() |> Enum.sort_by(& &1.node_id)
 
+  @doc "Returns the commissioned node entry for `node_id`, or `nil`."
+  def node(%__MODULE__{nodes: nodes}, node_id), do: Map.get(nodes, node_id)
+
+  @doc "Whether `node_id` is commissioned on `fabric`."
+  def has_node?(%__MODULE__{nodes: nodes}, node_id), do: Map.has_key?(nodes, node_id)
+
+  @doc "Whether `fabric` has no commissioned nodes."
+  def empty?(%__MODULE__{nodes: nodes}), do: nodes == %{}
+
+  @doc "Fallback device UID for `node_id` before its BasicInformation UniqueID is read."
+  def fallback_uid(%__MODULE__{} = fabric, node_id),
+    do: Base.encode16(compressed_id(fabric)) <> "-#{node_id}"
+
   @doc "A random operational node id for a device joining the fabric."
   def new_node_id, do: random_id(@max_node_id)
 
@@ -117,7 +127,7 @@ defmodule Huismus.Matter.Fabric do
     do: MatterEx.Crypto.KDF.hkdf(compressed_id(fabric), fabric.ipk, "GroupKey v1.0", 16)
 
   @doc "Reads Huismus's fabric from the database, or makes it when there is none."
-  def load_or_create(key \\ @key) do
+  def load_or_create(key \\ Storage.fabric_key()) do
     case Storage.get(key) do
       {:ok, binary} ->
         decode(binary)
@@ -129,7 +139,8 @@ defmodule Huismus.Matter.Fabric do
   end
 
   @doc "Writes the fabric to the database, in place of the one there."
-  def save(%__MODULE__{} = fabric, key \\ @key), do: Storage.put(key, encode(fabric))
+  def save(%__MODULE__{} = fabric, key \\ Storage.fabric_key()),
+    do: Storage.put(key, encode(fabric))
 
   @doc "Encodes `fabric` as versioned JSON."
   def encode(%__MODULE__{} = fabric) do

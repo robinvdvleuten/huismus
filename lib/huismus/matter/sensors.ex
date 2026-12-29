@@ -48,8 +48,16 @@ defmodule Huismus.Matter.Sensors do
     end
   end
 
+  @doc "Finds the subscription PID under `entry` that owns device `uid`, or `nil`."
+  def find_by_uid(entry, uid) do
+    Registry.select(Huismus.Matter.Registry, [
+      {{{entry, :_}, :"$1", :"$2"}, [], [{{:"$1", :"$2"}}]}
+    ])
+    |> Enum.find_value(fn {pid, %{uids: uids}} -> if uid in uids, do: pid end)
+  end
+
   def child_spec(opts) do
-    entry = Keyword.get(opts, :entry, "matter")
+    entry = Keyword.get(opts, :entry, Matter.default_entry())
     %{node_id: node_id} = Keyword.fetch!(opts, :node)
 
     %{
@@ -65,20 +73,10 @@ defmodule Huismus.Matter.Sensors do
   and optional `:name` (defaults to `via(entry, node.node_id)`).
   """
   def start_link(opts) do
-    entry = Keyword.get(opts, :entry, "matter")
+    entry = Keyword.get(opts, :entry, Matter.default_entry())
     %{node_id: node_id} = Keyword.fetch!(opts, :node)
     name = Keyword.get(opts, :name, via(entry, node_id))
     GenServer.start_link(__MODULE__, opts, name: name)
-  end
-
-  @doc "Returns the node's current uid (either its reported UniqueID or fallback)."
-  def node_uid(server), do: GenServer.call(server, :node_uid)
-
-  @doc "Returns whether this subscription owns `uid` (the node or a bridged device behind it)."
-  def owns?(server, uid) do
-    GenServer.call(server, {:owns?, uid})
-  catch
-    :exit, _ -> false
   end
 
   @doc """
@@ -110,9 +108,9 @@ defmodule Huismus.Matter.Sensors do
 
     fabric = Keyword.fetch!(opts, :fabric)
     node = Keyword.fetch!(opts, :node)
-    entry = Keyword.get(opts, :entry, "matter")
+    entry = Keyword.get(opts, :entry, Matter.default_entry())
     home = Keyword.get(opts, :home, Home)
-    fallback_uid = Base.encode16(Fabric.compressed_id(fabric)) <> "-#{node.node_id}"
+    fallback_uid = Fabric.fallback_uid(fabric, node.node_id)
 
     state = %{
       fabric: fabric,
@@ -146,12 +144,6 @@ defmodule Huismus.Matter.Sensors do
   def handle_continue(:connect, state), do: {:noreply, connect(state)}
 
   @impl true
-  def handle_call(:node_uid, _from, state),
-    do: {:reply, current_node_uid(state), state}
-
-  def handle_call({:owns?, uid}, _from, state),
-    do: {:reply, Map.has_key?(state.announced, uid), state}
-
   def handle_call({:prepare_command, _uid, _key, _value}, _from, %{session: nil} = state),
     do: {:reply, {:error, :unavailable}, state}
 
@@ -321,7 +313,14 @@ defmodule Huismus.Matter.Sensors do
 
         state
 
-      {:error, _reason} ->
+      {:error, reason} ->
+        Matter.record_event(
+          state.entry,
+          :warning,
+          {:node, state.node.node_id},
+          "Subscription report error: #{Matter.format_reason(reason)}"
+        )
+
         answer(state.session, message, nil)
         state
     end
@@ -421,7 +420,7 @@ defmodule Huismus.Matter.Sensors do
       state.entry,
       :error,
       {:node, state.node.node_id},
-      "Could not subscribe: #{format_reason(reason)}",
+      "Could not subscribe: #{Matter.format_reason(reason)}",
       peer
     )
 
@@ -461,9 +460,6 @@ defmodule Huismus.Matter.Sensors do
     %{state | quiet_timer: nil}
   end
 
-  defp format_reason({:status_report, status}), do: "status_report #{inspect(status)}"
-  defp format_reason(reason), do: inspect(reason)
-
   defp prime_and_subscribe(session) do
     with {:ok, static} <- Interaction.read(session, Device.static_paths()),
          {:ok, dynamic, subscription} <-
@@ -494,7 +490,7 @@ defmodule Huismus.Matter.Sensors do
     # Register owned UIDs before announcing so commands arriving immediately
     # after `{:device_updated, id}` can route to this process.
     update_registry(state, node_uid, Enum.map(devices, & &1.uid))
-    GenServer.cast(Huismus.Matter.via(state.entry), {:node_uid, state.node.node_id, node_uid})
+    Matter.register_node_uid(state.entry, state.node.node_id, node_uid)
 
     announced =
       Map.new(devices, fn device ->
@@ -522,8 +518,14 @@ defmodule Huismus.Matter.Sensors do
       parent = self()
 
       spawn(fn ->
-        with {:ok, static} <- Interaction.read(session, Device.static_paths()) do
-          send(parent, {:static_values, session, static})
+        case Interaction.read(session, Device.static_paths()) do
+          {:ok, static} ->
+            send(parent, {:static_values, session, static})
+
+          {:error, reason} ->
+            Logger.warning(
+              "Matter static attribute refresh failed for node #{state.node.node_id}: #{Matter.format_reason(reason)}"
+            )
         end
       end)
     end

@@ -20,10 +20,20 @@ defmodule Huismus.Matter do
   @sensors_supervisor Huismus.Matter.SensorsSupervisor
   @max_events 20
 
+  @default_node_status %{
+    status: :connecting,
+    connected_at: nil,
+    last_report_at: nil,
+    last_error: nil,
+    peer: nil
+  }
+
+  def default_entry, do: @default_entry
+  def default_node_status, do: @default_node_status
+
   @doc "Starts the controller, its node registry, and its per-node subscription supervisor."
   @impl Huismus.Integration
-  def child_spec(opts) do
-    opts = if is_list(opts), do: opts, else: []
+  def child_spec(opts \\ []) do
     entry = Keyword.get(opts, :entry, @default_entry)
 
     children = [
@@ -40,7 +50,6 @@ defmodule Huismus.Matter do
   end
 
   def start_link(opts \\ []) do
-    opts = if is_list(opts), do: opts, else: []
     entry = Keyword.get(opts, :entry, @default_entry)
     GenServer.start_link(__MODULE__, opts, name: via(entry))
   end
@@ -49,13 +58,16 @@ defmodule Huismus.Matter do
   def via(entry \\ @default_entry), do: Integration.via(__MODULE__, entry)
 
   @impl Huismus.Integration
+  def configured?, do: true
+
+  @impl Huismus.Integration
   def manifest,
-    do: %{id: @default_entry, name: "Matter", contract: 1, kinds: []}
+    do: %{id: @default_entry, name: "Matter", kinds: []}
 
   @impl Huismus.Integration
   def command(entry \\ @default_entry, uid, values)
       when is_map(values) and map_size(values) > 0 do
-    case find_sensors(entry, uid) do
+    case Sensors.find_by_uid(entry, uid) do
       nil ->
         {:error, :unavailable}
 
@@ -89,6 +101,15 @@ defmodule Huismus.Matter do
     GenServer.cast(via(entry), {:node_status, node_id, update})
   end
 
+  @doc "Records the announced UID for `node_id` on `entry`."
+  def register_node_uid(entry \\ @default_entry, node_id, uid) when is_binary(uid) do
+    GenServer.cast(via(entry), {:node_uid, node_id, uid})
+  end
+
+  @doc "Formats a Matter error reason for diagnostic logs and events."
+  def format_reason({:status_report, status}), do: "status_report #{inspect(status)}"
+  def format_reason(reason), do: inspect(reason)
+
   @doc "Formats an IP tuple and port for diagnostic display."
   def format_peer(address, port) do
     ip = address |> :inet.ntoa() |> to_string()
@@ -115,14 +136,6 @@ defmodule Huismus.Matter do
       record_event(entry, :info, :pairing, "Paired node ##{format_node_id(node.node_id)}")
       :ok
     else
-      {:error, :not_found} = error ->
-        Logger.warning("pairing failed: #{inspect(error)}")
-        error
-
-      {:error, :invalid_setup_code} = error ->
-        Logger.warning("pairing failed: #{inspect(error)}")
-        error
-
       error ->
         Logger.warning("pairing failed: #{inspect(error)}")
         error
@@ -201,9 +214,6 @@ defmodule Huismus.Matter do
 
   defp format_node_id(node_id), do: Integer.to_string(node_id, 16)
 
-  defp format_reason({:status_report, status}), do: "status_report #{inspect(status)}"
-  defp format_reason(reason), do: inspect(reason)
-
   # A device that is not saved would keep a controller that does not know it.
   defp keep(entry, fabric, node) do
     with {:error, reason} = error <- GenServer.call(via(entry), {:paired, node}) do
@@ -233,7 +243,7 @@ defmodule Huismus.Matter do
   def unpair(node_id, entry \\ @default_entry) do
     fabric = fabric(entry)
 
-    with %{} = node <- Map.get(fabric.nodes, node_id) || {:error, :not_paired},
+    with %{} = node <- Fabric.node(fabric, node_id) || {:error, :not_paired},
          :ok <- remove(fabric, node),
          :ok <- GenServer.call(via(entry), {:unpaired, node_id}) do
       record_event(entry, :info, {:node, node_id}, "Unpaired node")
@@ -252,7 +262,7 @@ defmodule Huismus.Matter do
   def forget(node_id, entry \\ @default_entry) do
     fabric = fabric(entry)
 
-    if Map.has_key?(fabric.nodes, node_id),
+    if Fabric.has_node?(fabric, node_id),
       do: GenServer.call(via(entry), {:unpaired, node_id}),
       else: {:error, :not_paired}
   end
@@ -262,13 +272,6 @@ defmodule Huismus.Matter do
     do: Phoenix.PubSub.subscribe(Huismus.PubSub, "matter:#{entry}")
 
   defp fabric(entry), do: GenServer.call(via(entry), :fabric)
-
-  defp find_sensors(entry, uid) do
-    Registry.select(Huismus.Matter.Registry, [
-      {{{entry, :_}, :"$1", :"$2"}, [], [{{:"$1", :"$2"}}]}
-    ])
-    |> Enum.find_value(fn {pid, %{uids: uids}} -> if uid in uids, do: pid end)
-  end
 
   @impl true
   def init(opts) do
@@ -300,15 +303,7 @@ defmodule Huismus.Matter do
   end
 
   def handle_cast({:node_status, node_id, update}, state) do
-    current =
-      Map.get(state.node_statuses, node_id, %{
-        status: :connecting,
-        connected_at: nil,
-        last_report_at: nil,
-        last_error: nil,
-        peer: nil
-      })
-
+    current = Map.get(state.node_statuses, node_id, @default_node_status)
     state = put_in(state.node_statuses[node_id], Map.merge(current, update))
     broadcast(state.entry, :matter_status_changed)
     {:noreply, state}
@@ -339,15 +334,7 @@ defmodule Huismus.Matter do
   def handle_call(:node_statuses, _from, state) do
     statuses =
       Map.new(Fabric.nodes(state.fabric), fn %{node_id: node_id} ->
-        status =
-          Map.get(state.node_statuses, node_id, %{
-            status: :connecting,
-            connected_at: nil,
-            last_report_at: nil,
-            last_error: nil,
-            peer: nil
-          })
-
+        status = Map.get(state.node_statuses, node_id, @default_node_status)
         {node_id, Map.put(status, :node_uid, Map.get(state.node_uids, node_id))}
       end)
 
@@ -399,7 +386,7 @@ defmodule Huismus.Matter do
   end
 
   defp stop_sensors(state, node_id, fabric) do
-    fallback_uid = Base.encode16(Fabric.compressed_id(state.fabric)) <> "-#{node_id}"
+    fallback_uid = Fabric.fallback_uid(state.fabric, node_id)
 
     node_uid =
       case Sensors.lookup(state.entry, node_id) do
@@ -411,7 +398,7 @@ defmodule Huismus.Matter do
           Map.get(state.node_uids, node_id) || uid || fallback_uid
       end
 
-    if fabric.nodes == %{} do
+    if Fabric.empty?(fabric) do
       Home.remove_entry(state.entry, state.home)
     else
       Home.remove_device(state.entry, node_uid, state.home)

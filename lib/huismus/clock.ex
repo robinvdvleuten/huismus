@@ -7,6 +7,8 @@ defmodule Huismus.Clock do
   without relying on the host OS's `TZ` setting.
   """
 
+  require Logger
+
   @default_time_zone "Europe/Amsterdam"
 
   @doc "The configured IANA time zone."
@@ -15,12 +17,19 @@ defmodule Huismus.Clock do
   @doc "Shifts a UTC `DateTime` into `time_zone`."
   def to_local(%DateTime{} = datetime, tz \\ time_zone()) do
     case DateTime.shift_zone(datetime, tz) do
-      {:ok, shifted} -> shifted
-      {:error, _reason} -> DateTime.shift_zone!(datetime, @default_time_zone)
+      {:ok, shifted} ->
+        shifted
+
+      {:error, reason} ->
+        Logger.warning(
+          "invalid time zone #{inspect(tz)} (#{inspect(reason)}), falling back to #{@default_time_zone}"
+        )
+
+        DateTime.shift_zone!(datetime, @default_time_zone)
     end
   end
 
   @doc "The wall-clock `Time` of `datetime` in `time_zone`."
-  def local_time(%DateTime{} = datetime \\ DateTime.utc_now(), tz \\ time_zone()),
+  def local_time(%DateTime{} = datetime, tz \\ time_zone()),
     do: datetime |> to_local(tz) |> DateTime.to_time()
 end

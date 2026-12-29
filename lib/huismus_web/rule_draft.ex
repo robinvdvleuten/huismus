@@ -11,7 +11,7 @@ defmodule HuismusWeb.RuleDraft do
 
   import Ecto.Changeset
 
-  alias HuismusWeb.Capability
+  alias HuismusWeb.{Capability, Clock}
   alias HuismusWeb.RuleDraft.{Condition, Line, Setting}
 
   @primary_key false
@@ -298,7 +298,7 @@ defmodule HuismusWeb.RuleDraft do
     do: Map.put(from(condition, capabilities), :minutes, to_string(minutes))
 
   defp from({:between, from, to}, _capabilities),
-    do: %{of: "time", from: clock(from), to: clock(to)}
+    do: %{of: "time", from: Clock.format_time(from), to: Clock.format_time(to)}
 
   defp from({:is, of, value}, capabilities) do
     if capabilities[of],
@@ -322,8 +322,6 @@ defmodule HuismusWeb.RuleDraft do
       %{}
     end
   end
-
-  defp clock(time), do: Calendar.strftime(time, "%H:%M")
 
   defp input(of, value, capabilities) do
     if capability = capabilities[of],

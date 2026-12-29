@@ -11,6 +11,8 @@ defmodule Huismus.Matter.Discovery do
 
   import Bitwise
 
+  require Logger
+
   alias Huismus.Matter.Fabric
   alias MatterEx.MDNS.DNS
 
@@ -84,7 +86,6 @@ defmodule Huismus.Matter.Discovery do
   defp record(records, name, type),
     do: Enum.find(records, &(&1.type == type and named?(&1, name)))
 
-  # DNS names compare without case.
   defp named?(record, name), do: String.downcase(record.name) == String.downcase(name)
 
   defp query(name, types) do
@@ -137,8 +138,12 @@ defmodule Huismus.Matter.Discovery do
          {:ok, {_address, _port, data}} <- :gen_udp.recv(socket, 0, remaining) do
       records =
         case DNS.decode_message(data) do
-          {:ok, message} -> records ++ message.answers ++ message.additional
-          {:error, _reason} -> records
+          {:ok, message} ->
+            records ++ message.answers ++ message.additional
+
+          {:error, reason} ->
+            Logger.debug("Matter discovery ignored malformed mDNS packet: #{inspect(reason)}")
+            records
         end
 
       # Many devices can answer for a service (PTR), so wait for them all.

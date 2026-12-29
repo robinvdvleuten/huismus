@@ -30,9 +30,7 @@ defmodule Huismus.Application do
   defp home do
     Huismus.Home.ensure_instances_table()
 
-    integrations =
-      for {module, opts} <- Huismus.Integration.entries(),
-          do: Supervisor.child_spec({module, opts}, id: {module, opts[:entry]})
+    integrations = Huismus.Integration.entries()
 
     # The Matter bridge exposes bridgeable devices (e.g. fans) from Home to
     # external controllers like Apple Home; the tests start their own, off the network.

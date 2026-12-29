@@ -8,7 +8,7 @@ defmodule HuismusWeb.MatterLive do
   use HuismusWeb, :live_view
 
   alias Huismus.{Home, Matter}
-  alias Huismus.Matter.{Bridge, SetupCode}
+  alias Huismus.Matter.{Bridge, Session, SetupCode}
   alias HuismusWeb.Clock
 
   @steps [:discover, :pase, :commission, :verify]
@@ -48,7 +48,9 @@ defmodule HuismusWeb.MatterLive do
            pairing: %{status: :running, step: :discover, note: nil, peer: nil, error: nil}
          )
          |> start_async(:pair, fn ->
-           Matter.pair(code, "matter", on_progress: &send(parent, {:pair_progress, &1}))
+           Matter.pair(code, Matter.default_entry(),
+             on_progress: &send(parent, {:pair_progress, &1})
+           )
          end)}
 
       {:error, :invalid_setup_code} ->
@@ -69,13 +71,17 @@ defmodule HuismusWeb.MatterLive do
     do: {:noreply, assign(socket, pairing: nil)}
 
   def handle_event("unpair", %{"node" => node_id}, socket) do
-    node_id = String.to_integer(node_id)
-    {:noreply, unpair(socket, node_id, fn -> Matter.unpair(node_id) end)}
+    case Integer.parse(node_id) do
+      {id, ""} -> {:noreply, unpair(socket, id, fn -> Matter.unpair(id) end)}
+      _ -> {:noreply, socket}
+    end
   end
 
   def handle_event("forget", %{"node" => node_id}, socket) do
-    node_id = String.to_integer(node_id)
-    {:noreply, unpair(socket, node_id, fn -> Matter.forget(node_id) end)}
+    case Integer.parse(node_id) do
+      {id, ""} -> {:noreply, unpair(socket, id, fn -> Matter.forget(id) end)}
+      _ -> {:noreply, socket}
+    end
   end
 
   defp unpair(socket, node_id, fun) do
@@ -171,21 +177,19 @@ defmodule HuismusWeb.MatterLive do
   end
 
   defp devices_by_uid do
-    for device <- Home.devices(), device.entry == "matter", into: %{}, do: {device.uid, device}
+    entry = Matter.default_entry()
+    for device <- Home.devices(), device.entry == entry, into: %{}, do: {device.uid, device}
   end
 
   defp fail_pairing(socket, reason) do
-    pairing =
-      socket.assigns.pairing ||
-        %{status: :failed, step: :discover, note: nil, peer: nil, error: nil}
-
+    pairing = socket.assigns.pairing
     assign(socket, pairing: %{pairing | status: :failed, note: nil, error: reason})
   end
 
   defp bridge do
     with fabrics when is_integer(fabrics) <- Bridge.fabrics(),
          {:ok, code} <- Bridge.setup_code() do
-      %{fabrics: fabrics, code: String.replace(code, ~r/^(\d{4})(\d{3})(\d{4})$/, "\\1-\\2-\\3")}
+      %{fabrics: fabrics, code: SetupCode.format(code)}
     else
       _not_running -> nil
     end
@@ -200,15 +204,8 @@ defmodule HuismusWeb.MatterLive do
     end
   end
 
-  defp node_status(node_id, node_statuses) do
-    Map.get(node_statuses, node_id, %{
-      status: :connecting,
-      connected_at: nil,
-      last_report_at: nil,
-      last_error: nil,
-      peer: nil
-    })
-  end
+  defp node_status(node_id, node_statuses),
+    do: Map.get(node_statuses, node_id, Matter.default_node_status())
 
   defp status_badge_class(:connected), do: "badge-success"
   defp status_badge_class(:unreachable), do: "badge-error"
@@ -323,12 +320,12 @@ defmodule HuismusWeb.MatterLive do
      )}
   end
 
-  defp pair_error_copy({:refused, %{0 => 9}}, _step) do
+  defp pair_error_copy({:refused, :table_full}, _step) do
     {gettext("The device has no room for another controller."),
      gettext("Remove an unused app or controller in the device's own app, then try again.")}
   end
 
-  defp pair_error_copy({:refused, %{0 => 5}}, _step) do
+  defp pair_error_copy({:refused, :fabric_conflict}, _step) do
     {gettext("The device is already paired with Huismus."),
      gettext("Remove Huismus in the device's own app, then pair again.")}
   end
@@ -376,23 +373,8 @@ defmodule HuismusWeb.MatterLive do
   defp technical_phase(:commission), do: "Commissioning"
   defp technical_phase(:verify), do: "CASE"
 
-  defp technical_error({:status_report, :no_shared_trust_roots}),
-    do: "StatusReport: no_shared_trust_roots (0x0001)"
-
-  defp technical_error({:status_report, :invalid_parameter}),
-    do: "StatusReport: invalid_parameter (0x0002)"
-
-  defp technical_error({:status_report, :close_session}),
-    do: "StatusReport: close_session (0x0003)"
-
-  defp technical_error({:status_report, :busy}),
-    do: "StatusReport: busy (0x0004)"
-
-  defp technical_error({:status_report, :session_not_found}),
-    do: "StatusReport: session_not_found (0x0005)"
-
-  defp technical_error({:status_report, other}),
-    do: "StatusReport: #{inspect(other)}"
+  defp technical_error({:status_report, status}),
+    do: Session.format_status_report(status)
 
   defp technical_error({:unexpected_message, opcode}),
     do: "unexpected_message (#{inspect(opcode)})"

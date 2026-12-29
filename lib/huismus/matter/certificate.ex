@@ -10,6 +10,8 @@ defmodule Huismus.Matter.Certificate do
 
   import Bitwise
 
+  require Logger
+
   alias MatterEx.Crypto.Certificate, as: Crypto
   alias MatterEx.TLV
 
@@ -115,7 +117,9 @@ defmodule Huismus.Matter.Certificate do
 
     {:ok, cert, signature}
   rescue
-    _ -> {:error, :invalid_certificate}
+    error ->
+      Logger.warning("Matter certificate TLV decode failed: #{Exception.message(error)}")
+      {:error, :invalid_certificate}
   end
 
   @doc """

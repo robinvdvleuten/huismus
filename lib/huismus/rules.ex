@@ -14,7 +14,7 @@ defmodule Huismus.Rules do
   require Logger
 
   alias Huismus.{Clock, Home, Repo}
-  alias Huismus.Rules.{Check, Decision, Engine, Memory, Rule, Runner, SavedRule}
+  alias Huismus.Rules.{Check, Decision, Engine, Memory, Rule, SavedRule}
 
   @topic "rules"
 
@@ -23,6 +23,9 @@ defmodule Huismus.Rules do
 
   def subscribe, do: Phoenix.PubSub.subscribe(Huismus.PubSub, @topic)
 
+  @doc "Maximum number of decisions kept per device."
+  def kept_decisions, do: @kept_decisions
+
   @doc false
   def broadcast_ran, do: broadcast(:rules_ran)
 
@@ -30,25 +33,6 @@ defmodule Huismus.Rules do
 
   @doc "Every rule from the first to the last, also those that are off or cannot be read."
   def list, do: Repo.all(from(r in SavedRule, order_by: [r.position, r.id]))
-
-  @doc "The cached rule list from `Huismus.Rules.Runner`'s ETS table, falling back to the database."
-  def live_list do
-    case Runner.saved_rules() do
-      {:ok, saved} -> saved
-      :error -> list()
-    end
-  end
-
-  @doc "The live engine memory from `Huismus.Rules.Runner`'s ETS table, falling back to the database."
-  def live_memory do
-    case Runner.memory() do
-      {:ok, memory} -> memory
-      :error -> memory()
-    end
-  end
-
-  @doc "The live per-device delivery states from `Huismus.Rules.Runner`'s ETS table."
-  def live_deliveries, do: Runner.deliveries()
 
   @doc "The rules of `list/0` that `Huismus.Rules.Engine` decides with."
   def running(saved) do
@@ -117,10 +101,12 @@ defmodule Huismus.Rules do
   `Huismus.Rules.Check.check/3`.
   """
   def save(saved \\ %SavedRule{}, json) do
+    devices = Home.devices()
+
     # In a transaction, so that two rules saved at once see each other.
     result =
       Repo.transact(fn ->
-        with :ok <- check(saved, json) do
+        with :ok <- check(saved, json, devices) do
           position = saved.position || (Repo.aggregate(SavedRule, :max, :position) || 0) + 1
 
           saved
@@ -133,12 +119,12 @@ defmodule Huismus.Rules do
   end
 
   @doc "Whether the rule in `json` could be saved as `saved`: `:ok`, or `{:error, [{path, reason}]}`."
-  def check(%SavedRule{} = saved, json) do
+  def check(%SavedRule{} = saved, json, devices \\ Home.devices()) do
     others = for %{id: id} = other when id != saved.id <- list(), do: Rule.parse(other.rule)
 
     case Rule.parse(json) do
       {:ok, rule} ->
-        Check.check(rule, Home.devices(), for({:ok, other} <- others, do: other))
+        Check.check(rule, devices, for({:ok, other} <- others, do: other))
 
       {:error, reason} ->
         {:error, [{[:rule], reason}]}
@@ -154,16 +140,25 @@ defmodule Huismus.Rules do
     result =
       Repo.transact(fn ->
         rules = list()
-        index = Enum.find_index(rules, &(&1.id == id))
-        rules = if index in [nil, 0], do: rules, else: Enum.slide(rules, index, index - 1)
 
-        for {rule, position} <- Enum.with_index(rules, 1),
-            do: rule |> Ecto.Changeset.change(position: position) |> Repo.update!()
+        case Enum.find_index(rules, &(&1.id == id)) do
+          index when index in [nil, 0] ->
+            {:ok, :unchanged}
 
-        {:ok, :moved}
+          index ->
+            rules = Enum.slide(rules, index, index - 1)
+
+            for {rule, position} <- Enum.with_index(rules, 1),
+                do: rule |> Ecto.Changeset.change(position: position) |> Repo.update!()
+
+            {:ok, :moved}
+        end
       end)
 
-    changed(result)
+    case result do
+      {:ok, :moved} -> changed(result)
+      other -> other
+    end
   end
 
   @doc "Deletes a rule. Its devices stay as they are, unless another rule sets them."
@@ -181,7 +176,10 @@ defmodule Huismus.Rules do
   has no known values. `alarms` are those of a latching
   `Huismus.Home.Kind` that are on.
   """
-  def world(devices, at \\ DateTime.utc_now(), tz \\ Clock.time_zone()) do
+  def world(devices) do
+    at = DateTime.utc_now()
+    tz = Clock.time_zone()
+
     known =
       for device <- devices,
           Home.reachable?(device),

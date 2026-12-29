@@ -20,6 +20,11 @@ defmodule Huismus.Matter.Storage do
     field :value, :binary, redact: true
   end
 
+  @fabric_key "huismus/fabric"
+
+  @doc "Storage key for Huismus's own Matter fabric."
+  def fabric_key, do: @fabric_key
+
   @impl true
   def get(_config \\ [], key) do
     case Repo.get(__MODULE__, key, log: false) do
@@ -67,7 +72,8 @@ defmodule Huismus.Matter.Storage do
   """
   def import_files(data_dir) do
     fabric = Path.join(data_dir, "fabric")
-    if File.exists?(fabric), do: :ok = put("huismus/fabric", File.read!(fabric))
+
+    if File.exists?(fabric), do: :ok = put(@fabric_key, File.read!(fabric))
 
     bridge = Path.join(data_dir, "bridge")
 

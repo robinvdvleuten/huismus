@@ -22,7 +22,6 @@ defmodule Huismus.Matter.Bridge.Fan do
   # How long the device may take to report a speed a controller set.
   @settle_ms 5_000
 
-  # FanMode values; the bridge offers Off, Low, Medium and High.
   @off 0
   @low 1
   @medium 2
@@ -32,14 +31,11 @@ defmodule Huismus.Matter.Bridge.Fan do
   def start_link(opts \\ []), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
 
   @impl true
-  def init(opts) do
-    opts = if is_list(opts), do: opts, else: []
+  def init(_opts) do
     {:ok, _owner} = Registry.register(Device.Reporting, :changes, nil)
     Home.subscribe()
-    # last: the attributes as this process left them.
-    # pending: {percent, ref} of a write the device has not reported yet, or nil.
+
     state = %{
-      device_id: Keyword.get(opts, :device_id),
       last: read(),
       pending: nil
     }
@@ -54,8 +50,6 @@ defmodule Huismus.Matter.Bridge.Fan do
       else: {:noreply, state}
   end
 
-  # The fan's speed, its availability, or the device itself changed. Other
-  # devices' changes take the same path and change nothing.
   def handle_info({:state_changed, change}, state),
     do: {:noreply, state |> reported(change) |> follow_fan()}
 
@@ -134,8 +128,6 @@ defmodule Huismus.Matter.Bridge.Fan do
       _unknown -> nil
     end
   end
-
-  defp target_fan(%{device_id: id}) when is_binary(id), do: Home.device(id)
 
   defp target_fan(_state) do
     Home.devices()

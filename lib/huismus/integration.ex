@@ -12,11 +12,11 @@ defmodule Huismus.Integration do
   @type manifest :: %{
           id: String.t(),
           name: String.t(),
-          contract: pos_integer(),
           kinds: [map()]
         }
 
   @callback manifest() :: manifest()
+  @callback configured?() :: boolean()
 
   @doc """
   Starts every process an entry of the integration needs. Options include
@@ -31,20 +31,13 @@ defmodule Huismus.Integration do
   @callback command(entry :: String.t(), uid :: String.t(), values :: map()) ::
               :ok | {:error, term()}
 
-  @doc "The integrations configured to run: the Itho only when its MQTT login is set."
-  def all do
-    if Application.get_env(:huismus, :mqtt_username),
-      do: [Huismus.Itho, Huismus.Matter],
-      else: [Huismus.Matter]
-  end
+  @doc "The integrations configured to run."
+  def all, do: Enum.filter([Huismus.Itho, Huismus.Matter], & &1.configured?())
 
   @doc "The configured entry specs `{module, opts}` started at boot."
   def entries do
     Enum.map(all(), fn module -> {module, [entry: module.manifest().id]} end)
   end
-
-  @doc "The integration that runs whose manifest has `id`, or nil."
-  def get(id), do: Enum.find(all(), &(&1.manifest().id == id))
 
   @doc "Registry via-tuple for a process belonging to `module` and `entry`."
   def via(module, entry), do: {:via, Registry, {Huismus.Integration.Registry, {module, entry}}}

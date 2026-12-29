@@ -242,7 +242,12 @@ defmodule Huismus.Matter.Channel do
           {:ok, %{channel | seen_unsecured: MapSet.put(channel.seen_unsecured, counter)}, message}
         end
 
-      _ ->
+      {:ok, %{header: %{session_id: sid}}} ->
+        Logger.debug("Matter unsecured channel ignored packet for session_id=#{sid}")
+        {:skip, channel}
+
+      {:error, reason} ->
+        Logger.debug("Matter unsecured channel failed to decode packet: #{inspect(reason)}")
         {:skip, channel}
     end
   end
@@ -255,7 +260,8 @@ defmodule Huismus.Matter.Channel do
       {:error, :duplicate} ->
         {:skip, acknowledge_again(channel, data)}
 
-      {:error, _reason} ->
+      {:error, reason} ->
+        Logger.debug("Matter encrypted channel skipped frame: #{inspect(reason)}")
         {:skip, channel}
     end
   end

@@ -137,7 +137,7 @@ defmodule Huismus.MatterTest do
     [%{node_id: node_id}] = Matter.nodes()
     sensors = Sensors.whereis("matter", node_id)
 
-    :ok = stop_supervised(Task)
+    FakeSensor.stop_node(@passcode)
     Process.exit(sensors, :kill)
     assert_receive {:availability_changed, %{device_id: ^id, available: false}}, 5_000
     assert [%{available: false}] = Home.devices()

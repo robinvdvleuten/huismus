@@ -58,7 +58,6 @@ defmodule Huismus.Itho do
   # Assistant discovery reads it for CVE units: itho/state, 0 to 255.
   @fan_speed %{key: "fan_speed", kind: "fan_speed", step: 1 / @speed_steps}
 
-  # Fields of itho/ithostatus.
   @capabilities [
     {%{key: "ventilation_setpoint", kind: "itho.ventilation_setpoint"},
      "Ventilation setpoint (%)", :percent},
@@ -70,11 +69,13 @@ defmodule Huismus.Itho do
   ]
 
   @impl Huismus.Integration
+  def configured?, do: Application.get_env(:huismus, :mqtt_username) != nil
+
+  @impl Huismus.Integration
   def manifest do
     %{
       id: @default_entry,
       name: "Itho Daalderop (NRG.Watch add-on)",
-      contract: 1,
       kinds: @kinds
     }
   end
@@ -86,8 +87,7 @@ defmodule Huismus.Itho do
 
   @doc "Starts what the integration remembers of the add-on, and the broker."
   @impl Huismus.Integration
-  def child_spec(opts) do
-    opts = if is_list(opts), do: opts, else: []
+  def child_spec(opts \\ []) do
     entry = Keyword.get(opts, :entry, @default_entry)
     home = Keyword.get(opts, :home, Home)
 
@@ -96,7 +96,7 @@ defmodule Huismus.Itho do
       start: {Agent, :start_link, [fn -> init(entry, home) end, [name: via(entry)]]}
     }
 
-    broker = {Broker, Keyword.merge([entry: entry, home: home], opts)}
+    broker = {Broker, Keyword.put_new(opts, :entry, entry)}
 
     # The add-on says it is online only when it connects, so what is remembered
     # of it and its connection start again together.
@@ -243,8 +243,16 @@ defmodule Huismus.Itho do
 
   defp decode(payload) do
     case JSON.decode(payload) do
-      {:ok, map} when is_map(map) -> map
-      _ -> nil
+      {:ok, map} when is_map(map) ->
+        map
+
+      {:ok, other} ->
+        Logger.warning("itho expected JSON object, got #{inspect(other)}")
+        nil
+
+      {:error, reason} ->
+        Logger.warning("itho invalid JSON payload: #{inspect(reason)}")
+        nil
     end
   end
 

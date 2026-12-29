@@ -7,14 +7,26 @@ defmodule Huismus.Matter.Bridge.Device do
   only, so `Huismus.Matter.Bridge` sets the rest after start.
   """
 
+  # MatterEx has no name for the Aggregator's device type.
+  @aggregator_device_type 0x000E
+
   # The development certificates MatterEx ships are for vendor 0xFFF1 and
   # product 0x8000, so the product has to match them.
   use MatterEx.Device, vendor: :test, product: :matter_example, product_name: "Huismus"
 
-  # MatterEx has no name for the Aggregator's device type.
-  endpoint(:aggregator, device_type: 0x000E)
+  endpoint(:aggregator, device_type: @aggregator_device_type)
 
   endpoint :itho, device_type: :fan, auto_required_clusters: true do
     cluster(Huismus.Matter.Bridge.BridgedDeviceBasicInformation)
+  end
+
+  @doc "Commissioning identity matching this device's MatterEx declaration."
+  def identity do
+    [
+      vendor: :test,
+      product: :matter_example,
+      device_name: "Huismus",
+      device_type: @aggregator_device_type
+    ]
   end
 end

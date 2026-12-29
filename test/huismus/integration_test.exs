@@ -14,7 +14,6 @@ defmodule Huismus.IntegrationTest do
 
     Application.delete_env(:huismus, :mqtt_username)
     assert Integration.all() == [Huismus.Matter]
-    assert Integration.get("itho") == nil
 
     {:ok, view, _html} = live(conn, ~p"/integrations")
     assert has_element?(view, "h2", "Matter")

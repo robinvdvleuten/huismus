@@ -22,8 +22,6 @@ defmodule Huismus.Rules.Engine do
   # The rules page and the README say ten minutes too.
   @unknown_seconds 10 * 60
 
-  # `Huismus.Rules` stores the memory as it is, so another version of Huismus
-  # may start with what this one remembered, and the other way around.
   @doc "What is remembered before any rule ran."
   def new, do: %{lines: %{}, devices: %{}, alarms: []}
 
@@ -157,7 +155,6 @@ defmodule Huismus.Rules.Engine do
     end
   end
 
-  # A new line, or one whose condition was changed.
   defp follow(line, _old, world),
     do: follow(line, %{if: line.if, holds: false, seen: %{}, unknown_since: nil}, world)
 
@@ -243,7 +240,6 @@ defmodule Huismus.Rules.Engine do
     {passed, Map.put(seen, place, passed)}
   end
 
-  # How far a value is over its threshold, or nil when either is not known.
   defp over(of, {than, plus}, world) do
     with than when is_number(than) <- world.values[than],
          do: over(of, than + plus, world),

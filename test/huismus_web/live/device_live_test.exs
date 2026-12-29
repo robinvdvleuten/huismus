@@ -75,14 +75,6 @@ defmodule HuismusWeb.DeviceLiveTest do
     assert Home.areas() == []
   end
 
-  test "rules show the area with the name", %{conn: conn, first: first} do
-    {:ok, area} = Home.add_area("Bathroom")
-    :ok = Home.describe(first, %{"area_id" => area.id})
-
-    {:ok, view, _html} = live(conn, ~p"/rules/new")
-    assert has_element?(view, "option", "Bathroom · Sensor T1 · Humidity")
-  end
-
   test "renames an area, and deletes it without its devices", %{conn: conn, first: first} do
     {:ok, area} = Home.add_area("Bath")
     {:ok, _other} = Home.add_area("Garden")

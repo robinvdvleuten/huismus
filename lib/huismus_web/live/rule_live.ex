@@ -9,7 +9,7 @@ defmodule HuismusWeb.RuleLive do
   import HuismusWeb.RuleComponents
 
   alias Huismus.{Home, Rules}
-  alias Huismus.Rules.{Engine, Rule, SavedRule}
+  alias Huismus.Rules.{Engine, Rule, Runner, SavedRule}
   alias HuismusWeb.{Capability, RuleDraft}
 
   @impl true
@@ -59,7 +59,6 @@ defmodule HuismusWeb.RuleLive do
   def handle_event("raise_line", %{"line" => line}, socket),
     do: {:noreply, change(socket, &RuleDraft.raise_line(&1, line))}
 
-  # Without a line it is about the otherwise.
   def handle_event("add_setting", params, socket),
     do: {:noreply, change(socket, &RuleDraft.add_setting(&1, params["line"]))}
 
@@ -104,13 +103,11 @@ defmodule HuismusWeb.RuleLive do
 
     assign(socket,
       capabilities: capabilities,
-      known: Engine.known(world, Rules.live_memory()),
+      known: Engine.known(world, Runner.memory()),
       preview: preview(socket.assigns, capabilities, world)
     )
   end
 
-  # What the rules would decide with this one as it is now, next to what they
-  # decide already, or the path-annotated validation errors.
   defp preview(assigns, capabilities, world) do
     saved = saved(assigns.id)
 
@@ -130,7 +127,7 @@ defmodule HuismusWeb.RuleLive do
         do: Enum.map(list, &if(&1.id == saved.id, do: draft, else: &1)),
         else: list ++ [draft]
 
-    memory = Rules.live_memory()
+    memory = Runner.memory()
     now = Engine.decide(Rules.running(changed), memory, world)
     rules = index(changed)
 
@@ -671,7 +668,6 @@ defmodule HuismusWeb.RuleLive do
     [{gettext("The time"), "time"} | options(of_devices, fn _capability -> true end)]
   end
 
-  # Only what is measured in the same unit can be compared.
   defp other_options(of, %{kind: kind}, capabilities) do
     capabilities
     |> Map.reject(fn {other, _} -> RuleDraft.option(other) == of end)

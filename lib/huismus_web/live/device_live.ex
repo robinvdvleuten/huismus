@@ -9,10 +9,9 @@ defmodule HuismusWeb.DeviceLive do
   import HuismusWeb.RuleComponents, only: [index: 1]
 
   alias Huismus.{Home, Rules}
-  alias Huismus.Rules.Rule
+  alias Huismus.Rules.{Rule, Runner}
   alias HuismusWeb.{Capability, Clock}
 
-  # The option of the select that shows the field for a new area.
   @new "new"
 
   @impl true
@@ -37,9 +36,9 @@ defmodule HuismusWeb.DeviceLive do
     do: {:noreply, load(socket, socket.assigns.device.id, Rules.list())}
 
   def handle_info(_event, socket),
-    do: {:noreply, load(socket, socket.assigns.device.id, Rules.live_list())}
+    do: {:noreply, load(socket, socket.assigns.device.id, Runner.list())}
 
-  defp load(socket, id, saved \\ Rules.live_list()) do
+  defp load(socket, id, saved \\ Runner.list()) do
     case Home.device(id) do
       nil ->
         socket
@@ -51,7 +50,7 @@ defmodule HuismusWeb.DeviceLive do
           page_title: Capability.device_name(device),
           device: device,
           rules: index(saved),
-          wanted: Rules.live_memory().devices
+          wanted: Runner.memory().devices
         )
     end
   end
@@ -123,10 +122,11 @@ defmodule HuismusWeb.DeviceLive do
             </dd>
           </div>
         </dl>
-        <p :if={uses(@rules, @device.id) != []} id="device-rules" class="flex flex-wrap gap-x-3">
+        <% device_uses = uses(@rules, @device.id) %>
+        <p :if={device_uses != []} id="device-rules" class="flex flex-wrap gap-x-3">
           {gettext("Used by")}
           <.link
-            :for={{id, number} <- uses(@rules, @device.id)}
+            :for={{id, number} <- device_uses}
             navigate={~p"/rules#rule-#{id}"}
             class="link"
           >
@@ -170,7 +170,6 @@ defmodule HuismusWeb.DeviceLive do
 
   defp new, do: @new
 
-  # The rules that set the device or look at it.
   defp uses(rules, device_id) do
     for {id, %{rule: rule, number: number}} <- Enum.sort_by(rules, &elem(&1, 1).number),
         device_id in Rule.devices(rule) or

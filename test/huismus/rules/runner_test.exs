@@ -77,12 +77,15 @@ defmodule Huismus.Rules.RunnerTest do
     do: for(d <- Rules.decisions(context.itho), do: {d.line, d.result})
 
   # A decision and its result each say so.
-  defp await(context, results, tries \\ 100) do
-    if results(context) != results and tries > 0 do
-      Process.sleep(20)
-      await(context, results, tries - 1)
+  defp await(context, expected) do
+    if results(context) == expected do
+      :ok
     else
-      assert results(context) == results
+      receive do
+        :rules_ran -> await(context, expected)
+      after
+        2_000 -> assert results(context) == expected
+      end
     end
   end
 
@@ -242,7 +245,7 @@ defmodule Huismus.Rules.RunnerTest do
 
         for n <- 1..10 do
           humidity(context, if(rem(n, 2) == 1, do: 0.8, else: 0.5))
-          Process.sleep(30)
+          _ = :sys.get_state(Runner)
         end
 
         assert length(Rules.decisions(context.itho)) == 5
@@ -259,7 +262,7 @@ defmodule Huismus.Rules.RunnerTest do
 
       for n <- 1..9 do
         humidity(context, if(rem(n, 2) == 1, do: 0.8, else: 0.5))
-        Process.sleep(10)
+        _ = :sys.get_state(Runner)
       end
 
       # The fifth is the last that counts, until the time is over.
@@ -270,14 +273,17 @@ defmodule Huismus.Rules.RunnerTest do
     end)
   end
 
-  defp await_finished(context, tries \\ 100) do
-    results = results(context)
+  defp await_finished(context) do
+    case results(context) do
+      [{_line, nil} | _] ->
+        receive do
+          :rules_ran -> await_finished(context)
+        after
+          2_000 -> results(context)
+        end
 
-    if match?([{_line, nil} | _], results) and tries > 0 do
-      Process.sleep(20)
-      await_finished(context, tries - 1)
-    else
-      results
+      results ->
+        results
     end
   end
 
@@ -426,14 +432,17 @@ defmodule Huismus.Rules.RunnerTest do
     await_wanted(context, 0.6)
   end
 
-  defp await_wanted(context, speed, tries \\ 100) do
+  defp await_wanted(context, speed) do
     wanted = Rules.memory().devices[context.itho].set
 
-    if wanted != %{"fan_speed" => speed} and tries > 0 do
-      Process.sleep(20)
-      await_wanted(context, speed, tries - 1)
+    if wanted == %{"fan_speed" => speed} do
+      :ok
     else
-      assert wanted == %{"fan_speed" => speed}
+      receive do
+        :rules_ran -> await_wanted(context, speed)
+      after
+        2_000 -> assert wanted == %{"fan_speed" => speed}
+      end
     end
   end
 end

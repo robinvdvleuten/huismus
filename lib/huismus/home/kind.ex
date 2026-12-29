@@ -28,7 +28,6 @@ defmodule Huismus.Home.Kind do
     settable: false,
     latching: false,
     category: :default,
-    sensitive: false,
     ui: :sensor
   }
 

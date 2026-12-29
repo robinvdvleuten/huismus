@@ -59,7 +59,6 @@ defmodule HuismusWeb.DeviceComponents do
   @doc "Whether `controls/1` shows the capability, with its value."
   def control?(capability), do: capability.kind.ui == :slider and capability.kind.settable
 
-  # Who gave the device what it has.
   defp decided_text(device, %{by: by, set: set, done: done}, key, rules)
        when is_map_key(set, key) do
     known? = Enum.any?(device.capabilities, &(&1.key == key and &1.state.value != nil))

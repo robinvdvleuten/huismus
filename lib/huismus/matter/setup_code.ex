@@ -6,6 +6,10 @@ defmodule Huismus.Matter.SetupCode do
 
   import Bitwise
 
+  @doc "Formats an 11-digit manual pairing code as `XXXX-XXX-XXXX`."
+  def format(code) when is_binary(code),
+    do: String.replace(code, ~r/^(\d{4})(\d{3})(\d{4})$/, "\\1-\\2-\\3")
+
   @doc """
   Returns the passcode and the short discriminator the code holds.
 

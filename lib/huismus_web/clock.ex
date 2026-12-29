@@ -17,4 +17,7 @@ defmodule HuismusWeb.Clock do
   @doc "A moment with seconds, in the configured time zone."
   def local_seconds(%DateTime{} = datetime, tz \\ Clock.time_zone()),
     do: datetime |> Clock.to_local(tz) |> Calendar.strftime("%H:%M:%S")
+
+  @doc "A wall-clock `Time` formatted as `HH:MM`."
+  def format_time(%Time{} = time), do: Calendar.strftime(time, "%H:%M")
 end

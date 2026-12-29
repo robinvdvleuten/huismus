@@ -11,15 +11,13 @@ defmodule HuismusWeb.RulesLive do
   alias Huismus.Rules.{Decision, Engine, Rule, Runner}
   alias HuismusWeb.{Capability, Clock}
 
-  # Times pass without an event.
-  @tick_ms 10_000
-
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket) do
       Home.subscribe()
       Rules.subscribe()
-      :timer.send_interval(@tick_ms, :tick)
+      # Times pass without an event.
+      :timer.send_interval(Runner.tick_ms(), :tick)
     end
 
     {:ok, socket |> assign(page_title: gettext("Rules")) |> load_decisions() |> load()}
@@ -32,22 +30,22 @@ defmodule HuismusWeb.RulesLive do
   end
 
   def handle_info(:rules_ran, socket) do
-    saved = Rules.live_list()
+    saved = Runner.list()
     {:noreply, socket |> load_decisions(saved) |> load(saved)}
   end
 
-  def handle_info(_event, socket), do: {:noreply, load(socket, Rules.live_list())}
+  def handle_info(_event, socket), do: {:noreply, load(socket, Runner.list())}
 
-  defp load_decisions(socket, saved \\ Rules.live_list()) do
+  defp load_decisions(socket, saved \\ Runner.list()) do
     devices = for {_id, item} <- index(saved), id <- Rule.devices(item.rule), do: id
     assign(socket, decisions: Map.new(devices, &{&1, Rules.decisions(&1)}))
   end
 
-  defp load(socket, saved \\ Rules.live_list()) do
+  defp load(socket, saved \\ Runner.list()) do
     devices = Home.devices()
     capabilities = Capability.index(devices)
     world = Rules.world(devices)
-    memory = Rules.live_memory()
+    memory = Runner.memory()
 
     assign(socket,
       world: world,
@@ -56,9 +54,8 @@ defmodule HuismusWeb.RulesLive do
       can_set?: Enum.any?(capabilities, fn {_of, capability} -> capability.kind.settable end),
       saved: saved,
       rules: index(saved),
-      # Live state straight from the Runner's ETS table (no SQLite read per tick).
       wanted: memory.devices,
-      deliveries: Rules.live_deliveries(),
+      rate_limited: Runner.rate_limited(),
       now: Engine.decide(Rules.running(saved), memory, world)
     )
   end
@@ -127,13 +124,14 @@ defmodule HuismusWeb.RulesLive do
             />
           </div>
           <p :if={!saved.enabled} id={"rule-#{saved.id}-off"} class="text-sm">{gettext("Off")}</p>
+          <% rule_statuses = if saved.enabled, do: statuses(saved.id, item.rule, assigns), else: [] %>
           <ul
-            :if={saved.enabled and statuses(saved.id, item.rule, assigns) != []}
+            :if={rule_statuses != []}
             id={"rule-#{saved.id}-status"}
             class="space-y-2 rounded-box bg-base-200 p-3 text-sm"
           >
             <li
-              :for={{id, text} <- statuses(saved.id, item.rule, assigns)}
+              :for={{id, text} <- rule_statuses}
               class="flex flex-wrap items-center gap-2"
             >
               <span>
@@ -160,15 +158,16 @@ defmodule HuismusWeb.RulesLive do
             world={@world}
             capabilities={@capabilities}
           />
+          <% rule_decisions = decisions(item.rule, @decisions) %>
           <details
-            :if={decisions(item.rule, @decisions) != []}
+            :if={rule_decisions != []}
             id={"rule-#{saved.id}-decisions"}
             phx-mounted={JS.ignore_attributes("open")}
             class="text-sm"
           >
             <summary class="cursor-pointer">{gettext("What happened")}</summary>
             <ul class="mt-2 max-h-80 space-y-2 overflow-y-auto">
-              <li :for={decision <- decisions(item.rule, @decisions)}>
+              <li :for={decision <- rule_decisions}>
                 <span class="tabular-nums text-base-content/70">{Clock.local(decision.at)}</span>
                 {decision_text(decision, saved.id, @rules, @capabilities)}
                 <span class="block text-base-content/70">
@@ -217,8 +216,6 @@ defmodule HuismusWeb.RulesLive do
 
   defp resumable?(_wanted, _device), do: false
 
-  # Only of a device this rule decides on, and that does not have what the
-  # rule wants: the lines say the rest.
   defp statuses(rule_id, rule, assigns) do
     for id <- Rule.devices(rule),
         %{by: {^rule_id, _line}} = now <- [assigns.now.devices[id]],
@@ -229,10 +226,9 @@ defmodule HuismusWeb.RulesLive do
   defp status(id, wanted, now, device, assigns) do
     value = values_text(id, now.set, assigns.capabilities)
     reachable? = Home.reachable?(device)
-    delivery = assigns.deliveries[id]
 
     cond do
-      match?(%{status: :rate_limited}, delivery) ->
+      MapSet.member?(assigns.rate_limited, id) ->
         gettext("Waiting: changed too often in a minute. Next: %{value}", value: value)
 
       # For a moment before the runner handles the same event.
@@ -286,7 +282,7 @@ defmodule HuismusWeb.RulesLive do
     |> Rule.devices()
     |> Enum.flat_map(&Map.get(decisions, &1, []))
     |> Enum.sort_by(& &1.id, :desc)
-    |> Enum.take(50)
+    |> Enum.take(Rules.kept_decisions())
   end
 
   defp decision_text(decision, rule_id, rules, capabilities) do

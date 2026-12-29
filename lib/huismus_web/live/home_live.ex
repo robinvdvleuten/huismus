@@ -9,7 +9,7 @@ defmodule HuismusWeb.HomeLive do
   import HuismusWeb.RuleComponents, only: [index: 1]
 
   alias Huismus.{Home, Rules}
-  alias Huismus.Rules.Rule
+  alias Huismus.Rules.{Rule, Runner}
   alias HuismusWeb.{Attention, Capability}
 
   @impl true
@@ -24,10 +24,9 @@ defmodule HuismusWeb.HomeLive do
 
   @impl true
   def handle_info(:rules_changed, socket), do: {:noreply, load(socket, Rules.list())}
-  def handle_info(_event, socket), do: {:noreply, load(socket, Rules.live_list())}
+  def handle_info(_event, socket), do: {:noreply, load(socket, Runner.list())}
 
-  # In each area the hubs come first, then the devices behind them.
-  defp load(socket, saved \\ Rules.live_list()) do
+  defp load(socket, saved \\ Runner.list()) do
     all = Home.devices()
 
     needed =
@@ -36,6 +35,7 @@ defmodule HuismusWeb.HomeLive do
           of <- Rule.reads(line.if),
           do: of
 
+    # In each area the hubs come first, then the devices behind them.
     devices =
       all
       |> Enum.sort_by(&{&1.via != nil, &1.name, &1.id})
@@ -48,7 +48,7 @@ defmodule HuismusWeb.HomeLive do
       groups: groups,
       attention: Attention.list(all, needed),
       rules: index(saved),
-      wanted: Rules.live_memory().devices
+      wanted: Runner.memory().devices
     )
   end
 

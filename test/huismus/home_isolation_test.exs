@@ -7,11 +7,13 @@ defmodule Huismus.HomeIsolationTest do
     @behaviour Huismus.Integration
 
     @impl true
+    def configured?, do: true
+
+    @impl true
     def manifest do
       %{
         id: "dummy",
         name: "Dummy",
-        contract: 1,
         kinds: [
           %{id: "dummy.mode", name: "Mode", type: :enum, values: ["eco", "boost"], settable: true}
         ]

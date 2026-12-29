@@ -106,16 +106,15 @@ defmodule Huismus.Matter.DeviceTest do
     static = Device.static_paths()
     dynamic = Device.subscribe_paths()
 
+    assert MapSet.disjoint?(MapSet.new(static), MapSet.new(dynamic))
+    assert MapSet.new(static ++ dynamic) == MapSet.new(Device.paths())
+
     assert %{cluster: 0x0028, attribute: 0x0003} in static
     assert %{cluster: 0x0039, attribute: 0x0005} in static
     assert %{cluster: 0x0102, attribute: 0xFFFC} in static
-    refute %{cluster: 0x0028, attribute: 0x0003} in dynamic
-    refute %{cluster: 0x0039, attribute: 0x0005} in dynamic
-    refute %{cluster: 0x0102, attribute: 0xFFFC} in dynamic
 
     assert %{cluster: 0x001D, attribute: 0x0003} in dynamic
     assert %{cluster: 0x0039, attribute: 0x0011} in dynamic
     assert %{cluster: 0x0405, attribute: 0x0000} in dynamic
-    assert length(dynamic) == 7
   end
 end

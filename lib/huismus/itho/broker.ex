@@ -17,8 +17,7 @@ defmodule Huismus.Itho.Broker do
   def server_name("itho"), do: __MODULE__
   def server_name(entry), do: :"huismus_itho_broker_#{entry}"
 
-  def child_spec(opts) do
-    opts = if is_list(opts), do: opts, else: []
+  def child_spec(opts \\ []) do
     entry = Keyword.get(opts, :entry, "itho")
 
     credentials = %{

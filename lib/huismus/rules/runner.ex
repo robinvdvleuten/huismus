@@ -31,23 +31,36 @@ defmodule Huismus.Rules.Runner do
   @max_changes 5
   @changes_ms 60_000
 
+  @doc "How often the runner ticks for clock-based rules, in milliseconds."
+  def tick_ms, do: @tick_ms
+
   @doc "Starts the runner. `:tick_ms`, `:retry_ms` and `:changes_ms` are for tests."
   def start_link(opts), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
 
   @doc "Sets a device again, after it was changed by hand or did not answer."
   def resume(device_id), do: GenServer.cast(__MODULE__, {:resume, device_id})
 
-  @doc "Reads the cached list of saved rules from ETS, or `:error` if the runner is not started."
-  def saved_rules, do: ets_get(:saved)
+  @doc "The cached rule list from ETS, falling back to the database if the runner is not started."
+  def list do
+    case ets_get(:saved) do
+      {:ok, saved} -> saved
+      :error -> Rules.list()
+    end
+  end
 
-  @doc "Reads the current engine memory from ETS, or `:error` if the runner is not started."
-  def memory, do: ets_get(:memory)
+  @doc "The live engine memory from ETS, falling back to the database if the runner is not started."
+  def memory do
+    case ets_get(:memory) do
+      {:ok, memory} -> memory
+      :error -> Rules.memory()
+    end
+  end
 
-  @doc "Reads live per-device delivery states from ETS, or `%{}` if the runner is not started."
-  def deliveries do
-    case ets_get(:deliveries) do
-      {:ok, deliveries} -> deliveries
-      :error -> %{}
+  @doc "The set of device ids currently rate-limited by the runner."
+  def rate_limited do
+    case ets_get(:rate_limited) do
+      {:ok, ids} -> ids
+      :error -> MapSet.new()
     end
   end
 
@@ -79,7 +92,6 @@ defmodule Huismus.Rules.Runner do
       saved: [],
       rules: [],
       memory: Engine.restarted(Rules.memory()),
-      # By device id, how far its setting is.
       deliveries: %{}
     }
 
@@ -106,7 +118,6 @@ defmodule Huismus.Rules.Runner do
 
   def handle_info(:rules_ran, state), do: {:noreply, state}
 
-  # The answer to a setting, or the crash of the process that waited for it.
   def handle_info({ref, answer}, state) when is_reference(ref) do
     Process.demonitor(ref, [:flush])
     {:noreply, answered(state, ref, answer)}
@@ -131,16 +142,25 @@ defmodule Huismus.Rules.Runner do
   defp load(state) do
     saved = Rules.list()
 
-    for %{enabled: true} = saved <- saved, {:error, reason} <- [Rule.parse(saved.rule)] do
-      Logger.warning("rule #{saved.id} is off, as it cannot be read: #{inspect(reason)}")
-    end
+    rules =
+      for %{enabled: true} = entry <- saved, reduce: [] do
+        acc ->
+          case Rule.parse(entry.rule) do
+            {:ok, rule} ->
+              [{entry.id, rule} | acc]
 
-    %{state | saved: saved, rules: Rules.running(saved)}
+            {:error, reason} ->
+              Logger.warning("rule #{entry.id} is off, as it cannot be read: #{inspect(reason)}")
+              acc
+          end
+      end
+      |> Enum.reverse()
+
+    %{state | saved: saved, rules: rules}
   end
 
   defp run(state), do: run(state, state.memory)
 
-  # `before` is what to decide from: what is remembered, or less.
   defp run(state, before) do
     devices = Map.new(Home.devices(), &{&1.id, &1})
     world = Rules.world(Map.values(devices))
@@ -185,21 +205,25 @@ defmodule Huismus.Rules.Runner do
 
     if memory != state.memory, do: Rules.decided(memory, decisions)
 
-    deliveries = state.deliveries |> Map.merge(waiting) |> Map.merge(changed)
+    deliveries =
+      state.deliveries
+      |> Map.merge(waiting)
+      |> Map.merge(changed)
+      |> Map.filter(fn {id, d} ->
+        Map.has_key?(memory.devices, id) or d.task != nil or d.waits
+      end)
+
     %{state | memory: memory, deliveries: deliveries}
   end
 
   defp delivery(state, id) do
     Map.get(state.deliveries, id, %{
-      # The setting that is on its way: its process, how often it was tried,
-      # when to try again and what went wrong.
       task: nil,
       attempts: 0,
       retry_at: now(),
       error: nil,
       # What was sent last, until the device reports it.
       sent: nil,
-      # When the rules changed what they want, and whether that was too often.
       changes: [],
       waits: false
     })
@@ -273,25 +297,13 @@ defmodule Huismus.Rules.Runner do
   end
 
   defp publish_snapshot(state) do
-    deliveries =
-      Map.new(state.deliveries, fn {id, d} ->
-        done? = match?(%{done: true}, state.memory.devices[id])
-
-        status =
-          cond do
-            d.waits -> :rate_limited
-            d.task != nil -> :sending
-            not done? and d.attempts > 0 -> :retrying
-            true -> :idle
-          end
-
-        {id, %{status: status, attempts: d.attempts, error: d.error}}
-      end)
+    rate_limited =
+      for {id, %{waits: true}} <- state.deliveries, into: MapSet.new(), do: id
 
     :ets.insert(@table, [
       {:saved, state.saved},
       {:memory, state.memory},
-      {:deliveries, deliveries}
+      {:rate_limited, rate_limited}
     ])
 
     state

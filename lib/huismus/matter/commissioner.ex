@@ -9,6 +9,8 @@ defmodule Huismus.Matter.Commissioner do
   controllers on it stay as they are.
   """
 
+  require Logger
+
   alias Huismus.Matter.{CASE, Fabric, Interaction, PASE, Session}
   alias MatterEx.Crypto.Certificate
   alias MatterEx.TLV
@@ -96,7 +98,6 @@ defmodule Huismus.Matter.Commissioner do
     result
   end
 
-  # Disarms the fail-safe, so the device keeps what it got.
   defp complete(session) do
     with {:ok, _response} <-
            invoke_checked(session, @general_commissioning, @commissioning_complete, %{}),
@@ -137,21 +138,39 @@ defmodule Huismus.Matter.Commissioner do
     do: Interaction.invoke(session, 0, cluster, command, fields)
 
   # Commands with a response put their status in field 0; 0 is success.
+  # OperationalCredentials NOCResponse status codes (Matter Core Spec §11.18.5.1):
+  # 5 = FabricConflict, 9 = TableFull.
   defp invoke_checked(session, cluster, command, fields) do
     case invoke(session, cluster, command, fields) do
-      {:ok, %{0 => 0} = response} -> {:ok, response}
-      {:ok, response} -> {:error, {:refused, response}}
-      {:error, reason} -> {:error, reason}
+      {:ok, %{0 => 0} = response} ->
+        {:ok, response}
+
+      {:ok, %{0 => 5}} when cluster == @operational_credentials ->
+        {:error, {:refused, :fabric_conflict}}
+
+      {:ok, %{0 => 9}} when cluster == @operational_credentials ->
+        {:error, {:refused, :table_full}}
+
+      {:ok, response} ->
+        {:error, {:refused, response}}
+
+      {:error, reason} ->
+        {:error, reason}
     end
   end
 
-  # The device signs a new key pair's CSR together with our nonce.
   defp csr_public_key(elements, nonce) do
     case TLV.decode(elements) do
-      %{1 => csr, 2 => ^nonce} -> {:ok, Certificate.pubkey_from_csr(csr)}
-      _ -> {:error, :invalid_csr}
+      %{1 => csr, 2 => ^nonce} ->
+        {:ok, Certificate.pubkey_from_csr(csr)}
+
+      other ->
+        Logger.warning("Matter CSR response invalid or nonce mismatch: #{inspect(other)}")
+        {:error, :invalid_csr}
     end
   rescue
-    _ -> {:error, :invalid_csr}
+    error ->
+      Logger.warning("Matter CSR decode failed: #{Exception.message(error)}")
+      {:error, :invalid_csr}
   end
 end

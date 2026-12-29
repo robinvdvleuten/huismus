@@ -52,22 +52,42 @@ defmodule HuismusWeb.RulesLiveTest do
   defp fan(context, speed), do: %{context.fan => %{"fan_speed" => speed}}
 
   # Until the runner, which gets the same events, did its part.
-  defp await(view, selector, text, tries \\ 50) do
-    if not has_element?(view, selector, text) and tries > 0 do
-      Process.sleep(20)
-      await(view, selector, text, tries - 1)
+  defp await(view, selector, text) do
+    Rules.subscribe()
+    do_await(view, selector, text)
+  end
+
+  defp do_await(view, selector, text) do
+    _ = :sys.get_state(view.pid)
+
+    if has_element?(view, selector, text) do
+      :ok
     else
-      assert has_element?(view, selector, text)
+      receive do
+        event when event in [:rules_ran, :rules_changed] -> do_await(view, selector, text)
+      after
+        2_000 -> assert has_element?(view, selector, text)
+      end
     end
   end
 
   # No status: the device has what the rule wants.
-  defp await_set(view, id, tries \\ 50) do
-    if has_element?(view, "#rule-#{id}-status") and tries > 0 do
-      Process.sleep(20)
-      await_set(view, id, tries - 1)
+  defp await_set(view, id) do
+    Rules.subscribe()
+    do_await_set(view, id)
+  end
+
+  defp do_await_set(view, id) do
+    _ = :sys.get_state(view.pid)
+
+    if not has_element?(view, "#rule-#{id}-status") do
+      :ok
     else
-      refute has_element?(view, "#rule-#{id}-status")
+      receive do
+        event when event in [:rules_ran, :rules_changed] -> do_await_set(view, id)
+      after
+        2_000 -> refute has_element?(view, "#rule-#{id}-status")
+      end
     end
   end
 
@@ -300,7 +320,7 @@ defmodule HuismusWeb.RulesLiveTest do
     view |> element("#condition-#{second} button") |> render_click()
 
     view |> element("button", "Add line") |> render_click()
-    [added] = Regex.run(~r/id="line-(\w{10})"/, render(view), capture: :all_but_first)
+    [added] = line_ids(view) -- ["a"]
     # For the same devices as the line above it.
     view |> element("#line-#{added} button", "Move up") |> render_click()
 
@@ -369,9 +389,20 @@ defmodule HuismusWeb.RulesLiveTest do
     {:ok, view, _html} = live(context.conn, ~p"/rules/#{saved.id}")
     view |> element("button", "Add line") |> render_click()
     view |> element("#otherwise button", "Add device") |> render_click()
-    [added] = Regex.run(~r/id="line-(\w{10})"/, render(view), capture: :all_but_first)
+    [added] = line_ids(view) -- ["a"]
     view |> element("#line-#{added} button", "Move up") |> render_click()
     [setting] = settings(view, added)
+
+    # Verify the rendered form emits hidden ID inputs that LiveView replays on reconnect.
+    assert has_element?(
+             view,
+             ~s(input[type="hidden"][name="rule[lines][0][id]"][value="#{added}"])
+           )
+
+    assert has_element?(
+             view,
+             ~s(input[type="hidden"][name="rule[lines][0][settings][0][id]"][value="#{setting}"])
+           )
 
     # Simulate LiveView's standard phx-change recovery replaying the DOM inputs
     # into a freshly mounted LiveView after reconnect.

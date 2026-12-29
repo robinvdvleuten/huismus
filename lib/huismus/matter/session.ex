@@ -28,12 +28,31 @@ defmodule Huismus.Matter.Session do
   @general_busy 2
   @protocol_secure_channel 0x0000
   @protocol_code_busy 0x0004
+  @protocol_code_close_session StatusReport.close_session()
 
-  @doc "How many times an unacknowledged message is transmitted in all."
-  def attempts, do: @attempts
+  @status_codes %{
+    no_shared_trust_roots: 0x0001,
+    invalid_parameter: 0x0002,
+    close_session: @protocol_code_close_session,
+    busy: @protocol_code_busy,
+    session_not_found: 0x0005
+  }
 
-  @doc "How long a peer may take to answer after acknowledging a request."
-  def response_timeout, do: @response_timeout
+  @status_names Map.new(@status_codes, fn {name, code} -> {code, name} end)
+
+  @doc "Formats a Secure Channel StatusReport reason for diagnostics."
+  def format_status_report(name) when is_atom(name) do
+    case Map.get(@status_codes, name) do
+      nil ->
+        "StatusReport: #{inspect(name)}"
+
+      code ->
+        hex = code |> Integer.to_string(16) |> String.pad_leading(4, "0")
+        "StatusReport: #{name} (0x#{hex})"
+    end
+  end
+
+  def format_status_report(other), do: "StatusReport: #{inspect(other)}"
 
   @doc """
   Starts a session process to `address` and `port` and runs the `protocol`
@@ -205,12 +224,7 @@ defmodule Huismus.Matter.Session do
     end
   end
 
-  defp status_name(0x0001), do: :no_shared_trust_roots
-  defp status_name(0x0002), do: :invalid_parameter
-  defp status_name(0x0003), do: :close_session
-  defp status_name(0x0004), do: :busy
-  defp status_name(0x0005), do: :session_not_found
-  defp status_name(_), do: nil
+  defp status_name(code), do: Map.get(@status_names, code)
 
   @doc """
   Sends a request on `exchange_id` and waits for the peer's reply on that
@@ -451,8 +465,15 @@ defmodule Huismus.Matter.Session do
 
   defp peer_close_session?(%{opcode: :status_report, payload: payload}) do
     case StatusReport.decode(payload) do
-      {:ok, %StatusReport{protocol_id: @protocol_secure_channel, protocol_code: 0x0003}} -> true
-      _ -> false
+      {:ok,
+       %StatusReport{
+         protocol_id: @protocol_secure_channel,
+         protocol_code: @protocol_code_close_session
+       }} ->
+        true
+
+      _ ->
+        false
     end
   end
 

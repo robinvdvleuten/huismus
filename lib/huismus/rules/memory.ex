@@ -51,8 +51,11 @@ defmodule Huismus.Rules.Memory do
          {:ok, alarms} <- decode_alarms(alarms) do
       %{lines: lines, devices: devices, alarms: alarms}
     else
-      _ ->
-        Logger.warning("could not decode rule memory, starting with empty memory")
+      reason ->
+        Logger.warning(
+          "could not decode rule memory (#{inspect(reason)}), starting with empty memory"
+        )
+
         Engine.new()
     end
   end
@@ -137,25 +140,21 @@ defmodule Huismus.Rules.Memory do
   defp decode_seen_value(%{"type" => "boolean", "value" => bool}) when is_boolean(bool),
     do: {:ok, bool}
 
-  defp decode_seen_value(%{"type" => "datetime", "value" => iso}) when is_binary(iso) do
-    case DateTime.from_iso8601(iso) do
-      {:ok, dt, 0} -> {:ok, dt}
-      _ -> :error
-    end
-  end
+  defp decode_seen_value(%{"type" => "datetime", "value" => iso}) when is_binary(iso),
+    do: parse_iso8601(iso)
 
   defp decode_seen_value(_other), do: :error
 
   defp decode_datetime(nil), do: {:ok, nil}
+  defp decode_datetime(iso) when is_binary(iso), do: parse_iso8601(iso)
+  defp decode_datetime(_other), do: :error
 
-  defp decode_datetime(iso) when is_binary(iso) do
+  defp parse_iso8601(iso) do
     case DateTime.from_iso8601(iso) do
       {:ok, dt, 0} -> {:ok, dt}
       _ -> :error
     end
   end
-
-  defp decode_datetime(_other), do: :error
 
   defp decode_devices(devices) do
     Enum.reduce_while(devices, {:ok, %{}}, fn

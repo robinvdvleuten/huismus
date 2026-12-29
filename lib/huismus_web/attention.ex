@@ -54,10 +54,9 @@ defmodule HuismusWeb.Attention do
     end
   end
 
-  @doc "Why a device that cannot be reached cannot, and since when nothing was heard."
-  def lost_text(%{status: :missing}), do: gettext("Missing: its hub no longer has it.")
+  defp lost_text(%{status: :missing}), do: gettext("Missing: its hub no longer has it.")
 
-  def lost_text(device) do
+  defp lost_text(device) do
     if at = last_heard(device),
       do: gettext("Cannot be reached. Last heard at %{time}.", time: Clock.local(at)),
       else: gettext("Cannot be reached.")
@@ -85,7 +84,6 @@ defmodule HuismusWeb.Attention do
         do: Capability.text(kind, value)
   end
 
-  # An alarm that says nothing, and what a rule waits for.
   defp unknowns(device, needed) do
     for %{kind: kind, state: %{value: nil}} = capability <- device.capabilities do
       cond do
