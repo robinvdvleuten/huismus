@@ -89,7 +89,10 @@ defmodule HuismusWeb.DeviceLive do
     <Layouts.app flash={@flash} page={:devices}>
       <.header>
         {@page_title}
-        <:subtitle :if={@device.own_name}>{@device.announced_name}</:subtitle>
+        <:subtitle>
+          <span :if={@device.own_name}>{@device.announced_name} · </span>
+          <span id="device-uid" class="font-mono text-xs select-all">{@device.uid}</span>
+        </:subtitle>
       </.header>
       <section
         id="device-now"

@@ -57,6 +57,7 @@ defmodule HuismusWeb.DeviceLiveTest do
     {:ok, rule} = Huismus.Rules.save(%{"version" => 1, "kind" => "while", "lines" => lines})
 
     {:ok, view, _html} = live(conn, ~p"/devices/#{id}")
+    assert has_element?(view, "#device-uid", uid)
     assert has_element?(view, "#value-humidity", ~r/50\.0 % *\n? *· \d\d:\d\d/)
     assert has_element?(view, "#device-rules a[href='/rules#rule-#{rule.id}']", "rule 1")
 
