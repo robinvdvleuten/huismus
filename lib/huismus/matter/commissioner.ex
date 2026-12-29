@@ -54,13 +54,23 @@ defmodule Huismus.Matter.Commissioner do
 
     on_progress.({:step, :pase})
 
-    with {:ok, session} <- PASE.establish(address, port, passcode, session_opts),
-         _ = on_progress.({:step, :commission}),
-         {:ok, device} <- close_after(session, &add_to_fabric(&1, fabric)),
-         _ = on_progress.({:step, :verify}),
-         {:ok, session} <- CASE.establish(address, port, fabric, device.node_id, session_opts),
-         :ok <- close_after(session, &complete/1) do
-      {:ok, device}
+    # Keep the PASE session open until CommissioningComplete disarms the fail-safe:
+    # sending CloseSession on PASE earlier causes spec-compliant peers to expire
+    # the fail-safe immediately and revoke the pending fabric before CASE Sigma1.
+    with {:ok, pase_session} <- PASE.establish(address, port, passcode, session_opts) do
+      try do
+        on_progress.({:step, :commission})
+
+        with {:ok, device} <- add_to_fabric(pase_session, fabric),
+             _ = on_progress.({:step, :verify}),
+             {:ok, case_session} <-
+               CASE.establish(address, port, fabric, device.node_id, session_opts),
+             :ok <- close_after(case_session, &complete/1) do
+          {:ok, device}
+        end
+      after
+        Session.close(pase_session)
+      end
     end
   end
 
