@@ -245,6 +245,7 @@ defmodule HuismusWeb.MatterLive do
   defp unreachable_reason(:not_found), do: gettext("Not found on the network")
   defp unreachable_reason(:timeout), do: gettext("Did not answer")
   defp unreachable_reason(:quiet), do: gettext("Stopped reporting")
+  defp unreachable_reason(:session_closed), do: gettext("Device closed connection")
   defp unreachable_reason({:status_report, :busy}), do: gettext("Device is busy")
 
   defp unreachable_reason({:status_report, :no_shared_trust_roots}),

@@ -71,14 +71,30 @@ defmodule Huismus.Matter.MatterJsE2ETest do
     assert_receive {:state_changed, %{device_id: ^shade_id, key: "position", new: 0.25}}, 10_000
 
     send_cmd(hub, %{cmd: "get_state"})
-    assert %{"event" => "state", "position" => 7500, "fabrics" => 1} = recv_event(hub)
+
+    assert %{"event" => "state", "position" => 7500, "fabrics" => 1, "sessions" => 1} =
+             recv_event(hub)
+
+    # Restarting the Matter controller sends CloseSession cleanly so no orphaned session stays on the hub.
+    :ok = Supervisor.terminate_child(Huismus.Integration.Supervisor, {Matter, "matter"})
+    flush()
+
+    send_cmd(hub, %{cmd: "get_state"})
+    assert %{"event" => "state", "fabrics" => 1, "sessions" => 0} = recv_event(hub)
+
+    {:ok, _pid} = Supervisor.restart_child(Huismus.Integration.Supervisor, {Matter, "matter"})
+    assert_receive {:device_updated, ^climate_id}, 10_000
+    assert_receive {:availability_changed, %{available: true}}, 10_000
+
+    send_cmd(hub, %{cmd: "get_state"})
+    assert %{"event" => "state", "fabrics" => 1, "sessions" => 1} = recv_event(hub)
 
     # Unpair removes Huismus's fabric from the matter.js bridge.
     assert :ok = Matter.unpair(node_id)
     assert Matter.nodes() == []
 
     send_cmd(hub, %{cmd: "get_state"})
-    assert %{"event" => "state", "fabrics" => 0} = recv_event(hub)
+    assert %{"event" => "state", "fabrics" => 0, "sessions" => 0} = recv_event(hub)
   end
 
   defp start_hub do
@@ -105,6 +121,14 @@ defmodule Huismus.Matter.MatterJsE2ETest do
 
   defp send_cmd(port, map) do
     Port.command(port, JSON.encode!(map) <> "\n")
+  end
+
+  defp flush do
+    receive do
+      _msg -> flush()
+    after
+      0 -> :ok
+    end
   end
 
   defp recv_event(port, timeout \\ 15_000) do

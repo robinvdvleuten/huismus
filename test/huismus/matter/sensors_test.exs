@@ -18,12 +18,15 @@ defmodule Huismus.Matter.SensorsTest do
     # Lift and PositionAwareLift, so the shade can be set.
     FakeSensor.update_attribute(2, :window_covering, :feature_map, 0b101)
 
+    Home.subscribe()
     fabric = Fabric.new()
     {:ok, node} = Commissioner.commission({127, 0, 0, 1}, port, @passcode, fabric)
     fabric = Fabric.put_node(fabric, node)
     sensors = start_supervised!({Sensors, fabric: fabric, node: node})
     on_exit(fn -> Home.remove_entry("matter") end)
 
+    assert_receive {:availability_changed, %{available: true}}, 5_000
+    flush_mailbox()
     sensors_state = :sys.get_state(sensors)
     session = sensors_state.session
 
@@ -44,7 +47,6 @@ defmodule Huismus.Matter.SensorsTest do
       end)
 
     {:ok, sensors_port} = :inet.port(session_state.channel.socket)
-    Home.subscribe()
 
     hub = %Channel{
       socket: socket,
@@ -57,6 +59,7 @@ defmodule Huismus.Matter.SensorsTest do
     %{
       hub: hub,
       id: id,
+      node: node,
       sensors: sensors,
       session: session,
       subscription_id: sensors_state.subscription_id
@@ -215,6 +218,107 @@ defmodule Huismus.Matter.SensorsTest do
     refute_receive {:state_changed, _}, 50
   end
 
+  test "sends CloseSession when Sensors is stopped by its supervisor", %{
+    hub: hub,
+    node: node,
+    sensors: sensors
+  } do
+    alias MatterEx.Protocol.StatusReport
+
+    ref = Process.monitor(sensors)
+    :ok = stop_supervised({Sensors, "matter", node.node_id})
+    assert_receive {:DOWN, ^ref, :process, ^sensors, :shutdown}
+
+    assert_receive {:udp, _socket, _address, _port, close_frame}, 1_000
+
+    assert {:ok, _hub, %{opcode: :status_report, needs_ack: false, payload: payload}} =
+             Channel.receive_frame(hub, close_frame)
+
+    assert {:ok, %StatusReport{general_code: 0, protocol_id: 0, protocol_code: 0x0003}} =
+             StatusReport.decode(payload)
+  end
+
+  test "handles inbound CloseSession from peer without echoing CloseSession or crashing Sensors",
+       %{
+         hub: hub,
+         id: id,
+         sensors: sensors,
+         session: session
+       } do
+    session_ref = Process.monitor(session)
+    _hub = Channel.send_close_session(hub)
+
+    assert_receive {:DOWN, ^session_ref, :process, ^session, :normal}, 1_000
+    assert_receive {:availability_changed, %{device_id: ^id, available: false}}, 1_000
+
+    # Sensors stayed alive and scheduled a reconnect with backoff instead of crashing.
+    state = :sys.get_state(sensors)
+    assert state.session == nil
+    assert state.connect_timer != nil
+
+    # No CloseSession echoed back on the dead session.
+    refute_receive {:udp, _socket, _address, _port, _frame}, 100
+  end
+
+  test "acknowledges late unsolicited responses immediately without leaking acks", %{
+    hub: hub,
+    session: session
+  } do
+    late = %{exchange_id: 9999, initiator: true}
+
+    {_hub, _frame, counter} =
+      Channel.send_response(
+        hub,
+        late,
+        :interaction_model,
+        :status_response,
+        IM.encode(%IM.StatusResponse{status: 0})
+      )
+
+    assert_receive {:udp, _socket, _address, _port, ack_frame}, 1_000
+
+    assert {:ok, _hub, %{opcode: :standalone_ack, exchange_id: 9999, ack_counter: ^counter}} =
+             Channel.receive_frame(hub, ack_frame)
+
+    assert :sys.get_state(session).acks == %{}
+  end
+
+  test "masks replay window bitmap to 32 bits across counter jumps", %{
+    hub: hub,
+    session: session,
+    subscription_id: subscription_id
+  } do
+    # Jump peer counter by 100 to verify the bitmap never grows past 32 bits.
+    jumped_hub =
+      put_in(hub.session.counter.local_counter, hub.session.counter.local_counter + 100)
+
+    {_hub, _frame, _counter} =
+      report(jumped_hub, 55, subscription_id, [{{1, 0x0405, 0}, {:uint, 4500}}])
+
+    assert_receive {:udp, _socket, _address, _port, _answer}, 1_000
+
+    %{channel: %{session: %{counter: %{peer_windows: %{peer: {_max, bitmap}}}}}} =
+      :sys.get_state(session)
+
+    assert bitmap <= 0xFFFFFFFF
+  end
+
+  test "does not trigger static ReadRequest when PartsList report is unchanged", %{
+    hub: hub,
+    subscription_id: subscription_id
+  } do
+    parts = {0, 0x001D, 0x0003}
+
+    {_hub, _frame, _counter} =
+      report(hub, 60, subscription_id, [{parts, {:array, [{:uint, 1}, {:uint, 2}]}}])
+
+    assert_receive {:udp, _socket, _address, _port, answer}, 1_000
+    assert {:ok, _hub, %{opcode: :status_response}} = Channel.receive_frame(hub, answer)
+
+    # No follow-up ReadRequest should be sent because PartsList did not change.
+    refute_receive {:udp, _socket, _address, _port, _read_req}, 150
+  end
+
   defp accept(hub, frame) do
     {:ok, hub, %{opcode: :invoke_request, message_counter: counter} = command} =
       Channel.receive_frame(hub, frame)
@@ -225,5 +329,13 @@ defmodule Huismus.Matter.SensorsTest do
       IM.encode(%IM.InvokeResponse{invoke_responses: [{:status, %{path: path, status: 0}}]})
 
     Channel.send_response(hub, command, :interaction_model, :invoke_response, answer, counter)
+  end
+
+  defp flush_mailbox do
+    receive do
+      _msg -> flush_mailbox()
+    after
+      0 -> :ok
+    end
   end
 end

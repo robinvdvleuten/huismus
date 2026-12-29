@@ -164,6 +164,7 @@ rl.on("line", async (line) => {
           temperature: climate.state.temperatureMeasurement.measuredValue,
           position: shade.state.windowCovering.currentPositionLiftPercent100ths,
           fabrics: server.state.operationalCredentials.commissionedFabrics,
+          sessions: Object.keys(server.state.sessions.sessions).length,
         });
         break;
       default:

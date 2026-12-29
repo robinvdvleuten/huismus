@@ -67,8 +67,11 @@ defmodule Huismus.Matter.Session do
     end
   end
 
-  defp start_link(address, port, opts),
-    do: GenServer.start_link(__MODULE__, {address, port, opts})
+  defp start_link(address, port, opts) do
+    if Keyword.get(opts, :link, true),
+      do: GenServer.start_link(__MODULE__, {address, port, opts}),
+      else: GenServer.start(__MODULE__, {address, port, opts})
+  end
 
   defp attempt_handshake(
          pid,
@@ -248,12 +251,20 @@ defmodule Huismus.Matter.Session do
 
   @impl true
   def init({address, port, opts}) do
+    # Ensure terminate/2 sends CloseSession even when stopped by a supervisor (:shutdown).
+    Process.flag(:trap_exit, true)
+
     with {:ok, channel} <- Channel.open(address, port, opts) do
+      owner = Keyword.get(opts, :owner)
+      owner_ref = if owner, do: Process.monitor(owner)
+
       {:ok,
        %{
          channel: channel,
          handler: nil,
+         handler_ref: owner_ref,
          buffered: [],
+         peer_closed: false,
          # Pending outbound frames awaiting ack or reply, by message counter.
          pending: %{},
          # Latest unacknowledged peer message counter, by exchange id.
@@ -314,25 +325,34 @@ defmodule Huismus.Matter.Session do
   end
 
   def handle_call({:set_handler, handler}, _from, state) do
+    if state.handler_ref, do: Process.demonitor(state.handler_ref, [:flush])
+    ref = Process.monitor(handler)
+
     for message <- Enum.reverse(state.buffered),
         do: send(handler, {:matter_message, self(), message})
 
-    {:reply, :ok, %{state | handler: handler, buffered: []}}
+    {:reply, :ok, %{state | handler: handler, handler_ref: ref, buffered: []}}
   end
 
   @impl true
   def handle_info({:udp, socket, address, port, data}, %{channel: %{socket: socket}} = state) do
-    state =
+    result =
       with true <- {address, port} == state.channel.peer,
            {:ok, channel, message} <- Channel.receive_frame(state.channel, data) do
         %{state | channel: channel} |> mark_acked(message.ack_counter) |> dispatch(message)
       else
-        {:skip, channel} -> %{state | channel: channel}
-        false -> state
+        {:skip, channel} -> {:continue, %{state | channel: channel}}
+        false -> {:continue, state}
       end
 
-    Channel.receive_once(state.channel)
-    {:noreply, state}
+    case result do
+      {:continue, state} ->
+        Channel.receive_once(state.channel)
+        {:noreply, state}
+
+      {:peer_closed, state} ->
+        {:stop, :normal, %{state | peer_closed: true}}
+    end
   end
 
   def handle_info({:retry, counter}, state) do
@@ -356,35 +376,87 @@ defmodule Huismus.Matter.Session do
   def handle_info({:no_answer, counter}, state),
     do: {:noreply, finish(state, counter, {:error, :timeout})}
 
+  def handle_info({:DOWN, ref, :process, _pid, _reason}, %{handler_ref: ref} = state),
+    do: {:stop, :normal, %{state | handler: nil, handler_ref: nil}}
+
+  def handle_info({:EXIT, _pid, :normal}, state), do: {:noreply, state}
+  def handle_info({:EXIT, _pid, reason}, state), do: {:stop, reason, state}
+
   def handle_info(_message, state), do: {:noreply, state}
 
   @impl true
   def terminate(_reason, state) do
     Enum.each(Map.keys(state.pending), &finish(state, &1, {:error, :closed}))
-    channel = Channel.send_close_session(state.channel)
+
+    channel =
+      if state.peer_closed,
+        do: state.channel,
+        else: Channel.send_close_session(state.channel)
+
     Channel.close(channel)
     :ok
   end
 
-  defp dispatch(state, %{opcode: :standalone_ack}), do: state
+  defp dispatch(state, %{opcode: :standalone_ack}), do: {:continue, state}
 
   defp dispatch(state, message) do
-    state =
-      if message.needs_ack,
-        do: put_in(state.acks[message.exchange_id], message.message_counter),
-        else: state
+    if state.channel.session != nil and peer_close_session?(message) do
+      channel =
+        if message.needs_ack do
+          Channel.send_ack(
+            state.channel,
+            message.exchange_id,
+            message.message_counter,
+            not message.initiator
+          )
+        else
+          state.channel
+        end
 
+      if state.handler, do: send(state.handler, {:matter_session_closed, self()})
+      {:peer_closed, %{state | channel: channel}}
+    else
+      {:continue, dispatch_message(state, message)}
+    end
+  end
+
+  defp dispatch_message(state, message) do
     case waiting_exchange(state.pending, message) do
       {counter, _pending} ->
+        state = record_ack(state, message)
         finish(state, counter, {:ok, message})
 
       nil when message.initiator ->
+        state = record_ack(state, message)
         deliver_to_handler(state, message)
 
+      # Late or unsolicited response: acknowledge immediately if asked so the
+      # peer stops retransmitting, without leaking an entry in state.acks.
       nil ->
-        state
+        if message.needs_ack do
+          channel =
+            Channel.send_ack(state.channel, message.exchange_id, message.message_counter, true)
+
+          %{state | channel: channel}
+        else
+          state
+        end
     end
   end
+
+  defp record_ack(state, %{needs_ack: true} = message),
+    do: put_in(state.acks[message.exchange_id], message.message_counter)
+
+  defp record_ack(state, _message), do: state
+
+  defp peer_close_session?(%{opcode: :status_report, payload: payload}) do
+    case StatusReport.decode(payload) do
+      {:ok, %StatusReport{protocol_id: @protocol_secure_channel, protocol_code: 0x0003}} -> true
+      _ -> false
+    end
+  end
+
+  defp peer_close_session?(_message), do: false
 
   defp waiting_exchange(pending, %{initiator: false, exchange_id: exchange_id}) do
     Enum.find(pending, fn {_counter, entry} ->

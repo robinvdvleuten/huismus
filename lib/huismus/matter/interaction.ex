@@ -155,7 +155,9 @@ defmodule Huismus.Matter.Interaction do
     end
   end
 
-  defp collect_read(_session, _exchange_id, %{opcode: :status_response} = reply, _values) do
+  defp collect_read(session, exchange_id, %{opcode: :status_response} = reply, _values) do
+    :ok = Session.acknowledge(session, exchange_id)
+
     case IM.decode(:status_response, reply.payload) do
       {:ok, %IM.StatusResponse{status: status}} ->
         {:error, {:status, status}}
@@ -166,7 +168,9 @@ defmodule Huismus.Matter.Interaction do
     end
   end
 
-  defp collect_read(_session, _exchange_id, reply, _values) do
+  defp collect_read(session, exchange_id, reply, _values) do
+    :ok = Session.acknowledge(session, exchange_id)
+
     Logger.warning(
       "Matter read received unexpected reply: opcode=#{inspect(Map.get(reply, :opcode))}"
     )
@@ -190,12 +194,15 @@ defmodule Huismus.Matter.Interaction do
         {:ok, values, %{subscription_id: id, max_interval: max_interval}}
 
       error ->
+        :ok = Session.acknowledge(session, exchange_id)
         Logger.warning("Matter subscribe_response failed to decode: #{inspect(error)}")
         {:error, :unexpected_response}
     end
   end
 
-  defp collect(_session, _exchange_id, %{opcode: :status_response} = reply, _values) do
+  defp collect(session, exchange_id, %{opcode: :status_response} = reply, _values) do
+    :ok = Session.acknowledge(session, exchange_id)
+
     case IM.decode(:status_response, reply.payload) do
       {:ok, %IM.StatusResponse{status: status}} ->
         {:error, {:status, status}}
@@ -206,7 +213,9 @@ defmodule Huismus.Matter.Interaction do
     end
   end
 
-  defp collect(_session, _exchange_id, reply, _values) do
+  defp collect(session, exchange_id, reply, _values) do
+    :ok = Session.acknowledge(session, exchange_id)
+
     Logger.warning(
       "Matter subscribe received unexpected reply: opcode=#{inspect(Map.get(reply, :opcode))}"
     )

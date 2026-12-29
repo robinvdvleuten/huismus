@@ -104,6 +104,10 @@ defmodule Huismus.Matter.Sensors do
 
   @impl true
   def init(opts) do
+    # Trap exits so terminate/2 sends CloseSession on supervisor shutdown/unpair,
+    # and so unexpected Session exits reconnect with backoff instead of tight-looping.
+    Process.flag(:trap_exit, true)
+
     fabric = Keyword.fetch!(opts, :fabric)
     node = Keyword.fetch!(opts, :node)
     entry = Keyword.get(opts, :entry, "matter")
@@ -116,12 +120,15 @@ defmodule Huismus.Matter.Sensors do
       entry: entry,
       home: home,
       session: nil,
+      connector: nil,
+      connect_ref: nil,
       subscription_id: nil,
       node_uid: fallback_uid,
       values: %{},
       announced: %{},
       max_interval: @max_interval,
       quiet_timer: nil,
+      connect_timer: nil,
       retry_ms: @first_retry_ms,
       # What the messages so far of a report in several gave, by its exchange.
       partial: {nil, %{}}
@@ -159,10 +166,102 @@ defmodule Huismus.Matter.Sensors do
   end
 
   @impl true
-  def handle_info(:connect, state), do: {:noreply, connect(state)}
+  def handle_info(:connect, %{session: session} = state) when not is_nil(session),
+    do: {:noreply, %{state | connect_timer: nil}}
+
+  def handle_info(:connect, %{connector: connector} = state) when not is_nil(connector),
+    do: {:noreply, %{state | connect_timer: nil}}
+
+  def handle_info(:connect, state), do: {:noreply, connect(%{state | connect_timer: nil})}
+
+  def handle_info(
+        {:connect_ok, ref, session, peer, values, subscription},
+        %{connect_ref: ref} = state
+      ) do
+    Process.link(session)
+    :ok = Session.set_handler(session, self())
+    now = DateTime.utc_now()
+    node_id = state.node.node_id
+
+    Logger.info("subscribed to Matter node #{node_id}")
+
+    Matter.update_node_status(state.entry, node_id, %{
+      status: :connected,
+      connected_at: now,
+      last_report_at: now,
+      last_error: nil,
+      peer: peer
+    })
+
+    Matter.record_event(
+      state.entry,
+      :info,
+      {:node, node_id},
+      "Subscribed (max interval #{subscription.max_interval} s)",
+      peer
+    )
+
+    state =
+      %{
+        state
+        | connector: nil,
+          connect_ref: nil,
+          session: session,
+          subscription_id: subscription.subscription_id,
+          max_interval: subscription.max_interval,
+          retry_ms: @first_retry_ms
+      }
+      |> put_values(values, false)
+      |> available()
+      |> watch()
+
+    {:noreply, state}
+  end
+
+  def handle_info({:connect_ok, _stale, session, _peer, _values, _subscription}, state) do
+    Session.close(session)
+    {:noreply, state}
+  end
+
+  def handle_info({:connect_error, ref, reason, peer}, %{connect_ref: ref} = state) do
+    {:noreply, connect_failed(%{state | connector: nil, connect_ref: nil}, reason, peer)}
+  end
 
   def handle_info({:matter_message, session, message}, %{session: session} = state) do
     {:noreply, take_message(state, message)}
+  end
+
+  def handle_info({:matter_session_closed, session}, %{session: session} = state) do
+    Logger.warning("Matter peer closed session, reconnecting")
+
+    Matter.record_event(
+      state.entry,
+      :warning,
+      {:node, state.node.node_id},
+      "Peer closed session, reconnecting"
+    )
+
+    {:noreply, disconnect_and_retry(state, :session_closed)}
+  end
+
+  def handle_info({:EXIT, connector, :normal}, %{connector: connector} = state),
+    do: {:noreply, %{state | connector: nil}}
+
+  def handle_info({:EXIT, connector, reason}, %{connector: connector} = state) do
+    {:noreply, connect_failed(%{state | connector: nil, connect_ref: nil}, reason, nil)}
+  end
+
+  def handle_info({:EXIT, session, reason}, %{session: session} = state) do
+    Logger.warning("Matter session exited (#{inspect(reason)}), reconnecting")
+
+    Matter.record_event(
+      state.entry,
+      :warning,
+      {:node, state.node.node_id},
+      "Session ended (#{inspect(reason)}), reconnecting"
+    )
+
+    {:noreply, disconnect_and_retry(state, :session_closed)}
   end
 
   def handle_info({:static_values, session, values}, %{session: session} = state) do
@@ -186,7 +285,7 @@ defmodule Huismus.Matter.Sensors do
 
     if state.session, do: Session.close(state.session)
     mark_unavailable(state)
-    {:noreply, connect(%{state | session: nil, partial: {nil, %{}}})}
+    {:noreply, connect(%{state | session: nil, quiet_timer: nil, partial: {nil, %{}}})}
   end
 
   # A message from a closed session, or a timer that was replaced.
@@ -194,6 +293,7 @@ defmodule Huismus.Matter.Sensors do
 
   @impl true
   def terminate(_reason, state) do
+    if state.connector, do: Process.exit(state.connector, :shutdown)
     if state.session, do: Session.close(state.session)
     :ok
   end
@@ -247,19 +347,44 @@ defmodule Huismus.Matter.Sensors do
     end
   end
 
+  # Runs discovery, CASE, initial read, and subscribe in a linked worker so
+  # Sensors stays responsive to commands and supervisor shutdowns while connecting.
   defp connect(state) do
+    if state.session, do: Session.close(state.session)
+    state = cancel_connect_timer(%{state | session: nil})
+    parent = self()
     fabric = state.fabric
     node_id = state.node.node_id
+    entry = state.entry
 
+    ref = make_ref()
+
+    connector =
+      spawn_link(fn ->
+        case open_subscription(fabric, node_id, entry, parent) do
+          {:ok, session, peer, values, subscription} ->
+            send(parent, {:connect_ok, ref, session, peer, values, subscription})
+
+          {:error, reason, peer} ->
+            send(parent, {:connect_error, ref, reason, peer})
+        end
+      end)
+
+    %{state | connector: connector, connect_ref: ref}
+  end
+
+  defp open_subscription(fabric, node_id, entry, owner) do
     case Discovery.operational(fabric, node_id) do
       {:ok, address, port} ->
         peer = Matter.format_peer(address, port)
 
         case_opts = [
+          link: false,
+          owner: owner,
           on_event: fn
             {:busy_retry, CASE, wait_ms, attempt, max} ->
               Matter.record_event(
-                state.entry,
+                entry,
                 :warning,
                 {:node, node_id},
                 "CASE peer busy, retrying in #{wait_ms} ms (#{attempt}/#{max})",
@@ -273,43 +398,13 @@ defmodule Huismus.Matter.Sensors do
 
         with {:ok, session} <- CASE.establish(address, port, fabric, node_id, case_opts),
              {:ok, values, subscription} <- prime_and_subscribe(session) do
-          Logger.info("subscribed to Matter node #{node_id}")
-          :ok = Session.set_handler(session, self())
-          now = DateTime.utc_now()
-
-          Matter.update_node_status(state.entry, node_id, %{
-            status: :connected,
-            connected_at: now,
-            last_report_at: now,
-            last_error: nil,
-            peer: peer
-          })
-
-          Matter.record_event(
-            state.entry,
-            :info,
-            {:node, node_id},
-            "Subscribed (max interval #{subscription.max_interval} s)",
-            peer
-          )
-
-          %{
-            state
-            | session: session,
-              subscription_id: subscription.subscription_id,
-              max_interval: subscription.max_interval,
-              retry_ms: @first_retry_ms
-          }
-          |> put_values(values, false)
-          |> available()
-          |> watch()
+          {:ok, session, peer, values, subscription}
         else
-          {:error, reason} ->
-            connect_failed(state, reason, peer)
+          {:error, reason} -> {:error, reason, peer}
         end
 
       {:error, reason} ->
-        connect_failed(state, reason, nil)
+        {:error, reason, nil}
     end
   end
 
@@ -331,8 +426,39 @@ defmodule Huismus.Matter.Sensors do
     )
 
     mark_unavailable(state)
-    Process.send_after(self(), :connect, state.retry_ms)
-    %{state | retry_ms: min(state.retry_ms * 2, @max_retry_ms)}
+    schedule_reconnect(state)
+  end
+
+  defp disconnect_and_retry(state, reason) do
+    state = cancel_quiet_timer(state)
+
+    Matter.update_node_status(state.entry, state.node.node_id, %{
+      status: :unreachable,
+      last_error: reason
+    })
+
+    mark_unavailable(state)
+    schedule_reconnect(%{state | session: nil, partial: {nil, %{}}})
+  end
+
+  defp schedule_reconnect(state) do
+    state = cancel_connect_timer(state)
+    timer = Process.send_after(self(), :connect, state.retry_ms)
+    %{state | connect_timer: timer, retry_ms: min(state.retry_ms * 2, @max_retry_ms)}
+  end
+
+  defp cancel_connect_timer(%{connect_timer: nil} = state), do: state
+
+  defp cancel_connect_timer(%{connect_timer: timer} = state) do
+    Process.cancel_timer(timer)
+    %{state | connect_timer: nil}
+  end
+
+  defp cancel_quiet_timer(%{quiet_timer: nil} = state), do: state
+
+  defp cancel_quiet_timer(%{quiet_timer: {_id, timer}} = state) do
+    Process.cancel_timer(timer)
+    %{state | quiet_timer: nil}
   end
 
   defp format_reason({:status_report, status}), do: "status_report #{inspect(status)}"
@@ -391,7 +517,7 @@ defmodule Huismus.Matter.Sensors do
         do: Home.available(state.entry, device.uid, device.reachable, state.home)
     end
 
-    if (refresh? and state.session) && Device.parts_changed?(values) do
+    if (refresh? and state.session) && Device.parts_changed?(values, state.values) do
       session = state.session
       parent = self()
 

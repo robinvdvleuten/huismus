@@ -249,10 +249,24 @@ defmodule Huismus.Matter.Channel do
 
   defp open_frame(%__MODULE__{session: session} = channel, data) do
     case SecureChannel.open(session, data) do
-      {:ok, message, session} -> {:ok, %{channel | session: session}, message}
-      {:error, :duplicate} -> {:skip, acknowledge_again(channel, data)}
-      {:error, _reason} -> {:skip, channel}
+      {:ok, message, session} ->
+        {:ok, %{channel | session: mask_counter_windows(session)}, message}
+
+      {:error, :duplicate} ->
+        {:skip, acknowledge_again(channel, data)}
+
+      {:error, _reason} ->
+        {:skip, channel}
     end
+  end
+
+  # MatterEx.Protocol.Counter shifts its replay bitmap without masking to 32 bits,
+  # which would otherwise grow an arbitrary-precision bignum on long-lived sessions.
+  defp mask_counter_windows(%{counter: %{peer_windows: windows} = counter} = session) do
+    masked =
+      Map.new(windows, fn {peer, {max, bitmap}} -> {peer, {max, band(bitmap, 0xFFFFFFFF)}} end)
+
+    %{session | counter: %{counter | peer_windows: masked}}
   end
 
   # The device sends a message again when our acknowledgement got lost.

@@ -71,10 +71,10 @@ defmodule Huismus.Matter.Device do
   @doc "All attributes `devices/3` reads (both static and dynamic)."
   def paths, do: Enum.uniq(static_paths() ++ subscribe_paths())
 
-  @doc "Whether `values` includes a `Descriptor.PartsList` update."
-  def parts_changed?(values) do
-    Enum.any?(values, fn {{_endpoint, cluster, attribute}, _value} ->
-      cluster == @descriptor and attribute == @parts_list
+  @doc "Whether `values` includes a `Descriptor.PartsList` update that differs from `previous`."
+  def parts_changed?(values, previous \\ %{}) do
+    Enum.any?(values, fn {{_endpoint, cluster, attribute} = key, value} ->
+      cluster == @descriptor and attribute == @parts_list and Map.get(previous, key) != value
     end)
   end
 
