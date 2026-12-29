@@ -79,8 +79,8 @@ defmodule Huismus.Matter.Session do
   end
 
   @doc "Sends a response to `message` on its exchange with MRP retransmissions."
-  def respond(pid, message, protocol, opcode, payload),
-    do: GenServer.call(pid, {:respond, message, protocol, opcode, payload})
+  def respond(pid, message, protocol, opcode, payload, opts \\ []),
+    do: GenServer.call(pid, {:respond, message, protocol, opcode, payload, opts})
 
   @doc "Sends a standalone acknowledgement for the last unacknowledged message on `exchange_id`."
   def acknowledge(pid, exchange_id, initiator \\ true),
@@ -129,13 +129,20 @@ defmodule Huismus.Matter.Session do
     {:noreply, track_sent(%{state | acks: acks}, sent, exchange_id, from)}
   end
 
-  def handle_call({:respond, message, protocol, opcode, payload}, _from, state) do
+  def handle_call({:respond, message, protocol, opcode, payload, opts}, _from, state) do
     {ack, acks} = Map.pop(state.acks, message.exchange_id)
+    needs_ack = Keyword.get(opts, :needs_ack, true)
 
-    sent =
-      Channel.send_response(state.channel, message, protocol, opcode, payload, ack)
+    {channel, _frame, _counter} =
+      sent =
+      Channel.send_response(state.channel, message, protocol, opcode, payload, ack, needs_ack)
 
-    {:reply, :ok, track_sent(%{state | acks: acks}, sent, message.exchange_id, nil)}
+    state =
+      if needs_ack,
+        do: track_sent(%{state | acks: acks}, sent, message.exchange_id, nil),
+        else: %{state | channel: channel, acks: acks}
+
+    {:reply, :ok, state}
   end
 
   def handle_call({:acknowledge, exchange_id, initiator}, _from, state) do
@@ -209,7 +216,8 @@ defmodule Huismus.Matter.Session do
   @impl true
   def terminate(_reason, state) do
     Enum.each(Map.keys(state.pending), &finish(state, &1, {:error, :closed}))
-    Channel.close(state.channel)
+    channel = Channel.send_close_session(state.channel)
+    Channel.close(channel)
     :ok
   end
 

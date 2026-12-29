@@ -40,22 +40,42 @@ defmodule Huismus.Matter.Device do
     "position" => {@window_covering, 0x05, 0b101, :closed_ten_thousandths}
   }
 
-  @doc "The attributes `devices/3` reads, as paths for `Interaction.subscribe/4`."
-  def paths do
-    describing = [
-      {@basic_information, @product_name},
-      {@basic_information, @unique_id},
-      {@bridged_device_basic_information, @node_label},
-      {@bridged_device_basic_information, @unique_id},
-      {@bridged_device_basic_information, @reachable},
+  @doc """
+  Static/descriptor attributes read once on connect (and refreshed if a bridge's
+  `PartsList` changes), instead of consuming subscription path slots on the hub.
+  """
+  def static_paths do
+    for {cluster, attribute} <- [
+          {@basic_information, @product_name},
+          {@basic_information, @unique_id},
+          {@bridged_device_basic_information, @node_label},
+          {@bridged_device_basic_information, @unique_id},
+          {@window_covering, @feature_map}
+        ],
+        do: %{cluster: cluster, attribute: attribute}
+  end
+
+  @doc "Dynamic attributes subscribed to via `Interaction.subscribe/4`."
+  def subscribe_paths do
+    dynamic = [
       {@descriptor, @parts_list},
-      {@window_covering, @feature_map}
+      {@bridged_device_basic_information, @reachable}
     ]
 
     measuring = for {_kind, cluster, attribute, _unit} <- @capabilities, do: {cluster, attribute}
 
-    for {cluster, attribute} <- Enum.uniq(describing ++ measuring),
+    for {cluster, attribute} <- Enum.uniq(dynamic ++ measuring),
         do: %{cluster: cluster, attribute: attribute}
+  end
+
+  @doc "All attributes `devices/3` reads (both static and dynamic)."
+  def paths, do: Enum.uniq(static_paths() ++ subscribe_paths())
+
+  @doc "Whether `values` includes a `Descriptor.PartsList` update."
+  def parts_changed?(values) do
+    Enum.any?(values, fn {{_endpoint, cluster, attribute}, _value} ->
+      cluster == @descriptor and attribute == @parts_list
+    end)
   end
 
   @doc """

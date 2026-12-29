@@ -22,10 +22,10 @@ defmodule Huismus.Matter.Sensors do
   alias Huismus.Matter.{CASE, Device, Discovery, Fabric, Interaction, Session}
 
   @min_interval 1
-  @max_interval 60
+  @max_interval 300
   # How long past the promised interval to wait before connecting again.
-  @grace_ms 30_000
-  @first_retry_ms 1_000
+  @grace_ms 60_000
+  @first_retry_ms 5_000
   @max_retry_ms 60_000
 
   @doc "Registry via-tuple for the subscription of `node_id` under `entry`."
@@ -164,6 +164,10 @@ defmodule Huismus.Matter.Sensors do
     {:noreply, take_message(state, message)}
   end
 
+  def handle_info({:static_values, session, values}, %{session: session} = state) do
+    {:noreply, put_values(state, values, false)}
+  end
+
   def handle_info({:quiet, id}, %{quiet_timer: {id, _timer}} = state) do
     Logger.warning("Matter device went quiet, connecting again")
     if state.session, do: Session.close(state.session)
@@ -184,9 +188,24 @@ defmodule Huismus.Matter.Sensors do
     earlier = with {^id, values} <- state.partial, do: values, else: (_ -> %{})
 
     case Interaction.report(message, earlier) do
-      {:ok, report} ->
+      {:ok, %{subscription_id: subscription} = report}
+      when subscription == state.subscription_id ->
         answer(state.session, message, report.answer)
         take_report(state, id, report)
+
+      {:ok, _stale_subscription} ->
+        # Tell the peer to cancel this stale subscription instead of acknowledging
+        # it with SUCCESS (Matter IM spec §10.6.4).
+        Session.respond(
+          state.session,
+          message,
+          :interaction_model,
+          :status_response,
+          Interaction.invalid_subscription(),
+          needs_ack: false
+        )
+
+        state
 
       {:error, _reason} ->
         answer(state.session, message, nil)
@@ -200,15 +219,15 @@ defmodule Huismus.Matter.Sensors do
   defp answer(session, message, payload),
     do: Session.respond(session, message, :interaction_model, :status_response, payload)
 
-  defp take_report(state, id, %{subscription_id: subscription} = report)
-       when subscription == state.subscription_id do
+  defp take_report(state, id, report) do
     # A list can go on in the next message, so half a report says nothing yet.
-    if report.more?,
-      do: watch(%{state | partial: {id, report.values}}),
-      else: %{state | partial: {nil, %{}}} |> put_values(report.values) |> watch()
+    if report.more? do
+      watch(%{state | partial: {id, report.values}})
+    else
+      state = %{state | partial: {nil, %{}}} |> put_values(report.values, true) |> watch()
+      state
+    end
   end
-
-  defp take_report(state, _id, _old_subscription), do: state
 
   defp connect(state) do
     fabric = state.fabric
@@ -216,7 +235,7 @@ defmodule Huismus.Matter.Sensors do
 
     with {:ok, address, port} <- Discovery.operational(fabric, node_id),
          {:ok, session} <- CASE.establish(address, port, fabric, node_id),
-         {:ok, values, subscription} <- subscribe_or_close(session) do
+         {:ok, values, subscription} <- prime_and_subscribe(session) do
       Logger.info("subscribed to Matter node #{node_id}")
       :ok = Session.set_handler(session, self())
 
@@ -227,7 +246,7 @@ defmodule Huismus.Matter.Sensors do
           max_interval: subscription.max_interval,
           retry_ms: @first_retry_ms
       }
-      |> put_values(values)
+      |> put_values(values, false)
       |> available()
       |> watch()
     else
@@ -239,11 +258,12 @@ defmodule Huismus.Matter.Sensors do
     end
   end
 
-  defp subscribe_or_close(session) do
-    case Interaction.subscribe(session, Device.paths(), @min_interval, @max_interval) do
-      {:ok, _values, _subscription} = ok ->
-        ok
-
+  defp prime_and_subscribe(session) do
+    with {:ok, static} <- Interaction.read(session, Device.static_paths()),
+         {:ok, dynamic, subscription} <-
+           Interaction.subscribe(session, Device.subscribe_paths(), @min_interval, @max_interval) do
+      {:ok, Map.merge(static, dynamic), subscription}
+    else
       error ->
         Session.close(session)
         error
@@ -258,9 +278,9 @@ defmodule Huismus.Matter.Sensors do
     %{state | quiet_timer: {id, timer}}
   end
 
-  defp put_values(state, values) when values == %{}, do: state
+  defp put_values(state, values, _refresh?) when values == %{}, do: state
 
-  defp put_values(state, values) do
+  defp put_values(state, values, refresh?) do
     all = Map.merge(state.values, values)
     devices = Device.devices(all, state.node_uid, Map.keys(values))
     node_uid = Device.node_uid(all, state.node_uid)
@@ -289,6 +309,17 @@ defmodule Huismus.Matter.Sensors do
 
       if is_boolean(device.reachable),
         do: Home.available(state.entry, device.uid, device.reachable, state.home)
+    end
+
+    if (refresh? and state.session) && Device.parts_changed?(values) do
+      session = state.session
+      parent = self()
+
+      spawn(fn ->
+        with {:ok, static} <- Interaction.read(session, Device.static_paths()) do
+          send(parent, {:static_values, session, static})
+        end
+      end)
     end
 
     %{state | values: all, announced: announced}

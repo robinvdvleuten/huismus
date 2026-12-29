@@ -101,4 +101,21 @@ defmodule Huismus.Matter.DeviceTest do
     assert Device.node_uid(%{{0, 0x28, 0x12} => "m3-1"}, "node") == "m3-1"
     assert Device.node_uid(%{}, "node") == "node"
   end
+
+  test "separates static descriptor paths from dynamic subscription paths" do
+    static = Device.static_paths()
+    dynamic = Device.subscribe_paths()
+
+    assert %{cluster: 0x0028, attribute: 0x0003} in static
+    assert %{cluster: 0x0039, attribute: 0x0005} in static
+    assert %{cluster: 0x0102, attribute: 0xFFFC} in static
+    refute %{cluster: 0x0028, attribute: 0x0003} in dynamic
+    refute %{cluster: 0x0039, attribute: 0x0005} in dynamic
+    refute %{cluster: 0x0102, attribute: 0xFFFC} in dynamic
+
+    assert %{cluster: 0x001D, attribute: 0x0003} in dynamic
+    assert %{cluster: 0x0039, attribute: 0x0011} in dynamic
+    assert %{cluster: 0x0405, attribute: 0x0000} in dynamic
+    assert length(dynamic) == 7
+  end
 end

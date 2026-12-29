@@ -165,7 +165,7 @@ defmodule Huismus.Matter.Bridge do
         device_type: 0x000E
       )
 
-    mdns = {MatterEx.MDNS, name: __MODULE__.MDNS, addresses: addresses}
+    mdns = {Huismus.Matter.Bridge.MDNS, name: __MODULE__.MDNS, addresses: addresses}
 
     {[mdns],
      Keyword.merge(node_opts,

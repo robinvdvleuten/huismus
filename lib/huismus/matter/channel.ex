@@ -4,14 +4,16 @@ defmodule Huismus.Matter.Channel do
   one Matter peer.
 
   Without a session, frames are plaintext (as PASE and CASE handshakes need).
-  Once a session is set, frames are encrypted with its keys. Reliability (MRP
-  retries, timeouts, and exchange demultiplexing) lives in
+  Once a session is set, frames are encrypted with its keys. Per Matter Core
+  Spec §4.4.1.1 / §4.4.1.4, unicast encrypted messages omit `source_node_id`
+  (`S` flag = 0) while still binding the AES-CCM nonce to `local_node_id`.
+  Reliability (MRP retries, timeouts, and exchange demultiplexing) lives in
   `Huismus.Matter.Session`.
   """
 
   import Bitwise
 
-  alias MatterEx.Protocol.{Counter, MessageCodec, ProtocolID}
+  alias MatterEx.Protocol.{Counter, MessageCodec, ProtocolID, StatusReport}
   alias MatterEx.Protocol.MessageCodec.{Header, ProtoHeader}
   alias MatterEx.SecureChannel
 
@@ -79,10 +81,18 @@ defmodule Huismus.Matter.Channel do
   end
 
   @doc "Seals and sends a response to `message` on its exchange."
-  def send_response(%__MODULE__{} = channel, message, protocol, opcode, payload, ack \\ nil) do
+  def send_response(
+        %__MODULE__{} = channel,
+        message,
+        protocol,
+        opcode,
+        payload,
+        ack \\ nil,
+        needs_ack \\ true
+      ) do
     proto = %ProtoHeader{
       initiator: not message.initiator,
-      needs_ack: true,
+      needs_ack: needs_ack,
       ack_counter: ack,
       opcode: ProtocolID.opcode(protocol, opcode),
       exchange_id: message.exchange_id,
@@ -103,6 +113,35 @@ defmodule Huismus.Matter.Channel do
       opcode: ProtocolID.opcode(:secure_channel, :standalone_ack),
       exchange_id: exchange_id,
       protocol_id: ProtocolID.protocol_id(:secure_channel)
+    }
+
+    {frame, _counter, channel} = seal(channel, proto)
+    send_frame(channel, frame)
+    channel
+  end
+
+  @doc """
+  Sends an unreliable Secure Channel `CloseSession` StatusReport (Matter Core
+  Spec §4.14.2.7) so the peer immediately frees its CASE/PASE session slot.
+  Does nothing if no encrypted session is established yet.
+  """
+  def send_close_session(%__MODULE__{session: nil} = channel), do: channel
+
+  def send_close_session(%__MODULE__{} = channel) do
+    payload =
+      StatusReport.encode(%StatusReport{
+        general_code: StatusReport.general_success(),
+        protocol_id: ProtocolID.protocol_id(:secure_channel),
+        protocol_code: StatusReport.close_session()
+      })
+
+    proto = %ProtoHeader{
+      initiator: true,
+      needs_ack: false,
+      opcode: ProtocolID.opcode(:secure_channel, :status_report),
+      exchange_id: new_exchange_id(),
+      protocol_id: ProtocolID.protocol_id(:secure_channel),
+      payload: payload
     }
 
     {frame, _counter, channel} = seal(channel, proto)
@@ -164,9 +203,27 @@ defmodule Huismus.Matter.Channel do
     {frame, channel.counter, %{channel | counter: channel.counter + 1}}
   end
 
+  # Matter Core Spec §4.4.1.1 / §4.4.1.4: unicast encrypted sessions MUST omit
+  # source_node_id (S flag = 0), while the AES-CCM nonce still uses local_node_id.
   defp seal(%__MODULE__{session: session} = channel, proto) do
-    {frame, session, counter} = SecureChannel.seal_with_counter(session, proto)
-    {frame, counter, %{channel | session: session}}
+    {counter_val, new_counter} = Counter.next(session.counter)
+
+    header = %Header{
+      session_id: session.peer_session_id,
+      message_counter: counter_val,
+      source_node_id: nil,
+      privacy: false,
+      session_type: :unicast
+    }
+
+    nonce = MessageCodec.build_nonce(0, counter_val, session.local_node_id)
+
+    frame =
+      IO.iodata_to_binary(
+        MessageCodec.encode_encrypted(header, proto, session.encrypt_key, nonce)
+      )
+
+    {frame, counter_val, %{channel | session: %{session | counter: new_counter}}}
   end
 
   # Drops resends of the message we just took, which unsecured sessions

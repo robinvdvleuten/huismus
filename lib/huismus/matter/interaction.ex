@@ -5,6 +5,7 @@ defmodule Huismus.Matter.Interaction do
 
   alias Huismus.Matter.{Channel, Session}
   alias MatterEx.IM
+  alias MatterEx.IM.Status
 
   @doc """
   Invokes `command` of `cluster` on `endpoint`. `fields` maps context tags to
@@ -51,6 +52,24 @@ defmodule Huismus.Matter.Interaction do
         {:error, :unexpected_response}
     end
   end
+
+  @doc """
+  Reads attributes once with a `ReadRequest`. Returns `{:ok, values}` where
+  `values` is `%{{endpoint, cluster, attribute} => value}`.
+  """
+  def read(session, paths) do
+    request = IM.encode(%IM.ReadRequest{attribute_paths: paths})
+    exchange_id = Channel.new_exchange_id()
+
+    with {:ok, reply} <-
+           Session.request(session, exchange_id, :interaction_model, :read_request, request) do
+      collect_read(session, exchange_id, reply, %{})
+    end
+  end
+
+  @doc "Encoded `StatusResponse(INVALID_SUBSCRIPTION)` for unknown subscription ids."
+  def invalid_subscription,
+    do: IM.encode(%IM.StatusResponse{status: Status.status_code(:invalid_subscription)})
 
   @doc """
   Subscribes to attributes. Each path is a map with `:endpoint`, `:cluster`
@@ -109,6 +128,28 @@ defmodule Huismus.Matter.Interaction do
   end
 
   def report(_message, _values), do: {:error, :unexpected_message}
+
+  defp collect_read(session, exchange_id, %{opcode: :report_data} = message, values) do
+    with {:ok, report} <- report(message, values) do
+      if report.more? do
+        with {:ok, reply} <-
+               Session.request(session, exchange_id, :interaction_model, :status_response, ok()),
+             do: collect_read(session, exchange_id, reply, report.values)
+      else
+        :ok = Session.acknowledge(session, exchange_id)
+        {:ok, report.values}
+      end
+    end
+  end
+
+  defp collect_read(_session, _exchange_id, %{opcode: :status_response} = reply, _values) do
+    case IM.decode(:status_response, reply.payload) do
+      {:ok, %IM.StatusResponse{status: status}} -> {:error, {:status, status}}
+      _ -> {:error, :unexpected_response}
+    end
+  end
+
+  defp collect_read(_session, _exchange_id, _reply, _values), do: {:error, :unexpected_response}
 
   # The device answers in ReportData chunks, each wanting a status back, and
   # then confirms the subscription.

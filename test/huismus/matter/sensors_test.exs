@@ -160,6 +160,50 @@ defmodule Huismus.Matter.SensorsTest do
         do: refute(printed =~ inspect(key, limit: :infinity))
   end
 
+  test "omits source_node_id on unicast encrypted frames and sends CloseSession on close", %{
+    hub: hub,
+    id: id,
+    session: session
+  } do
+    alias MatterEx.Protocol.MessageCodec.Header
+    alias MatterEx.Protocol.StatusReport
+
+    command = Task.async(fn -> Home.command(id, %{"position" => 0.25}) end)
+    assert_receive {:udp, _socket, _address, _port, frame}
+
+    # Matter Core Spec §4.4.1.4: unicast encrypted headers MUST omit source_node_id (S = 0).
+    assert {:ok, %Header{source_node_id: nil}, _rest} = Header.decode(frame)
+    accept(hub, frame)
+    assert Task.await(command) == :ok
+    assert_receive {:udp, _socket, _address, _port, _ack}
+
+    # Closing the session sends an unreliable CloseSession StatusReport (0x0003).
+    :ok = Huismus.Matter.Session.close(session)
+    assert_receive {:udp, _socket, _address, _port, close_frame}
+
+    assert {:ok, _hub, %{opcode: :status_report, needs_ack: false, payload: payload}} =
+             Channel.receive_frame(hub, close_frame)
+
+    assert {:ok, %StatusReport{general_code: 0, protocol_id: 0, protocol_code: 0x0003}} =
+             StatusReport.decode(payload)
+  end
+
+  test "replies INVALID_SUBSCRIPTION for a stale subscription id", %{
+    hub: hub,
+    subscription_id: subscription_id
+  } do
+    humidity = [{{1, 0x0405, 0}, {:uint, 9999}}]
+    {hub, _frame, _counter} = report(hub, 42, subscription_id + 99, humidity)
+
+    assert_receive {:udp, _socket, _address, _port, reply}
+
+    assert {:ok, _hub, %{opcode: :status_response, payload: payload}} =
+             Channel.receive_frame(hub, reply)
+
+    assert {:ok, %IM.StatusResponse{status: 0x7D}} = IM.decode(:status_response, payload)
+    refute_receive {:state_changed, _}, 50
+  end
+
   defp accept(hub, frame) do
     {:ok, hub, %{opcode: :invoke_request, message_counter: counter} = command} =
       Channel.receive_frame(hub, frame)
