@@ -27,8 +27,8 @@ defmodule Huismus.Matter.Channel do
     :node_id,
     :counter,
     :session,
-    :last_received,
-    :attempt_timeout
+    :attempt_timeout,
+    seen_unsecured: MapSet.new()
   ]
 
   @doc "Opens a UDP socket to `address` and `port` in `active: :once` mode."
@@ -53,7 +53,7 @@ defmodule Huismus.Matter.Channel do
 
   @doc "Switches the channel to an established encrypted session."
   def set_session(%__MODULE__{} = channel, session),
-    do: %{channel | session: session, last_received: nil}
+    do: %{channel | session: session, seen_unsecured: MapSet.new()}
 
   def new_exchange_id, do: random(16)
 
@@ -163,7 +163,7 @@ defmodule Huismus.Matter.Channel do
   def receive_frame(%__MODULE__{} = channel, data) do
     case open_frame(channel, data) do
       {:ok, channel, %{header: header, proto: proto}} ->
-        {:ok, %{channel | last_received: header.message_counter},
+        {:ok, channel,
          %{
            opcode: opcode(proto),
            payload: proto.payload,
@@ -226,13 +226,21 @@ defmodule Huismus.Matter.Channel do
     {frame, counter_val, %{channel | session: %{session | counter: new_counter}}}
   end
 
-  # Drops resends of the message we just took, which unsecured sessions
-  # cannot tell apart otherwise; our next request acknowledges it again.
+  # Drops resends of unsecured messages already seen during the handshake so
+  # standalone ACKs cannot evict an earlier handshake message from deduplication.
   defp open_frame(%__MODULE__{session: nil} = channel, data) do
     case MessageCodec.decode(data) do
-      {:ok, %{header: %{session_id: 0, message_counter: counter}} = message}
-      when counter != channel.last_received ->
-        {:ok, channel, message}
+      {:ok, %{header: %{session_id: 0, message_counter: counter}, proto: proto} = message} ->
+        if MapSet.member?(channel.seen_unsecured, counter) do
+          channel =
+            if proto.needs_ack,
+              do: send_ack(channel, proto.exchange_id, counter, not proto.initiator),
+              else: channel
+
+          {:skip, channel}
+        else
+          {:ok, %{channel | seen_unsecured: MapSet.put(channel.seen_unsecured, counter)}, message}
+        end
 
       _ ->
         {:skip, channel}

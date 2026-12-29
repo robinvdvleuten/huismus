@@ -10,13 +10,24 @@ defmodule Huismus.Matter.Session do
   """
   use GenServer
 
+  require Logger
+
   alias Huismus.Matter.Channel
+  alias MatterEx.Protocol.StatusReport
 
   # Matter allows a message 5 transmissions in all.
   @attempts 5
   # How long a device may take to answer once it acknowledged the request,
   # for slow commands such as generating a key.
   @response_timeout 30_000
+  # Matter Core Spec §4.14.1.2 / §4.14.2.2: a responder may answer PASE/CASE
+  # with StatusReport(BUSY) and an optional 16-bit LE wait time in ms.
+  @busy_retries 3
+  @default_busy_wait_ms 500
+  @max_busy_wait_ms 5_000
+  @general_busy 2
+  @protocol_secure_channel 0x0000
+  @protocol_code_busy 0x0004
 
   @doc "How many times an unacknowledged message is transmitted in all."
   def attempts, do: @attempts
@@ -32,10 +43,11 @@ defmodule Huismus.Matter.Session do
   `{:error, reason}`. Call `close/1` to close the socket and stop the process.
   """
   def establish(address, port, protocol, handshake, opts \\ []) do
-    with {:ok, pid} <- start_link(address, port, opts) do
-      {:send, opcode, payload, handshake} = protocol.initiate(handshake)
+    busy_retries = Keyword.get(opts, :busy_retries, @busy_retries)
+    max_busy_wait_ms = Keyword.get(opts, :max_busy_wait_ms, @max_busy_wait_ms)
 
-      case run_handshake(pid, Channel.new_exchange_id(), protocol, handshake, opcode, payload) do
+    with {:ok, pid} <- start_link(address, port, opts) do
+      case attempt_handshake(pid, protocol, handshake, busy_retries, max_busy_wait_ms) do
         :ok ->
           {:ok, pid}
 
@@ -49,6 +61,28 @@ defmodule Huismus.Matter.Session do
   defp start_link(address, port, opts),
     do: GenServer.start_link(__MODULE__, {address, port, opts})
 
+  defp attempt_handshake(pid, protocol, handshake, retries_left, max_busy_wait_ms) do
+    {:send, opcode, payload, state} = protocol.initiate(handshake)
+    exchange_id = Channel.new_exchange_id()
+
+    case run_handshake(pid, exchange_id, protocol, state, opcode, payload) do
+      :ok ->
+        :ok
+
+      {:busy, wait_ms} when retries_left > 0 ->
+        wait_ms = min(wait_ms, max_busy_wait_ms)
+        Logger.info("Matter #{inspect(protocol)} peer busy; retrying in #{wait_ms}ms")
+        if wait_ms > 0, do: Process.sleep(wait_ms)
+        attempt_handshake(pid, protocol, handshake, retries_left - 1, max_busy_wait_ms)
+
+      {:busy, _wait_ms} ->
+        {:error, {:status_report, :busy}}
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
   defp run_handshake(pid, exchange_id, protocol, state, opcode, payload) do
     with {:ok, reply} <- request(pid, exchange_id, :secure_channel, opcode, payload) do
       case protocol.handle(state, reply.opcode, reply.payload) do
@@ -58,11 +92,91 @@ defmodule Huismus.Matter.Session do
         {:established, session, _state} ->
           :ok = GenServer.call(pid, {:upgrade, exchange_id, session})
 
+        {:error, :unexpected_message} ->
+          handle_unexpected_handshake_reply(pid, exchange_id, protocol, state, reply)
+
         {:error, reason} ->
           {:error, reason}
       end
     end
   end
+
+  defp handle_unexpected_handshake_reply(
+         pid,
+         exchange_id,
+         protocol,
+         state,
+         %{opcode: :status_report, payload: payload}
+       ) do
+    :ok = acknowledge(pid, exchange_id)
+
+    case decode_status_report(payload) do
+      {:busy, wait_ms} ->
+        {:busy, wait_ms}
+
+      {:status, status} ->
+        Logger.warning(
+          "Matter #{inspect(protocol)} failed in #{inspect(state.state)}: status_report #{inspect(status)}"
+        )
+
+        {:error, {:status_report, status}}
+
+      :invalid ->
+        Logger.warning(
+          "Matter #{inspect(protocol)} failed in #{inspect(state.state)}: invalid status_report"
+        )
+
+        {:error, :unexpected_message}
+    end
+  end
+
+  defp handle_unexpected_handshake_reply(pid, exchange_id, protocol, state, reply) do
+    :ok = acknowledge(pid, exchange_id)
+
+    Logger.warning(
+      "Matter #{inspect(protocol)} unexpected #{inspect(reply.opcode)} in #{inspect(state.state)}"
+    )
+
+    {:error, {:unexpected_message, reply.opcode}}
+  end
+
+  defp decode_status_report(
+         <<@general_busy::unsigned-little-16, @protocol_secure_channel::unsigned-little-32,
+           @protocol_code_busy::unsigned-little-16, rest::binary>>
+       ) do
+    wait_ms =
+      case rest do
+        <<ms::unsigned-little-16, _::binary>> -> ms
+        _ -> @default_busy_wait_ms
+      end
+
+    {:busy, wait_ms}
+  end
+
+  defp decode_status_report(payload) do
+    case StatusReport.decode(payload) do
+      {:ok, %StatusReport{protocol_id: @protocol_secure_channel, protocol_code: code} = sr} ->
+        {:status, status_name(code) || %{general_code: sr.general_code, protocol_code: code}}
+
+      {:ok, %StatusReport{} = sr} ->
+        {:status,
+         %{
+           general_code: sr.general_code,
+           protocol_id: sr.protocol_id,
+           protocol_code: sr.protocol_code
+         }}
+
+      {:error, _} ->
+        :invalid
+    end
+  end
+
+  defp status_name(0x0001), do: :no_shared_trust_roots
+  defp status_name(0x0002), do: :invalid_parameter
+  defp status_name(0x0003), do: :close_session
+  defp status_name(0x0004), do: :busy
+  defp status_name(0x0005), do: :session_not_found
+  defp status_name(_), do: nil
 
   @doc """
   Sends a request on `exchange_id` and waits for the peer's reply on that
