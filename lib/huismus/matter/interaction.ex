@@ -3,6 +3,8 @@ defmodule Huismus.Matter.Interaction do
   Interaction Model requests to a device over an established `Huismus.Matter.Session`.
   """
 
+  require Logger
+
   alias Huismus.Matter.{Channel, Session}
   alias MatterEx.IM
   alias MatterEx.IM.Status
@@ -48,7 +50,11 @@ defmodule Huismus.Matter.Interaction do
       {:status_response, {:ok, %IM.StatusResponse{status: status}}} ->
         {:error, {:status, status}}
 
-      _other ->
+      {_opcode, other} ->
+        Logger.warning(
+          "Matter invoke received unexpected reply: opcode=#{inspect(opcode)} decoded=#{inspect(other)}"
+        )
+
         {:error, :unexpected_response}
     end
   end
@@ -122,12 +128,19 @@ defmodule Huismus.Matter.Interaction do
            answer: if(not report.suppress_response, do: ok())
          }}
 
-      _ ->
+      error ->
+        Logger.warning("Matter report_data failed to decode: #{inspect(error)}")
         {:error, :unexpected_response}
     end
   end
 
-  def report(_message, _values), do: {:error, :unexpected_message}
+  def report(message, _values) do
+    Logger.warning(
+      "Matter subscription received unexpected message: opcode=#{inspect(Map.get(message, :opcode))}"
+    )
+
+    {:error, :unexpected_message}
+  end
 
   defp collect_read(session, exchange_id, %{opcode: :report_data} = message, values) do
     with {:ok, report} <- report(message, values) do
@@ -144,12 +157,22 @@ defmodule Huismus.Matter.Interaction do
 
   defp collect_read(_session, _exchange_id, %{opcode: :status_response} = reply, _values) do
     case IM.decode(:status_response, reply.payload) do
-      {:ok, %IM.StatusResponse{status: status}} -> {:error, {:status, status}}
-      _ -> {:error, :unexpected_response}
+      {:ok, %IM.StatusResponse{status: status}} ->
+        {:error, {:status, status}}
+
+      error ->
+        Logger.warning("Matter read status_response failed to decode: #{inspect(error)}")
+        {:error, :unexpected_response}
     end
   end
 
-  defp collect_read(_session, _exchange_id, _reply, _values), do: {:error, :unexpected_response}
+  defp collect_read(_session, _exchange_id, reply, _values) do
+    Logger.warning(
+      "Matter read received unexpected reply: opcode=#{inspect(Map.get(reply, :opcode))}"
+    )
+
+    {:error, :unexpected_response}
+  end
 
   # The device answers in ReportData chunks, each wanting a status back, and
   # then confirms the subscription.
@@ -166,19 +189,30 @@ defmodule Huismus.Matter.Interaction do
         :ok = Session.acknowledge(session, exchange_id)
         {:ok, values, %{subscription_id: id, max_interval: max_interval}}
 
-      _ ->
+      error ->
+        Logger.warning("Matter subscribe_response failed to decode: #{inspect(error)}")
         {:error, :unexpected_response}
     end
   end
 
   defp collect(_session, _exchange_id, %{opcode: :status_response} = reply, _values) do
     case IM.decode(:status_response, reply.payload) do
-      {:ok, %IM.StatusResponse{status: status}} -> {:error, {:status, status}}
-      _ -> {:error, :unexpected_response}
+      {:ok, %IM.StatusResponse{status: status}} ->
+        {:error, {:status, status}}
+
+      error ->
+        Logger.warning("Matter subscribe status_response failed to decode: #{inspect(error)}")
+        {:error, :unexpected_response}
     end
   end
 
-  defp collect(_session, _exchange_id, _reply, _values), do: {:error, :unexpected_response}
+  defp collect(_session, _exchange_id, reply, _values) do
+    Logger.warning(
+      "Matter subscribe received unexpected reply: opcode=#{inspect(Map.get(reply, :opcode))}"
+    )
+
+    {:error, :unexpected_response}
+  end
 
   defp ok, do: IM.encode(%IM.StatusResponse{status: 0})
 
