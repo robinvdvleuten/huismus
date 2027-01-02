@@ -21,6 +21,7 @@ defmodule Huismus.Home.Kind do
     min: nil,
     max: nil,
     step: nil,
+    tolerance: nil,
     values: nil,
     yes: nil,
     no: nil,
@@ -100,6 +101,121 @@ defmodule Huismus.Home.Kind do
       no: "No problem",
       ui: :alarm,
       category: :diagnostic
+    },
+    %{
+      id: "on",
+      name: "Switch",
+      type: :boolean,
+      yes: "On",
+      no: "Off",
+      settable: true,
+      ui: :toggle
+    },
+    %{
+      id: "brightness",
+      name: "Brightness",
+      type: :number,
+      unit: :ratio,
+      decimals: 0,
+      min: 0,
+      max: 1,
+      settable: true,
+      ui: :slider
+    },
+    %{
+      id: "color_temperature",
+      name: "Color temperature",
+      type: :number,
+      unit: :kelvin,
+      decimals: 0,
+      min: 1000,
+      max: 10_000,
+      step: 50,
+      tolerance: 25,
+      settable: true,
+      ui: :slider
+    },
+    %{
+      id: "occupancy",
+      name: "Occupancy",
+      type: :boolean,
+      yes: "Occupied",
+      no: "Clear",
+      ui: :sensor
+    },
+    %{
+      id: "contact",
+      name: "Contact",
+      type: :boolean,
+      yes: "Closed",
+      no: "Open",
+      ui: :sensor
+    },
+    %{
+      id: "water_leak",
+      name: "Water leak",
+      type: :boolean,
+      yes: "Water leak",
+      no: "Dry",
+      latching: true,
+      ui: :alarm
+    },
+    %{
+      id: "illuminance",
+      name: "Illuminance",
+      type: :number,
+      unit: :lux,
+      decimals: 0,
+      min: 0,
+      state_class: :measurement,
+      ui: :sensor
+    },
+    %{
+      id: "target_temperature",
+      name: "Target temperature",
+      type: :number,
+      unit: :celsius,
+      decimals: 1,
+      min: 5,
+      max: 35,
+      step: 0.5,
+      tolerance: 0.1,
+      settable: true,
+      ui: :slider
+    },
+    %{
+      id: "thermostat_mode",
+      name: "Thermostat mode",
+      type: :enum,
+      values: ["off", "heat", "cool", "auto"],
+      settable: true,
+      ui: :select
+    },
+    %{
+      id: "power",
+      name: "Power",
+      type: :number,
+      unit: :watt,
+      decimals: 1,
+      state_class: :measurement,
+      ui: :sensor
+    },
+    %{
+      id: "energy",
+      name: "Energy",
+      type: :number,
+      unit: :kwh,
+      decimals: 2,
+      min: 0,
+      state_class: :total_increasing,
+      ui: :sensor
+    },
+    %{
+      id: "button",
+      name: "Button",
+      type: :event,
+      values: ["press", "double_press", "long_press", "release"],
+      ui: :sensor
     }
   ]
 
@@ -152,6 +268,10 @@ defmodule Huismus.Home.Kind do
   Whether a `reported` value matches a target `value` for `kind`, allowing
   for device rounding and mechanical tolerance on numeric kinds.
   """
+  def matches?(%{tolerance: tolerance}, reported, value)
+      when is_number(tolerance) and is_number(reported) and is_number(value),
+      do: abs(reported - value) <= tolerance
+
   def matches?(kind, reported, value) when is_number(reported) and is_number(value) do
     range = if kind.min && kind.max, do: kind.max - kind.min, else: 0
     abs(reported - value) <= max(range * @tolerance, kind.step || 0)
@@ -161,11 +281,14 @@ defmodule Huismus.Home.Kind do
 
   defp type?(:number, value), do: is_number(value)
   defp type?(:boolean, value), do: is_boolean(value)
-  defp type?(type, value) when type in [:enum, :string], do: is_binary(value)
+  defp type?(type, value) when type in [:enum, :event, :string], do: is_binary(value)
 
   defp in_range?(%{type: :number} = kind, value),
     do: (kind.min == nil or value >= kind.min) and (kind.max == nil or value <= kind.max)
 
-  defp in_range?(%{type: :enum, values: values}, value) when is_list(values), do: value in values
+  defp in_range?(%{type: type, values: values}, value)
+       when type in [:enum, :event] and is_list(values),
+       do: value in values
+
   defp in_range?(_kind, _value), do: true
 end

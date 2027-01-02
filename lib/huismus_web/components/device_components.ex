@@ -42,7 +42,7 @@ defmodule HuismusWeb.DeviceComponents do
   attr :wanted, :map, required: true, doc: "the `devices` of what the rules remember"
   attr :rules, :map, required: true, doc: "from `HuismusWeb.RuleComponents.index/1`"
 
-  @doc "A slider for everything of the device that can be set with one."
+  @doc "A control for everything of the device that can be set."
   def controls(assigns) do
     ~H"""
     <.live_component
@@ -57,7 +57,8 @@ defmodule HuismusWeb.DeviceComponents do
   end
 
   @doc "Whether `controls/1` shows the capability, with its value."
-  def control?(capability), do: capability.kind.ui == :slider and capability.kind.settable
+  def control?(capability),
+    do: capability.kind.ui in [:slider, :toggle, :select] and capability.kind.settable
 
   defp decided_text(device, %{by: by, set: set, done: done}, key, rules)
        when is_map_key(set, key) do

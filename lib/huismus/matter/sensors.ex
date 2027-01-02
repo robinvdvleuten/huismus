@@ -86,8 +86,18 @@ defmodule Huismus.Matter.Sensors do
   """
   def command(server, uid, key, value) do
     case GenServer.call(server, {:prepare_command, uid, key, value}) do
-      {:ok, session, {endpoint, cluster, command, fields}} ->
-        case Interaction.invoke(session, endpoint, cluster, command, fields) do
+      {:ok, session, action} ->
+        result =
+          case action do
+            {:invoke, endpoint, cluster, command, fields} ->
+              Interaction.invoke(session, endpoint, cluster, command, fields)
+
+            {:write, endpoint, cluster, attribute, typed_value} ->
+              Interaction.write(session, endpoint, cluster, attribute, typed_value)
+          end
+
+        case result do
+          :ok -> :ok
           {:ok, _fields} -> :ok
           {:error, reason} when reason in [:timeout, :closed] -> {:error, :unavailable}
           {:error, reason} -> {:error, reason}
@@ -124,12 +134,13 @@ defmodule Huismus.Matter.Sensors do
       node_uid: fallback_uid,
       values: %{},
       announced: %{},
+      subscribed_clusters: MapSet.new(),
       max_interval: @max_interval,
       quiet_timer: nil,
       connect_timer: nil,
       retry_ms: @first_retry_ms,
       # What the messages so far of a report in several gave, by its exchange.
-      partial: {nil, %{}}
+      partial: {nil, %{}, []}
     }
 
     # After a crash Home still has this node's devices as the last process left them.
@@ -149,8 +160,11 @@ defmodule Huismus.Matter.Sensors do
 
   def handle_call({:prepare_command, uid, key, value}, _from, state) do
     case Device.command(state.values, state.node_uid, uid, key, value) do
-      {_endpoint, _cluster, _command, _fields} = target ->
-        {:reply, {:ok, state.session, target}, state}
+      {:invoke, _endpoint, _cluster, _command, _fields} = action ->
+        {:reply, {:ok, state.session, action}, state}
+
+      {:write, _endpoint, _cluster, _attribute, _typed_value} = action ->
+        {:reply, {:ok, state.session, action}, state}
 
       error ->
         {:reply, error, state}
@@ -167,7 +181,7 @@ defmodule Huismus.Matter.Sensors do
   def handle_info(:connect, state), do: {:noreply, connect(%{state | connect_timer: nil})}
 
   def handle_info(
-        {:connect_ok, ref, session, peer, values, subscription},
+        {:connect_ok, ref, session, peer, values, subscription, subscribed_clusters},
         %{connect_ref: ref} = state
       ) do
     Process.link(session)
@@ -200,6 +214,7 @@ defmodule Huismus.Matter.Sensors do
           connect_ref: nil,
           session: session,
           subscription_id: subscription.subscription_id,
+          subscribed_clusters: subscribed_clusters,
           max_interval: subscription.max_interval,
           retry_ms: @first_retry_ms
       }
@@ -210,7 +225,10 @@ defmodule Huismus.Matter.Sensors do
     {:noreply, state}
   end
 
-  def handle_info({:connect_ok, _stale, session, _peer, _values, _subscription}, state) do
+  def handle_info(
+        {:connect_ok, _stale, session, _peer, _values, _subscription, _clusters},
+        state
+      ) do
     Session.close(session)
     {:noreply, state}
   end
@@ -257,7 +275,20 @@ defmodule Huismus.Matter.Sensors do
   end
 
   def handle_info({:static_values, session, values}, %{session: session} = state) do
-    {:noreply, put_values(state, values, false)}
+    state = put_values(state, values, false)
+    discovered = Device.supported_clusters(state.values)
+
+    if MapSet.size(state.subscribed_clusters) > 0 and
+         not MapSet.subset?(discovered, state.subscribed_clusters) do
+      Logger.info(
+        "Matter node #{state.node.node_id} added new clusters #{inspect(MapSet.to_list(MapSet.difference(discovered, state.subscribed_clusters)))}, resubscribing"
+      )
+
+      state = cancel_quiet_timer(state)
+      {:noreply, connect(%{state | partial: {nil, %{}, []}})}
+    else
+      {:noreply, state}
+    end
   end
 
   def handle_info({:quiet, id}, %{quiet_timer: {id, _timer}} = state) do
@@ -277,7 +308,7 @@ defmodule Huismus.Matter.Sensors do
 
     if state.session, do: Session.close(state.session)
     mark_unavailable(state)
-    {:noreply, connect(%{state | session: nil, quiet_timer: nil, partial: {nil, %{}}})}
+    {:noreply, connect(%{state | session: nil, quiet_timer: nil, partial: {nil, %{}, []}})}
   end
 
   # A message from a closed session, or a timer that was replaced.
@@ -291,9 +322,10 @@ defmodule Huismus.Matter.Sensors do
   end
 
   defp take_message(state, %{exchange_id: id} = message) do
-    earlier = with {^id, values} <- state.partial, do: values, else: (_ -> %{})
+    {earlier_values, earlier_events} =
+      with {^id, values, events} <- state.partial, do: {values, events}, else: (_ -> {%{}, []})
 
-    case Interaction.report(message, earlier) do
+    case Interaction.report(message, earlier_values, earlier_events) do
       {:ok, %{subscription_id: subscription} = report}
       when subscription == state.subscription_id ->
         answer(state.session, message, report.answer)
@@ -335,15 +367,30 @@ defmodule Huismus.Matter.Sensors do
   defp take_report(state, id, report) do
     # A list can go on in the next message, so half a report says nothing yet.
     if report.more? do
-      watch(%{state | partial: {id, report.values}})
+      watch(%{state | partial: {id, report.values, report.events}})
     else
       Matter.update_node_status(state.entry, state.node.node_id, %{
         last_report_at: DateTime.utc_now()
       })
 
-      state = %{state | partial: {nil, %{}}} |> put_values(report.values, true) |> watch()
+      state =
+        %{state | partial: {nil, %{}, []}}
+        |> put_values(report.values, true)
+        |> report_events(report.events)
+        |> watch()
+
       state
     end
+  end
+
+  defp report_events(state, []), do: state
+
+  defp report_events(state, raw_events) do
+    for {uid, values} <- Device.events(state.values, state.node_uid, raw_events) do
+      Home.report(state.entry, uid, values, DateTime.utc_now(), state.home)
+    end
+
+    state
   end
 
   # Runs discovery, CASE, initial read, and subscribe in a linked worker so
@@ -361,8 +408,11 @@ defmodule Huismus.Matter.Sensors do
     connector =
       spawn_link(fn ->
         case open_subscription(fabric, node_id, entry, parent) do
-          {:ok, session, peer, values, subscription} ->
-            send(parent, {:connect_ok, ref, session, peer, values, subscription})
+          {:ok, session, peer, values, subscription, subscribed_clusters} ->
+            send(
+              parent,
+              {:connect_ok, ref, session, peer, values, subscription, subscribed_clusters}
+            )
 
           {:error, reason, peer} ->
             send(parent, {:connect_error, ref, reason, peer})
@@ -396,8 +446,8 @@ defmodule Huismus.Matter.Sensors do
         ]
 
         with {:ok, session} <- CASE.establish(address, port, fabric, node_id, case_opts),
-             {:ok, values, subscription} <- prime_and_subscribe(session) do
-          {:ok, session, peer, values, subscription}
+             {:ok, values, subscription, subscribed_clusters} <- prime_and_subscribe(session) do
+          {:ok, session, peer, values, subscription, subscribed_clusters}
         else
           {:error, reason} -> {:error, reason, peer}
         end
@@ -437,7 +487,7 @@ defmodule Huismus.Matter.Sensors do
     })
 
     mark_unavailable(state)
-    schedule_reconnect(%{state | session: nil, partial: {nil, %{}}})
+    schedule_reconnect(%{state | session: nil, partial: {nil, %{}, []}})
   end
 
   defp schedule_reconnect(state) do
@@ -463,8 +513,14 @@ defmodule Huismus.Matter.Sensors do
   defp prime_and_subscribe(session) do
     with {:ok, static} <- Interaction.read(session, Device.static_paths()),
          {:ok, dynamic, subscription} <-
-           Interaction.subscribe(session, Device.subscribe_paths(), @min_interval, @max_interval) do
-      {:ok, Map.merge(static, dynamic), subscription}
+           Interaction.subscribe(
+             session,
+             Device.subscribe_paths(static),
+             @min_interval,
+             @max_interval,
+             Device.event_paths(static)
+           ) do
+      {:ok, Map.merge(static, dynamic), subscription, Device.supported_clusters(static)}
     else
       error ->
         Session.close(session)

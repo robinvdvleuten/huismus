@@ -32,18 +32,18 @@ defaults; an integration lists its own kinds in its manifest (section 4).
 |---|---|---|
 | `id` | `"temperature"`, or `"<integration>.<name>"` for an integration's own kind | required |
 | `name` | Label to show (translated in `HuismusWeb`) | required |
-| `type` | `:number`, `:boolean`, `:enum` or `:string` (`:event` and `:action` not built yet) | required |
+| `type` | `:number`, `:boolean`, `:enum`, `:event` or `:string` (`:action` not built yet) | required |
 | `unit` | A canonical unit, see 2.1 | `nil` |
 | `decimals` | Decimals to show | `nil` |
-| `min`, `max`, `step` | Range of a number | `nil` |
-| `values` | Allowed values of an `:enum` | `nil` |
+| `min`, `max`, `step`, `tolerance` | Range, step and matching tolerance of a number | `nil` |
+| `values` | Allowed values of an `:enum` or `:event` | `nil` |
 | `yes`, `no` | What true and false of a `:boolean` mean in words, such as "Smoke" and "No smoke" | `nil` |
 | `settable` | Whether capabilities of this kind can be set, unless the capability says otherwise | `false` |
 | `latching` | An alarm that rules count as on until its device reports that it is off, also while the device is gone | `false` |
 | `state_class` | `:measurement`, `:total` or `:total_increasing`, for history later | `nil` |
 | `category` | `:default`, `:config` (a device setting) or `:diagnostic` (shown less prominently) | `:default` |
 | `sensitive` | Never log, broadcast or store the value in the clear **(not built yet)** | `false` |
-| `ui` | `:sensor`, `:alarm` or `:slider` | `:sensor` |
+| `ui` | `:sensor`, `:alarm`, `:slider`, `:toggle` or `:select` | `:sensor` |
 
 Rules:
 
@@ -62,6 +62,10 @@ its boundary; the page converts only for display.
 | `:ratio` | 0–1 | % |
 | `:celsius` | degrees Celsius | °C |
 | `:rpm` | revolutions per minute | rpm |
+| `:kelvin` | kelvin | K |
+| `:lux` | lux | lx |
+| `:watt` | watts | W |
+| `:kwh` | kilowatt-hours | kWh |
 
 Every percentage is a `:ratio`, for measurements and controls alike:
 humidity 74.04 % is `0.7404`, a curtain that is fully open is `1`. A device
@@ -79,6 +83,18 @@ and the integration rounds to the nearest step when it sends a command.
 | `fan_speed` | number | ratio | 0–1 | yes | default | slider |
 | `smoke` | boolean | — | — | no | default | alarm |
 | `problem` | boolean | — | — | no | diagnostic | alarm |
+| `on` | boolean | — | — | yes | default | toggle |
+| `brightness` | number | ratio | 0–1 | yes | default | slider |
+| `color_temperature` | number | kelvin | 1000–10000 | yes | default | slider |
+| `occupancy` | boolean | — | — | no | default | sensor |
+| `contact` | boolean | — | — | no | default | sensor |
+| `water_leak` | boolean | — | — | no | default | alarm |
+| `illuminance` | number | lux | ≥ 0 | no | default | sensor |
+| `target_temperature` | number | celsius | 5–35 | yes | default | slider |
+| `thermostat_mode` | enum | — | `off`, `heat`, `cool`, `auto` | yes | default | select |
+| `power` | number | watt | — | no | default | sensor |
+| `energy` | number | kwh | ≥ 0 | no | default | sensor |
+| `button` | event | — | `press`, `double_press`, `long_press`, `release` | no | default | sensor |
 
 A new core kind is added when a device needs it.
 
@@ -235,21 +251,40 @@ pointing to the node. Measurements on any other endpoint belong to the node.
 
 | Capability | Cluster, attribute | Conversion |
 |---|---|---|
-| `temperature` | 0x0402, 0x0000 | hundredths of a degree |
+| `temperature` | 0x0402, 0x0000 (or 0x0201, 0x0000) | hundredths of a degree |
 | `humidity` | 0x0405, 0x0000 | ten-thousandths, to 0–1 |
 | `position` | 0x0102, 0x000E | how far it is closed in ten-thousandths, to how far it is open; settable (below) |
 | `smoke` | 0x005C, 0x0000 | ExpressedState 1 or 7: smoke here or at an interconnected alarm |
 | `problem` | 0x005C, 0x0000 | ExpressedState 3, 5 or 6: battery low, hardware fault, end of service |
 | `battery` | 0x002F, 0x000C | half-percents, to 0–1 |
+| `on` | 0x0006, 0x0000 | boolean; settable via `Off` (0x00) / `On` (0x01) commands |
+| `brightness` | 0x0008, 0x0000 | 0–254, to 0–1; settable via `MoveToLevelWithOnOff` (0x04) |
+| `color_temperature` | 0x0300, 0x0007 | mireds to kelvin (`1_000_000 / mireds`); settable via `MoveToColorTemperature` (0x0A) |
+| `occupancy` | 0x0406, 0x0000 | bitmap bit 0 |
+| `contact` | 0x0045, 0x0000 | boolean (default for BooleanState) |
+| `water_leak` | 0x0045, 0x0000 | boolean when endpoint or bridged parent has device type 0x0043 |
+| `illuminance` | 0x0400, 0x0000 | `0` → 0, `1..0xFFFE` → `10^((v - 1) / 10_000)` lux, `0xFFFF` → nil |
+| `target_temperature` | 0x0201, 0x0012 | hundredths of a degree; settable via `WriteRequest` |
+| `thermostat_mode` | 0x0201, 0x001C | 0 `off`, 1 `auto`, 3 `cool`, 4 `heat`; settable via `WriteRequest` |
+| `power` | 0x0090, 0x0008 | milliwatts to watts |
+| `energy` | 0x0091, 0x0001 | `EnergyMeasurementStruct.energy` (mWh) to kWh |
+| `button` | 0x003B events | `SwitchLatched`, `InitialPress`, `LongPress`, `ShortRelease`, `LongRelease`, `MultiPressComplete` |
 
 Adding a kind of measurement is one row in `Huismus.Matter.Device` and, if
 it is new, one kind in `Huismus.Home.Kind`.
 
+`static_paths/0` reads `Descriptor.DeviceTypeList` and `Descriptor.ServerList`
+on connect, so `subscribe_paths/1` and `event_paths/1` only subscribe to the
+clusters the node actually serves (falling back to all dynamic paths when no
+`ServerList` is reported). If a `PartsList` update introduces a cluster not yet
+subscribed to, `Sensors` refreshes and resubscribes.
+
 `position` is settable when the endpoint's WindowCovering FeatureMap has
 Lift and PositionAwareLift; without both, GoToLiftPercentage is optional.
-The command is GoToLiftPercentage (0x05) with how far to close, in
-ten-thousandths. It goes over the node's `Huismus.Matter.Session` on an
-exchange of its own: the session process owns the UDP socket and MRP
+Commands go over the node's `Huismus.Matter.Session` on an exchange of their
+own: `InvokeRequest` for `position`, `on`, `brightness` and `color_temperature`,
+and `WriteRequest` (omitting `DataVersion`) for `target_temperature` and
+`thermostat_mode`. The session process owns the UDP socket and MRP
 retransmissions, hands each answer back to the waiting caller, and forwards
 messages the device starts to the node's `Huismus.Matter.Sensors` process.
 A device that does not answer gives `{:error, :unavailable}`; one that
@@ -347,15 +382,15 @@ Each decision with the reason for it. They were made on 2026-12-19.
   sent as one.
 - **Integrations behind a message-shaped contract with a manifest**: they
   can later run out of process without the contract changing.
+- **Kind type `:event`**, for button presses and doorbells: it fires an
+  event on every report, also the same value twice, and keeps the last one
+  for display.
 
 ### Decided, not built yet
 
 Each is added when the first device needs it; none of them changes the
 messages above.
 
-- **Kind type `:event`**, for button presses and doorbells: it fires an
-  event on every report, also the same value twice, and keeps the last one
-  for display.
 - **Kind type `:action` with typed parameters**, for things that are
   triggered rather than set, such as a curtain's stop or a ventilation
   timer.

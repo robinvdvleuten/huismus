@@ -75,9 +75,18 @@ defmodule Huismus.Rules.Check do
   end
 
   defp check_condition({:is, of, value}, path, kinds) do
-    case with({:ok, kind} <- kind(of, kinds), do: Kind.check(kind, value)) do
-      :ok -> []
-      {:error, reason} -> [{path, reason}]
+    case kind(of, kinds) do
+      {:ok, %{type: :event}} ->
+        [{path, :not_a_state}]
+
+      {:ok, kind} ->
+        case Kind.check(kind, value) do
+          :ok -> []
+          {:error, reason} -> [{path, reason}]
+        end
+
+      {:error, reason} ->
+        [{path, reason}]
     end
   end
 

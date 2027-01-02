@@ -318,6 +318,109 @@ defmodule Huismus.Matter.SensorsTest do
     refute_receive {:udp, _socket, _address, _port, _read_req}, 150
   end
 
+  test "dispatches InvokeRequest and WriteRequest commands and handles live Switch events", %{
+    hub: hub,
+    sensors: sensors,
+    subscription_id: subscription_id
+  } do
+    # Announce a light, thermostat, and switch button behind the hub.
+    switch_and_light = [
+      {{0, 0x001D, 0x0003}, {:array, [{:uint, 1}, {:uint, 2}, {:uint, 3}]}},
+      {{3, 0x0039, 0x0005}, {:string, "Desk Light"}},
+      {{3, 0x0039, 0x0012}, {:string, "desk-light"}},
+      {{3, 0x0039, 0x0011}, {:bool, true}},
+      {{3, 0x0006, 0x0000}, {:bool, false}},
+      {{3, 0x0008, 0x0000}, {:uint, 0}},
+      {{3, 0x0201, 0x0012}, {:int, 2000}},
+      {{3, 0x003B, 0xFFFC}, {:uint, 0x02}}
+    ]
+
+    {hub, _frame, _counter} = report(hub, 70, subscription_id, switch_and_light)
+    assert_receive {:udp, _socket, _address, _port, _answer}, 1_000
+    assert_receive {:state_changed, %{device_id: light_id, key: "on", new: false}}, 1_000
+
+    # Adding endpoint 3 to PartsList triggers a static ReadRequest; answer it cleanly.
+    assert_receive {:udp, _socket, _address, _port, read_frame}, 1_000
+
+    {:ok, hub, %{opcode: :read_request, message_counter: read_c} = read_req} =
+      Channel.receive_frame(hub, read_frame)
+
+    empty_static = IM.encode(%IM.ReportData{more_chunked_messages: false})
+
+    {hub, _, _} =
+      Channel.send_response(hub, read_req, :interaction_model, :report_data, empty_static, read_c)
+
+    assert_receive {:udp, _socket, _address, _port, _read_ack}, 1_000
+    _ = :sys.get_state(sensors)
+
+    # Fieldless On command (InvokeRequest)
+    cmd = Task.async(fn -> Home.command(light_id, %{"on" => true}) end)
+    assert_receive {:udp, _socket, _address, _port, frame}, 1_000
+
+    {:ok, hub, %{opcode: :invoke_request, message_counter: c1} = req1} =
+      Channel.receive_frame(hub, frame)
+
+    assert {:ok,
+            %IM.InvokeRequest{
+              invoke_requests: [%{path: %{endpoint: 3, cluster: 0x0006, command: 0x01}}]
+            }} =
+             IM.decode(:invoke_request, req1.payload)
+
+    inv_resp =
+      IM.encode(%IM.InvokeResponse{
+        invoke_responses: [
+          {:status, %{path: %{endpoint: 3, cluster: 0x0006, command: 0x01}, status: 0}}
+        ]
+      })
+
+    {hub, _, _} =
+      Channel.send_response(hub, req1, :interaction_model, :invoke_response, inv_resp, c1)
+
+    assert Task.await(cmd, 2_000) == :ok
+    assert_receive {:udp, _socket, _address, _port, _ack1}, 1_000
+
+    # WriteRequest command for thermostat target_temperature
+    wcmd = Task.async(fn -> Home.command(light_id, %{"target_temperature" => 21.5}) end)
+    assert_receive {:udp, _socket, _address, _port, wframe}, 1_000
+
+    {:ok, hub, %{opcode: :write_request, message_counter: c2} = req2} =
+      Channel.receive_frame(hub, wframe)
+
+    write_resp =
+      IM.encode(%IM.WriteResponse{
+        write_responses: [%{path: %{endpoint: 3, cluster: 0x0201, attribute: 0x0012}, status: 0}]
+      })
+
+    {hub, _, _} =
+      Channel.send_response(hub, req2, :interaction_model, :write_response, write_resp, c2)
+
+    assert Task.await(wcmd, 2_000) == :ok
+    assert_receive {:udp, _socket, _address, _port, _ack2}, 1_000
+
+    # Two identical button press EventReports both emit state_changed!
+    Enum.reduce([{71, 1}, {72, 2}], hub, fn {exch, ev_num}, hub ->
+      ev_report =
+        IM.encode(%IM.ReportData{
+          subscription_id: subscription_id,
+          event_reports: [
+            {:data,
+             %{
+               path: %{endpoint: 3, cluster: 0x003B, event: 0x01},
+               event_number: ev_num,
+               priority: 2,
+               system_timestamp: ev_num * 100,
+               data: %{0 => {:uint, 1}}
+             }}
+          ]
+        })
+
+      {hub, _, _} = Channel.send_request(hub, exch, :interaction_model, :report_data, ev_report)
+      assert_receive {:state_changed, %{device_id: ^light_id, key: "button", new: "press"}}, 1_000
+      assert_receive {:udp, _socket, _address, _port, _ev_ack}, 1_000
+      hub
+    end)
+  end
+
   defp accept(hub, frame) do
     {:ok, hub, %{opcode: :invoke_request, message_counter: counter} = command} =
       Channel.receive_frame(hub, frame)

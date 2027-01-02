@@ -1,8 +1,8 @@
 defmodule HuismusWeb.ControlComponent do
   @moduledoc """
-  What a device has for one capability that can be set, with a slider to set
-  it. Until the device reports what was asked, both are shown: "45 % open,
-  going to 70 %".
+  What a device has for one capability that can be set, with a slider, toggle
+  or select to set it. Until the device reports what was asked, both are shown:
+  "45 % open, going to 70 %" or "Off, going to On".
   """
   use HuismusWeb, :live_component
 
@@ -21,7 +21,7 @@ defmodule HuismusWeb.ControlComponent do
       %{at: ^at, value: value} ->
         text =
           gettext("It did not get to %{value}.",
-            value: Capability.format(socket.assigns.capability.kind, value)
+            value: Capability.words(socket.assigns.capability.kind, value)
           )
 
         {:ok, assign(socket, aim: nil, failure: text)}
@@ -42,29 +42,53 @@ defmodule HuismusWeb.ControlComponent do
     reported? = state.last_reported && DateTime.after?(state.last_reported, aim.at)
 
     # What it had already it may not report again.
-    Capability.format(kind, state.value) == Capability.format(kind, aim.value) or
+    Capability.words(kind, state.value) == Capability.words(kind, aim.value) or
       (reported? && Home.matches?(device, %{key => aim.value}))
   end
 
   @impl true
   def handle_event("set", %{"value" => raw}, socket) do
-    %{device: device, capability: %{key: key}, myself: myself} = socket.assigns
-
-    case Float.parse(raw) do
-      {value, ""} ->
-        at = DateTime.utc_now()
-        send_update_after(myself, %{late: at}, @patience_ms)
-
-        # Apart from the page, so a device that is slow to answer never holds it up.
-        {:noreply,
-         socket
-         |> assign(aim: %{value: value, at: at}, failure: nil)
-         |> start_async(:set, fn -> Home.command(device.id, %{key => value}) end)}
-
-      _ ->
-        {:noreply, socket}
+    case parse_command_value(socket.assigns.capability.kind, raw) do
+      {:ok, value} -> {:noreply, send_command(socket, value)}
+      :error -> {:noreply, socket}
     end
   end
+
+  def handle_event("toggle", _params, socket) do
+    current =
+      case socket.assigns.aim do
+        %{value: value} -> value
+        nil -> socket.assigns.capability.state.value
+      end
+
+    {:noreply, send_command(socket, current != true)}
+  end
+
+  defp send_command(socket, value) do
+    %{device: device, capability: %{key: key}, myself: myself} = socket.assigns
+    at = DateTime.utc_now()
+    send_update_after(myself, %{late: at}, @patience_ms)
+
+    # Apart from the page, so a device that is slow to answer never holds it up.
+    socket
+    |> assign(aim: %{value: value, at: at}, failure: nil)
+    |> start_async(:set, fn -> Home.command(device.id, %{key => value}) end)
+  end
+
+  defp parse_command_value(%{type: :number}, raw) do
+    case Float.parse(raw) do
+      {value, ""} -> {:ok, value}
+      _ -> :error
+    end
+  end
+
+  defp parse_command_value(%{type: :boolean}, "true"), do: {:ok, true}
+  defp parse_command_value(%{type: :boolean}, "false"), do: {:ok, false}
+
+  defp parse_command_value(%{type: :enum, values: values}, raw) when is_list(values),
+    do: if(raw in values, do: {:ok, raw}, else: :error)
+
+  defp parse_command_value(_kind, _raw), do: :error
 
   @impl true
   def handle_async(:set, {:ok, :ok}, socket), do: {:noreply, socket}
@@ -89,22 +113,86 @@ defmodule HuismusWeb.ControlComponent do
 
     ~H"""
     <div id={@id} class="space-y-2">
-      <p :if={@reachable?} id={"#{@id}-text"}>
-        {if @aim,
-          do:
-            gettext("%{now}, going to %{aim}",
-              now: Capability.text(@capability.kind, @capability.state.value),
-              aim: Capability.format(@capability.kind, @aim.value)
-            ),
-          else: Capability.text(@capability.kind, @capability.state.value)}
-        <.icon :if={@aim} name="hero-arrow-path-micro" class="size-4 motion-safe:animate-spin" />
-        <span :if={!@aim && @by} class="text-base-content/70">· {@by}</span>
-      </p>
+      <div class={[
+        @capability.kind.ui == :toggle && "flex items-center justify-between gap-3"
+      ]}>
+        <p :if={@reachable?} id={"#{@id}-text"}>
+          {if @aim,
+            do:
+              gettext("%{now}, going to %{aim}",
+                now: Capability.text(@capability.kind, @capability.state.value),
+                aim: Capability.words(@capability.kind, @aim.value)
+              ),
+            else: Capability.text(@capability.kind, @capability.state.value)}
+          <.icon :if={@aim} name="hero-arrow-path-micro" class="size-4 motion-safe:animate-spin" />
+          <span :if={!@aim && @by} class="text-base-content/70">· {@by}</span>
+        </p>
+        <span :if={!@reachable? && @capability.kind.ui == :toggle} class="text-base-content/70">
+          {Capability.name(@capability.kind)}
+        </span>
+        <button
+          :if={@capability.kind.ui == :toggle}
+          id={"#{@id}-toggle"}
+          type="button"
+          role="switch"
+          aria-checked={to_string(@value == true)}
+          aria-label={Capability.name(@capability.kind)}
+          phx-click="toggle"
+          phx-target={@myself}
+          disabled={!@reachable?}
+          class={[
+            "relative inline-flex h-6 w-11 flex-none cursor-pointer items-center rounded-full border-2 border-transparent transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40",
+            cond do
+              @value == true -> "bg-primary"
+              @value == false -> "bg-base-300"
+              true -> "bg-base-200"
+            end
+          ]}
+        >
+          <span
+            aria-hidden="true"
+            class={[
+              "pointer-events-none inline-block size-5 transform rounded-full bg-base-100 shadow-sm transition duration-150",
+              if(@value == true, do: "translate-x-5", else: "translate-x-0"),
+              @value == nil && "opacity-0"
+            ]}
+          />
+        </button>
+      </div>
       <p :if={@failure} role="alert" class="flex items-center gap-2">
         <.icon name="hero-exclamation-triangle-mini" class="size-4 flex-none text-warning" />
         {@failure}
       </p>
-      <form id={"#{@id}-form"} phx-change="set" phx-target={@myself} class="[&_.fieldset]:mb-0">
+      <form
+        :if={@capability.kind.ui == :select}
+        id={"#{@id}-form"}
+        phx-change="set"
+        phx-target={@myself}
+      >
+        <select
+          id={"#{@id}-select"}
+          name="value"
+          disabled={!@reachable?}
+          class="select w-full appearance-none"
+          aria-label={Capability.name(@capability.kind)}
+        >
+          <option :if={@value == nil} value="" disabled selected>{gettext("Unknown")}</option>
+          <option
+            :for={option <- @capability.kind.values}
+            value={option}
+            selected={@value == option}
+          >
+            {Capability.words(@capability.kind, option)}
+          </option>
+        </select>
+      </form>
+      <form
+        :if={@capability.kind.ui == :slider}
+        id={"#{@id}-form"}
+        phx-change="set"
+        phx-target={@myself}
+        class="[&_.fieldset]:mb-0"
+      >
         <div class="relative">
           <output
             id={"#{@id}-preview"}

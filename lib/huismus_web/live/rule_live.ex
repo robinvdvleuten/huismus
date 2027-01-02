@@ -180,6 +180,7 @@ defmodule HuismusWeb.RuleLive do
 
   defp error_text({:invalid, "between"}), do: gettext("The two times are the same.")
   defp error_text({:invalid, "lines"}), do: gettext("Add a line.")
+  defp error_text(:not_a_state), do: gettext("A button press is a moment, not a state.")
   defp error_text(reason), do: gettext("Not possible: %{reason}", reason: inspect(reason))
 
   defp error_at({nil, text, _reason}), do: text
@@ -660,7 +661,8 @@ defmodule HuismusWeb.RuleLive do
   defp value_options(%{type: :boolean} = kind),
     do: for(value <- [true, false], do: {Capability.words(kind, value), to_string(value)})
 
-  defp value_options(%{type: :enum, values: values}), do: values
+  defp value_options(%{type: :enum, values: values} = kind),
+    do: for(value <- values, do: {Capability.words(kind, value), value})
 
   defp condition_options(capabilities, line) do
     set = Enum.map(line.settings, & &1.of)
@@ -689,7 +691,7 @@ defmodule HuismusWeb.RuleLive do
   defp options(capabilities, fits?) do
     options =
       for {of, capability} <- capabilities,
-          capability.kind.type != :string and fits?.(capability),
+          capability.kind.type not in [:string, :event] and fits?.(capability),
           do: {capability.area, {capability.option, RuleDraft.option(of)}}
 
     {without, within} =

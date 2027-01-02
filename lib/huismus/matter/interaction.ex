@@ -11,12 +11,13 @@ defmodule Huismus.Matter.Interaction do
 
   @doc """
   Invokes `command` of `cluster` on `endpoint`. `fields` maps context tags to
-  typed TLV values, such as `%{0 => {:uint, 60}}`.
+  typed TLV values, such as `%{0 => {:uint, 60}}`, or `nil` for fieldless
+  commands.
 
   Returns `{:ok, fields}`, which are empty for commands that answer with a
   status only, or `{:error, reason}`.
   """
-  def invoke(session, endpoint, cluster, command, fields) do
+  def invoke(session, endpoint, cluster, command, fields \\ nil) do
     exchange_id = Channel.new_exchange_id()
     request = invoke_request(endpoint, cluster, command, fields)
 
@@ -29,7 +30,7 @@ defmodule Huismus.Matter.Interaction do
   end
 
   @doc "The payload of an `:invoke_request` for one command, as `invoke/5` sends it."
-  def invoke_request(endpoint, cluster, command, fields) do
+  def invoke_request(endpoint, cluster, command, fields \\ nil) do
     IM.encode(%IM.InvokeRequest{
       invoke_requests: [
         %{path: %{endpoint: endpoint, cluster: cluster, command: command}, fields: fields}
@@ -60,6 +61,71 @@ defmodule Huismus.Matter.Interaction do
   end
 
   @doc """
+  Writes `value` (a tagged TLV tuple such as `{:int, 2100}` or `{:uint, 4}`)
+  to `attribute` of `cluster` on `endpoint`.
+
+  Returns `:ok` or `{:error, reason}`.
+  """
+  def write(session, endpoint, cluster, attribute, value) do
+    exchange_id = Channel.new_exchange_id()
+    request = write_request(endpoint, cluster, attribute, value)
+
+    with {:ok, reply} <-
+           Session.request(session, exchange_id, :interaction_model, :write_request, request),
+         :ok <- Session.acknowledge(session, exchange_id) do
+      write_result(reply)
+    end
+  end
+
+  @doc """
+  The payload of a `:write_request` for one attribute, omitting `DataVersion`
+  (tag 0) so the write is unconditional.
+  """
+  def write_request(endpoint, cluster, attribute, value) do
+    MatterEx.TLV.encode(%{
+      0 => {:bool, false},
+      1 => {:bool, false},
+      2 =>
+        {:array,
+         [
+           {:struct,
+            %{
+              1 =>
+                {:list,
+                 %{
+                   2 => {:uint, endpoint},
+                   3 => {:uint, cluster},
+                   4 => {:uint, attribute}
+                 }},
+              2 => value
+            }}
+         ]},
+      0xFF => {:uint, 11}
+    })
+  end
+
+  @doc "Reads the device's answer to a `write_request/4`: `:ok` or `{:error, reason}`."
+  def write_result(%{opcode: opcode, payload: payload}) do
+    case {opcode, IM.decode(opcode, payload)} do
+      {:write_response, {:ok, %IM.WriteResponse{write_responses: [%{status: 0}]}}} ->
+        :ok
+
+      {:write_response, {:ok, %IM.WriteResponse{write_responses: [%{status: status}]}}} ->
+        {:error, {:status, status}}
+
+      {:status_response, {:ok, %IM.StatusResponse{status: status}}} ->
+        {:error, {:status, status}}
+
+      {_opcode, other} ->
+        Logger.warning(
+          "Matter write received unexpected reply: opcode=#{inspect(opcode)} decoded=#{inspect(other)}"
+        )
+
+        {:error, :unexpected_response}
+    end
+  end
+
+  @doc """
   Reads attributes once with a `ReadRequest`. Returns `{:ok, values}` where
   `values` is `%{{endpoint, cluster, attribute} => value}`.
   """
@@ -78,26 +144,21 @@ defmodule Huismus.Matter.Interaction do
     do: IM.encode(%IM.StatusResponse{status: Status.status_code(:invalid_subscription)})
 
   @doc """
-  Subscribes to attributes. Each path is a map with `:endpoint`, `:cluster`
-  and `:attribute`; leaving one out means all of them (a wildcard). The device
-  reports their values now, then whenever they change, and at least every
-  `max_interval` seconds so we know it is still there.
+  Subscribes to attributes and optional events. Each attribute path is a map
+  with `:endpoint`, `:cluster` and `:attribute`; leaving one out means all of
+  them (a wildcard). Each event path may include `:endpoint`, `:cluster`,
+  `:event` and `:is_urgent`. The device reports attribute values now, then
+  whenever they change, and at least every `max_interval` seconds so we know
+  it is still there.
 
   Returns `{:ok, values, %{subscription_id: id, max_interval: s}}`,
   where `values` is `%{{endpoint, cluster, attribute} => value}`. Attributes
-  the device cannot read for us are left out. Later reports arrive on exchanges
-  the device starts; see `report/2`.
+  the device cannot read for us are left out. Historical events in priming
+  reports are ignored so restarts never replay old events. Later reports
+  arrive on exchanges the device starts; see `report/3`.
   """
-  def subscribe(session, paths, min_interval, max_interval) do
-    request =
-      IM.encode(%IM.SubscribeRequest{
-        attribute_paths: paths,
-        min_interval: min_interval,
-        max_interval: max_interval,
-        # Ends earlier subscriptions of ours, such as one from before a reconnect.
-        keep_subscriptions: false
-      })
-
+  def subscribe(session, paths, min_interval, max_interval, event_paths \\ []) do
+    request = subscribe_request(paths, event_paths, min_interval, max_interval)
     exchange_id = Channel.new_exchange_id()
 
     with {:ok, reply} <-
@@ -106,24 +167,65 @@ defmodule Huismus.Matter.Interaction do
     end
   end
 
+  @doc "The payload of a `:subscribe_request` with optional event request paths."
+  def subscribe_request(attribute_paths, event_paths, min_interval, max_interval) do
+    map = %{
+      # Ends earlier subscriptions of ours, such as one from before a reconnect.
+      0 => {:bool, false},
+      1 => {:uint, min_interval},
+      2 => {:uint, max_interval},
+      7 => {:bool, true},
+      0xFF => {:uint, 11}
+    }
+
+    map =
+      if attribute_paths != [] do
+        Map.put(map, 3, {:array, Enum.map(attribute_paths, &{:list, encode_attribute_path(&1)})})
+      else
+        map
+      end
+
+    map =
+      if event_paths != [] do
+        Map.put(map, 4, {:array, Enum.map(event_paths, &{:list, encode_event_path(&1)})})
+      else
+        map
+      end
+
+    MatterEx.TLV.encode(map)
+  end
+
   @doc """
   Reads a report the device sent for a subscription, on an exchange it
-  started. A long one comes in several messages, so `values` holds what the
-  ones before it on the exchange gave.
+  started. A long one comes in several messages, so `values` and `events` hold
+  what the ones before it on the exchange gave.
 
   Returns `{:ok, report}`, where `report` has the `:subscription_id`, the
-  `:values` so far, whether there is `:more?` to come, and the `:answer` to
-  send as a `:status_response`, nil when an acknowledgement is enough.
+  `:values` and `:events` so far, whether there is `:more?` to come, and the
+  `:answer` to send as a `:status_response`, nil when an acknowledgement is
+  enough.
   """
-  def report(message, values \\ %{})
+  def report(message, values \\ %{}, events \\ [])
 
-  def report(%{opcode: :report_data, payload: payload}, values) do
+  def report(%{opcode: :report_data, payload: payload}, values, events) do
     case IM.decode(:report_data, payload) do
       {:ok, %IM.ReportData{} = report} ->
+        new_events =
+          for {:data, ev} <- report.event_reports do
+            %{
+              endpoint: ev.path[:endpoint],
+              cluster: ev.path[:cluster],
+              event: ev.path[:event],
+              event_number: ev.event_number,
+              data: ev.data || %{}
+            }
+          end
+
         {:ok,
          %{
            subscription_id: report.subscription_id,
            values: Enum.reduce(report.attribute_reports, values, &put_value/2),
+           events: events ++ new_events,
            more?: report.more_chunked_messages,
            answer: if(not report.suppress_response, do: ok())
          }}
@@ -134,7 +236,7 @@ defmodule Huismus.Matter.Interaction do
     end
   end
 
-  def report(message, _values) do
+  def report(message, _values, _events) do
     Logger.warning(
       "Matter subscription received unexpected message: opcode=#{inspect(Map.get(message, :opcode))}"
     )
@@ -217,6 +319,23 @@ defmodule Huismus.Matter.Interaction do
   end
 
   defp ok, do: IM.encode(%IM.StatusResponse{status: 0})
+
+  defp encode_attribute_path(path) do
+    map = %{}
+    map = if path[:endpoint] != nil, do: Map.put(map, 2, {:uint, path.endpoint}), else: map
+    map = if path[:cluster] != nil, do: Map.put(map, 3, {:uint, path.cluster}), else: map
+    map = if path[:attribute] != nil, do: Map.put(map, 4, {:uint, path.attribute}), else: map
+    map
+  end
+
+  defp encode_event_path(path) do
+    map = %{}
+    map = if path[:endpoint] != nil, do: Map.put(map, 1, {:uint, path.endpoint}), else: map
+    map = if path[:cluster] != nil, do: Map.put(map, 2, {:uint, path.cluster}), else: map
+    map = if path[:event] != nil, do: Map.put(map, 3, {:uint, path.event}), else: map
+    map = if path[:is_urgent] != nil, do: Map.put(map, 4, {:bool, path.is_urgent}), else: map
+    map
+  end
 
   # A list split over chunks arrives as the list, then one item at a time.
   # shortcut: that cannot tell an appended item from a new value that is

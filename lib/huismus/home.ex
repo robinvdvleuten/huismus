@@ -514,21 +514,32 @@ defmodule Huismus.Home do
         Logger.warning("#{device.entry} reported #{inspect(key)}, which #{device.uid} lacks")
 
       :ok ->
-        store(tables, device, key, value, at)
+        store(tables, device, key, capability.kind, value, at)
 
       # A device may overshoot its range, so the value is kept.
       {:error, :out_of_range} ->
         Logger.warning("#{device.uid} #{key} is out of range (#{inspect(value)})")
-        store(tables, device, key, value, at)
+        store(tables, device, key, capability.kind, value, at)
 
       {:error, reason} ->
         Logger.warning("dropped #{device.uid} #{key}: #{reason} (#{inspect(value)})")
     end
   end
 
-  # shortcut: no kind is an :event or sensitive yet. The first that is needs
-  # an event broadcast on every report, or redaction in logs and broadcasts.
-  defp store(tables, device, key, value, at) do
+  # shortcut: no kind is sensitive yet. The first that is needs redaction in
+  # logs and broadcasts.
+  defp store(tables, device, key, %{type: :event}, value, at) do
+    old = state(tables, device.id, key)
+
+    if old != nil and DateTime.compare(at, old.last_reported) == :lt do
+      :ok
+    else
+      put_state(tables, device, key, %{value: value, last_changed: at, last_reported: at})
+      broadcast_change(tables, device, key, old && old.value, value, at)
+    end
+  end
+
+  defp store(tables, device, key, _kind, value, at) do
     old = state(tables, device.id, key)
 
     cond do

@@ -180,4 +180,29 @@ defmodule Huismus.RulesTest do
 
     assert [%{rule: ^later}, _] = Rules.list()
   end
+
+  test "refuses event capabilities in rules and accepts new state/control kinds" do
+    Home.announce(@entry, %{
+      uid: "multi",
+      name: "Multi",
+      capabilities: [
+        %{key: "button", kind: "button"},
+        %{key: "water_leak", kind: "water_leak"},
+        %{key: "on", kind: "on"},
+        %{key: "thermostat_mode", kind: "thermostat_mode"},
+        %{key: "target_temperature", kind: "target_temperature"}
+      ]
+    })
+
+    multi = id("Multi")
+
+    assert Rules.save(
+             rule(multi, "on", true, %{"is" => %{"of" => [multi, "button"], "value" => "press"}})
+           ) == {:error, [{[:line, "a", :if], :not_a_state}]}
+
+    leak = %{"is" => %{"of" => [multi, "water_leak"], "value" => true}}
+    assert {:ok, _} = Rules.save(rule(multi, "on", false, leak))
+    assert {:ok, _} = Rules.save(rule(multi, "thermostat_mode", "off", leak))
+    assert {:ok, _} = Rules.save(rule(multi, "target_temperature", 18.0, leak))
+  end
 end

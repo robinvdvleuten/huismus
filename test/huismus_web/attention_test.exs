@@ -59,4 +59,9 @@ defmodule HuismusWeb.AttentionTest do
     assert list([hub | behind]) == [{"hub", :trouble, ["Cannot be reached."]}]
     assert [{"a", _, _}, {"b", _, _}] = list([%{hub | available: true} | behind])
   end
+
+  test "treats water_leak as an alarm" do
+    assert list([device("leak", %{"water_leak" => true})]) == [{"leak", :alarm, ["Water leak"]}]
+    assert list([device("leak", %{"water_leak" => false})]) == []
+  end
 end

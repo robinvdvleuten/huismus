@@ -65,6 +65,10 @@ defmodule HuismusWeb.Capability do
   def text(kind, nil, _show), do: gettext("%{name} unknown", name: name(kind))
   def text(%{yes: yes}, true, _show) when yes != nil, do: Gettext.gettext(HuismusWeb.Gettext, yes)
   def text(%{no: no}, false, _show) when no != nil, do: Gettext.gettext(HuismusWeb.Gettext, no)
+
+  def text(%{type: type} = kind, value, _show) when type in [:enum, :event],
+    do: "#{name(kind)} #{value_label(kind, value)}"
+
   def text(kind, value, show), do: "#{name(kind)} #{show.(kind, value)}"
 
   @doc "A value in words, for next to the name of its capability: \"No smoke\", \"55.1 %\"."
@@ -72,12 +76,18 @@ defmodule HuismusWeb.Capability do
       when value != nil and (type == :boolean or id == "position"),
       do: text(kind, value)
 
+  def words(%{type: type} = kind, value) when value != nil and type in [:enum, :event],
+    do: value_label(kind, value)
+
   def words(kind, value), do: format(kind, value)
 
   @doc "A value as it is measured, with the decimals of its kind."
   def format(_kind, nil), do: gettext("unknown")
   def format(%{type: :boolean}, true), do: gettext("yes")
   def format(%{type: :boolean}, false), do: gettext("no")
+
+  def format(%{type: type} = kind, value) when type in [:enum, :event],
+    do: value_label(kind, value)
 
   def format(%{type: :number} = kind, value),
     do: value |> shown(kind) |> decimals(kind.decimals) |> with_unit(kind)
@@ -118,7 +128,21 @@ defmodule HuismusWeb.Capability do
   def unit(%{unit: :ratio}), do: "%"
   def unit(%{unit: :celsius}), do: "°C"
   def unit(%{unit: :rpm}), do: "rpm"
+  def unit(%{unit: :kelvin}), do: "K"
+  def unit(%{unit: :lux}), do: "lx"
+  def unit(%{unit: :watt}), do: "W"
+  def unit(%{unit: :kwh}), do: "kWh"
   def unit(_kind), do: nil
+
+  defp value_label(%{id: "thermostat_mode"}, "off"), do: gettext("Off")
+  defp value_label(%{id: "thermostat_mode"}, "heat"), do: gettext("Heat")
+  defp value_label(%{id: "thermostat_mode"}, "cool"), do: gettext("Cool")
+  defp value_label(%{id: "thermostat_mode"}, "auto"), do: gettext("Auto")
+  defp value_label(%{id: "button"}, "press"), do: gettext("Pressed")
+  defp value_label(%{id: "button"}, "double_press"), do: gettext("Double pressed")
+  defp value_label(%{id: "button"}, "long_press"), do: gettext("Long pressed")
+  defp value_label(%{id: "button"}, "release"), do: gettext("Released")
+  defp value_label(_kind, value), do: to_string(value)
 
   defp shown(value, %{unit: :ratio}), do: value * 100
   defp shown(value, _kind), do: value
@@ -148,7 +172,24 @@ defmodule HuismusWeb.Capability do
       gettext_noop("No problem"),
       gettext_noop("Ventilation setpoint"),
       gettext_noop("Filter dirty"),
-      gettext_noop("Filter clean")
+      gettext_noop("Filter clean"),
+      gettext_noop("Switch"),
+      gettext_noop("On"),
+      gettext_noop("Off"),
+      gettext_noop("Brightness"),
+      gettext_noop("Color temperature"),
+      gettext_noop("Occupancy"),
+      gettext_noop("Occupied"),
+      gettext_noop("Clear"),
+      gettext_noop("Contact"),
+      gettext_noop("Water leak"),
+      gettext_noop("Dry"),
+      gettext_noop("Illuminance"),
+      gettext_noop("Target temperature"),
+      gettext_noop("Thermostat mode"),
+      gettext_noop("Power"),
+      gettext_noop("Energy"),
+      gettext_noop("Button")
     ]
   end
 end

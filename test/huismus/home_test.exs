@@ -188,4 +188,42 @@ defmodule Huismus.HomeTest do
     assert {:error, _changeset} = Home.add_area(nil)
     assert Home.describe("nope", %{"name" => "X"}) == {:error, :unknown_device}
   end
+
+  test "broadcasts every event report even when the value repeats, and drops stale events" do
+    uid = "btn-#{System.unique_integer([:positive])}"
+
+    Home.announce(@entry, %{
+      uid: uid,
+      name: "Btn",
+      capabilities: [%{key: "button", kind: "button"}]
+    })
+
+    %{id: id} = Enum.find(Home.devices(), &(&1.uid == uid))
+    at = ~U[2026-12-19 12:00:00Z]
+
+    Home.report(@entry, uid, %{"button" => "press"}, at)
+    assert_receive {:state_changed, %{device_id: ^id, key: "button", old: nil, new: "press"}}
+
+    # Same value again still broadcasts an event!
+    Home.report(@entry, uid, %{"button" => "press"}, DateTime.add(at, 1))
+    assert_receive {:state_changed, %{device_id: ^id, key: "button", old: "press", new: "press"}}
+
+    # Stale event is ignored.
+    Home.report(@entry, uid, %{"button" => "double_press"}, DateTime.add(at, -1))
+    refute_receive {:state_changed, %{device_id: ^id, key: "button"}}, 50
+
+    # Events cannot be commanded.
+    assert Home.command(id, %{"button" => "press"}) == {:error, :not_settable}
+  end
+
+  test "matches numbers using explicit tolerance when a kind sets one" do
+    alias Huismus.Home.Kind
+    temp = Kind.of(%{kind: "target_temperature"})
+    assert Kind.matches?(temp, 21.05, 21.0)
+    refute Kind.matches?(temp, 21.2, 21.0)
+
+    kelvin = Kind.of(%{kind: "color_temperature"})
+    assert Kind.matches?(kelvin, 4020, 4000)
+    refute Kind.matches?(kelvin, 4050, 4000)
+  end
 end
