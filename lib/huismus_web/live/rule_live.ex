@@ -204,7 +204,10 @@ defmodule HuismusWeb.RuleLive do
   defp error_text({:invalid, "lines"}), do: gettext("Add a line.")
 
   defp error_text(:no_location),
-    do: gettext("Set HUISMUS_LATITUDE and HUISMUS_LONGITUDE to use sunrise or sunset.")
+    do:
+      gettext(
+        "Set your location under Settings (or HUISMUS_LATITUDE and HUISMUS_LONGITUDE) to use sunrise or sunset."
+      )
 
   defp error_text(:not_a_state), do: gettext("A button press is a moment, not a state.")
   defp error_text(:not_an_event), do: gettext("Choose a button or event capability.")

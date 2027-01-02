@@ -29,7 +29,7 @@ defmodule HuismusWeb.Layouts do
 
   attr :page, :atom,
     required: true,
-    values: [:devices, :rules, :integrations],
+    values: [:devices, :rules, :integrations, :settings],
     doc: "where in the menu this page is"
 
   attr :wide, :boolean, default: false, doc: "whether the page has columns"
@@ -56,7 +56,8 @@ defmodule HuismusWeb.Layouts do
             {page, path, name} <- [
               {:devices, ~p"/", gettext("Devices")},
               {:rules, ~p"/rules", gettext("Rules")},
-              {:integrations, ~p"/integrations", gettext("Integrations")}
+              {:integrations, ~p"/integrations", gettext("Integrations")},
+              {:settings, ~p"/settings", gettext("Settings")}
             ]
           }
           navigate={path}

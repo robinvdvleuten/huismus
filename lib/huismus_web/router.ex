@@ -36,6 +36,7 @@ defmodule HuismusWeb.Router do
       live "/rules/new", RuleLive
       live "/rules/:id", RuleLive
       live "/integrations", IntegrationsLive
+      live "/settings", SettingsLive
     end
   end
 

@@ -83,7 +83,8 @@ docker compose up -d
   which must be able to write there. [Back it up](#backing-up).
 - `TZ` is the time zone of the times on the page and in rules, `Europe/Amsterdam` unless set.
 - `HUISMUS_LATITUDE` and `HUISMUS_LONGITUDE` set the home's coordinates for sunrise and sunset
-  conditions in rules (optional; set both or neither).
+  conditions in rules (optional; set both or neither). You can also set them and `TZ` on the
+  Settings page, where saved values override environment variable defaults.
 - `HUISMUS_INTERFACE` names the network interface the bridge announces itself on, if it
   picks a wrong one, such as a Docker bridge.
 

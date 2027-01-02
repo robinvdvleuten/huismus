@@ -8,6 +8,7 @@ defmodule Huismus.Application do
   @impl true
   def start(_type, _args) do
     HuismusWeb.Auth.ensure_table()
+    Huismus.Settings.ensure_table()
 
     children = [
       HuismusWeb.Telemetry,

@@ -420,6 +420,13 @@ Each decision with the reason for it. They were made on 2026-12-19.
   event on every report, also the same value twice, keeps the last one for
   display, and drives event-triggered `"when"` rules (with optional guards and
   `toggle` actions for boolean switches).
+- **The user's hidden flags** in the database, per device and per
+  capability, **and names per capability** (in `devices.hidden` and
+  `devices.capabilities_config`). Active safety alarms are never suppressed
+  when hidden, and settings survive if a capability temporarily disappears.
+- **Household settings (`settings` singleton row)** in SQLite for `time_zone`
+  and coordinates (`latitude`, `longitude`), mirrored into ETS with
+  environment variables as fallback defaults.
 
 ### Decided, not built yet
 
@@ -437,9 +444,6 @@ messages above.
   as presets: the capability lists them, with labels.
 - **`sensitive` on a kind or parameter**, for codes and PINs: the core
   never logs, broadcasts or stores them in the clear.
-- **The user's hidden flags** in the database, per device and per
-  capability, **and names per capability**. The core keeps the settings of a
-  device or capability that disappears until the user removes it.
 - **A command may answer `:queued`**, for sleepy devices that apply it when
   they wake.
 - **More units and a `:datetime` type** as kinds need them; a unit never

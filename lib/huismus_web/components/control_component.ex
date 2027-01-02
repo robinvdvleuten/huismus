@@ -120,15 +120,15 @@ defmodule HuismusWeb.ControlComponent do
           {if @aim,
             do:
               gettext("%{now}, going to %{aim}",
-                now: Capability.text(@capability.kind, @capability.state.value),
+                now: Capability.capability_text(@capability, @capability.state.value),
                 aim: Capability.words(@capability.kind, @aim.value)
               ),
-            else: Capability.text(@capability.kind, @capability.state.value)}
+            else: Capability.capability_text(@capability, @capability.state.value)}
           <.icon :if={@aim} name="hero-arrow-path-micro" class="size-4 motion-safe:animate-spin" />
           <span :if={!@aim && @by} class="text-base-content/70">· {@by}</span>
         </p>
         <span :if={!@reachable? && @capability.kind.ui == :toggle} class="text-base-content/70">
-          {Capability.name(@capability.kind)}
+          {Capability.label(@capability)}
         </span>
         <button
           :if={@capability.kind.ui == :toggle}
@@ -136,7 +136,7 @@ defmodule HuismusWeb.ControlComponent do
           type="button"
           role="switch"
           aria-checked={to_string(@value == true)}
-          aria-label={Capability.name(@capability.kind)}
+          aria-label={Capability.label(@capability)}
           phx-click="toggle"
           phx-target={@myself}
           disabled={!@reachable?}
@@ -174,7 +174,7 @@ defmodule HuismusWeb.ControlComponent do
           name="value"
           disabled={!@reachable?}
           class="select w-full appearance-none"
-          aria-label={Capability.name(@capability.kind)}
+          aria-label={Capability.label(@capability)}
         >
           <option :if={@value == nil} value="" disabled selected>{gettext("Unknown")}</option>
           <option
@@ -223,7 +223,7 @@ defmodule HuismusWeb.ControlComponent do
                   "[--range-fill:0] [&::-moz-range-thumb]:opacity-0 [&::-webkit-slider-thumb]:opacity-0"
               ]
             }
-            aria-label={Capability.name(@capability.kind)}
+            aria-label={Capability.label(@capability)}
             aria-valuetext={
               if @value == nil,
                 do: gettext("Unknown"),

@@ -19,7 +19,12 @@ defmodule HuismusWeb.HomeLive do
       Rules.subscribe()
     end
 
-    {:ok, socket |> assign(page_title: gettext("Devices")) |> load()}
+    {:ok, socket |> assign(page_title: gettext("Devices"), show_hidden: false) |> load()}
+  end
+
+  @impl true
+  def handle_event("toggle_hidden", _params, socket) do
+    {:noreply, socket |> assign(show_hidden: not socket.assigns.show_hidden) |> load()}
   end
 
   @impl true
@@ -34,9 +39,12 @@ defmodule HuismusWeb.HomeLive do
           of <- Rule.all_reads(rule),
           do: of
 
+    hidden_count = Enum.count(all, & &1.hidden)
+    visible = if socket.assigns.show_hidden, do: all, else: Enum.reject(all, & &1.hidden)
+
     # In each area the hubs come first, then the devices behind them.
     devices =
-      all
+      visible
       |> Enum.sort_by(&{&1.via != nil, &1.name, &1.id})
       |> Enum.group_by(&(&1.area && &1.area.id))
 
@@ -45,6 +53,7 @@ defmodule HuismusWeb.HomeLive do
 
     assign(socket,
       groups: groups,
+      hidden_count: hidden_count,
       attention: Attention.list(all, needed),
       rules: index(saved),
       wanted: Runner.memory().devices
@@ -130,7 +139,7 @@ defmodule HuismusWeb.HomeLive do
                     name="hero-bell-alert-mini"
                     class="size-4 text-error"
                   />
-                  {Capability.text(capability.kind, capability.state.value)}
+                  {Capability.capability_text(capability, capability.state.value)}
                 </span>
                 <span :if={Enum.filter(device.capabilities, &Attention.important?/1) == []}>
                   {gettext("Connected")}
@@ -141,6 +150,20 @@ defmodule HuismusWeb.HomeLive do
           </ul>
         </section>
       </div>
+      <div :if={@hidden_count > 0} class="flex justify-center pt-2">
+        <button
+          id="toggle-hidden-devices"
+          type="button"
+          phx-click="toggle_hidden"
+          class="btn btn-sm btn-ghost text-base-content/70"
+        >
+          <%= if @show_hidden do %>
+            {gettext("Hide hidden devices")}
+          <% else %>
+            {ngettext("Show %{count} hidden device", "Show %{count} hidden devices", @hidden_count)}
+          <% end %>
+        </button>
+      </div>
     </Layouts.app>
     """
   end
@@ -148,6 +171,10 @@ defmodule HuismusWeb.HomeLive do
   defp heading([_only]), do: gettext("Devices")
   defp heading(_groups), do: gettext("No area")
 
-  defp measured(device),
-    do: Enum.filter(device.capabilities, &(Attention.important?(&1) and not control?(&1)))
+  defp measured(device) do
+    Enum.filter(device.capabilities, fn capability ->
+      Attention.important?(capability) and not control?(capability) and
+        (Attention.alarm?(capability) or not Map.get(capability, :hidden, false))
+    end)
+  end
 end

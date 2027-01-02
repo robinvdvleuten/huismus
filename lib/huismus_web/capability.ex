@@ -16,10 +16,10 @@ defmodule HuismusWeb.Capability do
     names = Enum.frequencies_by(devices, &device_name/1)
 
     for device <- devices, capability <- device.capabilities, into: %{} do
-      name = name(capability.kind)
-      same = Enum.count(device.capabilities, &(name(&1.kind) == name))
+      base_name = label(capability)
+      same = Enum.count(device.capabilities, &(label(&1) == base_name))
       unit = unit(capability.kind)
-      name = if same > 1 and unit, do: "#{name} (#{unit})", else: name
+      name = if same > 1 and unit, do: "#{base_name} (#{unit})", else: base_name
       alone? = names[device_name(device)] == 1
 
       {{device.id, capability.key},
@@ -44,6 +44,31 @@ defmodule HuismusWeb.Capability do
   def full_name(capability), do: "#{capability.device} · #{capability.name}"
 
   def name(kind), do: Gettext.gettext(HuismusWeb.Gettext, kind.name)
+
+  @doc "The user's custom name for a capability, or its kind's translated name."
+  def label(%{own_name: own_name}) when is_binary(own_name) and own_name != "", do: own_name
+  def label(%{kind: kind}), do: name(kind)
+
+  @doc """
+  Formats a capability and its value, preferring the user's custom capability
+  name when one is set.
+  """
+  def capability_text(capability, value, show \\ &format/2)
+
+  def capability_text(%{own_name: own_name, kind: _kind}, nil, _show)
+      when is_binary(own_name) and own_name != "",
+      do: gettext("%{name} unknown", name: own_name)
+
+  def capability_text(%{own_name: own_name, kind: kind}, value, show)
+      when is_binary(own_name) and own_name != "" do
+    cond do
+      kind.type == :boolean -> "#{own_name} #{words(kind, value)}"
+      kind.type in [:enum, :event] -> "#{own_name} #{value_label(kind, value)}"
+      true -> "#{own_name} #{show.(kind, value)}"
+    end
+  end
+
+  def capability_text(%{kind: kind}, value, show), do: text(kind, value, show)
 
   @doc """
   A capability and its value in words, as it stands on its own: "Humidity

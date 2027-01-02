@@ -199,18 +199,21 @@ defmodule Huismus.Home do
 
   defp hydrate(tables, device, hub) do
     available = device.available != false and (hub == nil or hub.available != false)
+    cfg = Map.get(device, :capabilities_config) || %{}
 
     capabilities =
-      for capability <- device.capabilities,
-          do:
-            Map.put(
-              capability,
-              :state,
-              state(tables, device.id, capability.key) || @never_reported
-            )
+      for capability <- device.capabilities do
+        cap_cfg = Map.get(cfg, capability.key) || %{}
+
+        capability
+        |> Map.put(:state, state(tables, device.id, capability.key) || @never_reported)
+        |> Map.put(:own_name, cap_cfg["name"])
+        |> Map.put(:hidden, cap_cfg["hidden"] == true)
+      end
 
     Map.merge(device, %{
       name: device.own_name || device.announced_name,
+      hidden: Map.get(device, :hidden) == true,
       capabilities: capabilities,
       available: available
     })
@@ -276,6 +279,7 @@ defmodule Huismus.Home do
       topic: topic
     }
 
+    if name == __MODULE__, do: Huismus.Settings.load_cache()
     :ets.insert(@instances, {key, tables})
     {:ok, %{key: key, tables: tables}}
   end
@@ -302,7 +306,7 @@ defmodule Huismus.Home do
     known =
       case lookup(tables, lookup_id(tables, entry, device.uid)) do
         nil -> load(tables, entry, device.uid)
-        old -> Map.take(old, [:id, :own_name, :area, :available])
+        old -> Map.take(old, [:id, :own_name, :area, :available, :hidden, :capabilities_config])
       end
 
     put_device(
@@ -463,8 +467,14 @@ defmodule Huismus.Home do
     Map.merge(%{id: saved.id, available: nil}, said_by_user(saved))
   end
 
-  defp said_by_user(saved),
-    do: %{own_name: saved.name, area: Repo.preload(saved, :area, force: true).area}
+  defp said_by_user(saved) do
+    %{
+      own_name: saved.name,
+      area: Repo.preload(saved, :area, force: true).area,
+      hidden: saved.hidden == true,
+      capabilities_config: saved.capabilities_config || %{}
+    }
+  end
 
   defp lookup(tables, id) do
     case :ets.lookup(tables.devices, id) do

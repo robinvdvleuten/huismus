@@ -12,10 +12,14 @@ defmodule Huismus.Clock do
   @default_time_zone "Europe/Amsterdam"
 
   @doc "The configured IANA time zone."
-  def time_zone, do: Application.get_env(:huismus, :time_zone, @default_time_zone)
+  def time_zone,
+    do:
+      Huismus.Settings.cached_time_zone() ||
+        Application.get_env(:huismus, :time_zone, @default_time_zone)
 
   @doc "The configured `{latitude, longitude}` pair, or `nil` when unset."
-  def location, do: Application.get_env(:huismus, :location)
+  def location,
+    do: Huismus.Settings.cached_location() || Application.get_env(:huismus, :location)
 
   @doc "Shifts a UTC `DateTime` into `time_zone`."
   def to_local(%DateTime{} = datetime, tz \\ time_zone()) do

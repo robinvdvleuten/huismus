@@ -25,11 +25,24 @@ defmodule HuismusWeb.DeviceLive do
     socket = socket |> assign(history_range: :day) |> load(id)
 
     with %{device: device} <- socket.assigns do
-      params = %{"name" => device.own_name, "area_id" => device.area && device.area.id}
-      {:ok, assign(socket, areas: Home.areas(), form: device_form(params))}
+      {:ok, assign(socket, areas: Home.areas(), form: device_form(device_params(device)))}
     else
       _gone -> {:ok, socket}
     end
+  end
+
+  defp device_params(device) do
+    capabilities =
+      Map.new(device.capabilities, fn cap ->
+        {cap.key, %{"name" => cap.own_name || "", "hidden" => cap.hidden}}
+      end)
+
+    %{
+      "name" => device.own_name,
+      "area_id" => device.area && device.area.id,
+      "hidden" => device.hidden,
+      "capabilities" => capabilities
+    }
   end
 
   @impl true
@@ -76,8 +89,16 @@ defmodule HuismusWeb.DeviceLive do
     do: {:noreply, assign(socket, form: device_form(params))}
 
   def handle_event("save", %{"device" => params}, socket) do
+    existing_cfg = Map.get(socket.assigns.device, :capabilities_config) || %{}
+    merged_cfg = Map.merge(existing_cfg, params["capabilities"] || %{})
+
     with {:ok, area_id} <- area_id(params),
-         attrs = %{"name" => params["name"], "area_id" => area_id},
+         attrs = %{
+           "name" => params["name"],
+           "area_id" => area_id,
+           "hidden" => params["hidden"] in [true, "true", "on", "1"],
+           "capabilities_config" => merged_cfg
+         },
          :ok <- Home.describe(socket.assigns.device.id, attrs) do
       {:noreply, push_navigate(socket, to: ~p"/#device-#{socket.assigns.device.id}")}
     else
@@ -113,14 +134,23 @@ defmodule HuismusWeb.DeviceLive do
         class="space-y-3 rounded-box border border-base-300 p-4 text-sm"
       >
         <div :if={!Home.reachable?(@device)} class="space-y-1"><.lost device={@device} /></div>
-        <.controls device={@device} wanted={@wanted} rules={@rules} />
+        <.controls device={@device} wanted={@wanted} rules={@rules} show_hidden={true} />
         <dl :if={@device.capabilities != []} class="divide-y divide-base-300">
           <div
             :for={capability <- Enum.reject(@device.capabilities, &control?/1)}
             id={"value-#{capability.key}"}
             class="flex flex-wrap items-baseline justify-between gap-x-4 py-2"
           >
-            <dt>{Capability.name(capability.kind)}</dt>
+            <dt class="flex items-center gap-2">
+              <span>{Capability.label(capability)}</span>
+              <span
+                :if={capability.hidden}
+                id={"hidden-badge-#{capability.key}"}
+                class="badge badge-ghost badge-xs"
+              >
+                {gettext("Hidden")}
+              </span>
+            </dt>
             <dd class="text-right tabular-nums">
               <%= if Home.reachable?(@device) do %>
                 {Capability.words(capability.kind, capability.state.value)}
@@ -177,6 +207,53 @@ defmodule HuismusWeb.DeviceLive do
           phx-mounted={JS.focus()}
           required
         />
+        <.input
+          field={@form[:hidden]}
+          id="device-hidden"
+          type="checkbox"
+          label={gettext("Hide from Devices page")}
+        />
+        <fieldset
+          :if={@device.capabilities != []}
+          id="device-capabilities-config"
+          class="space-y-2 rounded-box border border-base-300 p-3"
+        >
+          <legend class="px-1 text-sm font-semibold">{gettext("Capabilities")}</legend>
+          <div
+            :for={cap <- @device.capabilities}
+            class="flex flex-wrap items-center gap-3 text-sm"
+          >
+            <% cap_params = get_in(@form.params, ["capabilities", cap.key]) || %{} %>
+            <div class="min-w-44 flex-1">
+              <.input
+                id={"cap-name-#{cap.key}"}
+                name={"device[capabilities][#{cap.key}][name]"}
+                type="text"
+                label={Capability.name(cap.kind)}
+                value={Map.get(cap_params, "name", cap.own_name || "")}
+                placeholder={Capability.name(cap.kind)}
+                maxlength="100"
+                autocomplete="off"
+              />
+            </div>
+            <label class="flex cursor-pointer items-center gap-2 pt-5 text-xs">
+              <input
+                type="hidden"
+                name={"device[capabilities][#{cap.key}][hidden]"}
+                value="false"
+              />
+              <input
+                id={"cap-hidden-#{cap.key}"}
+                type="checkbox"
+                name={"device[capabilities][#{cap.key}][hidden]"}
+                value="true"
+                checked={Map.get(cap_params, "hidden", cap.hidden) in [true, "true", "on", "1"]}
+                class="checkbox checkbox-sm"
+              />
+              <span>{gettext("Hide")}</span>
+            </label>
+          </div>
+        </fieldset>
         <div class="flex gap-2 pt-2">
           <.button variant="primary" phx-disable-with={gettext("Saving")}>{gettext("Save")}</.button>
           <.button navigate={~p"/#device-#{@device.id}"} class="btn btn-ghost">{gettext("Cancel")}</.button>

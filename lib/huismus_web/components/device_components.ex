@@ -24,9 +24,10 @@ defmodule HuismusWeb.DeviceComponents do
 
   defp last_text(device) do
     texts =
-      for %{kind: kind, state: %{value: value}} = capability <- device.capabilities,
-          value != nil and Attention.important?(capability),
-          do: Capability.text(kind, value)
+      for %{state: %{value: value}} = capability <- device.capabilities,
+          value != nil and Attention.important?(capability) and
+            not Map.get(capability, :hidden, false),
+          do: Capability.capability_text(capability, value)
 
     if texts == [] do
       gettext("Unknown now.")
@@ -41,12 +42,19 @@ defmodule HuismusWeb.DeviceComponents do
   attr :device, :map, required: true
   attr :wanted, :map, required: true, doc: "the `devices` of what the rules remember"
   attr :rules, :map, required: true, doc: "from `HuismusWeb.RuleComponents.index/1`"
+  attr :show_hidden, :boolean, default: false
 
   @doc "A control for everything of the device that can be set."
   def controls(assigns) do
     ~H"""
     <.live_component
-      :for={capability <- Enum.filter(@device.capabilities, &control?/1)}
+      :for={
+        capability <-
+          Enum.filter(
+            @device.capabilities,
+            &(control?(&1) and (@show_hidden or not Map.get(&1, :hidden, false)))
+          )
+      }
       module={ControlComponent}
       id={"#{@device.id}-#{capability.key}"}
       device={@device}

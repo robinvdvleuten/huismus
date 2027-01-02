@@ -62,7 +62,7 @@ defmodule HuismusWeb.HistoryComponents do
       <div class="divide-y divide-base-300">
         <div :for={{cap, series} <- @entries} id={"history-#{cap.key}"} class="space-y-1.5 py-2.5">
           <div class="flex flex-wrap items-baseline justify-between gap-x-4">
-            <span class="font-medium">{Capability.name(cap.kind)}</span>
+            <span class="font-medium">{Capability.label(cap)}</span>
             <span id={"history-summary-#{cap.key}"} class="text-xs text-base-content/70 tabular-nums">
               {summary_text(cap.kind, series)}
             </span>

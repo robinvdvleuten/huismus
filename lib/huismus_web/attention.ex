@@ -50,9 +50,11 @@ defmodule HuismusWeb.Attention do
   def important?(capability), do: capability.kind.category == :default
 
   defp texts(device, alarms, behind?, needed) do
-    alarm_texts = for alarm <- alarms, do: Capability.text(alarm.kind, true)
+    alarm_texts = for alarm <- alarms, do: Capability.capability_text(alarm, true)
+    hidden? = Map.get(device, :hidden, false)
 
     cond do
+      hidden? -> alarm_texts
       Home.reachable?(device) -> alarm_texts ++ troubles(device, needed)
       behind? and alarms == [] -> []
       true -> alarm_texts ++ [lost_text(device)] ++ low_battery(device)
@@ -77,26 +79,28 @@ defmodule HuismusWeb.Attention do
   defp troubles(device, needed) do
     broken =
       for %{kind: %{ui: :alarm}, state: %{value: true}} = capability <- device.capabilities,
-          not important?(capability),
-          do: Capability.text(capability.kind, true)
+          not important?(capability) and not Map.get(capability, :hidden, false),
+          do: Capability.capability_text(capability, true)
 
     broken ++ low_battery(device) ++ unknowns(device, needed)
   end
 
   defp low_battery(device) do
-    for %{kind: %{id: "battery"} = kind, state: %{value: value}} <- device.capabilities,
-        value != nil and value <= @low_battery,
-        do: Capability.text(kind, value)
+    for %{kind: %{id: "battery"}, state: %{value: value}} = capability <- device.capabilities,
+        value != nil and value <= @low_battery and not Map.get(capability, :hidden, false),
+        do: Capability.capability_text(capability, value)
   end
 
   defp unknowns(device, needed) do
     for %{kind: kind, state: %{value: nil}} = capability <- device.capabilities do
       cond do
         {device.id, capability.key} in needed ->
-          gettext("%{what}, and a rule needs it", what: Capability.text(kind, nil))
+          gettext("%{what}, and a rule needs it",
+            what: Capability.capability_text(capability, nil)
+          )
 
-        kind.ui == :alarm and important?(capability) ->
-          Capability.text(kind, nil)
+        kind.ui == :alarm and important?(capability) and not Map.get(capability, :hidden, false) ->
+          Capability.capability_text(capability, nil)
 
         true ->
           nil
