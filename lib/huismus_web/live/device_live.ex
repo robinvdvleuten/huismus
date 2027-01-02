@@ -6,9 +6,10 @@ defmodule HuismusWeb.DeviceLive do
   use HuismusWeb, :live_view
 
   import HuismusWeb.DeviceComponents
+  import HuismusWeb.HistoryComponents
   import HuismusWeb.RuleComponents, only: [index: 1]
 
-  alias Huismus.{Home, Rules}
+  alias Huismus.{History, Home, Rules}
   alias Huismus.Rules.{Rule, Runner}
   alias HuismusWeb.{Capability, Clock}
 
@@ -21,7 +22,7 @@ defmodule HuismusWeb.DeviceLive do
       Rules.subscribe()
     end
 
-    socket = load(socket, id)
+    socket = socket |> assign(history_range: :day) |> load(id)
 
     with %{device: device} <- socket.assigns do
       params = %{"name" => device.own_name, "area_id" => device.area && device.area.id}
@@ -46,11 +47,14 @@ defmodule HuismusWeb.DeviceLive do
         |> push_navigate(to: ~p"/")
 
       device ->
+        range = Map.get(socket.assigns, :history_range, :day)
+
         assign(socket,
           page_title: Capability.device_name(device),
           device: device,
           rules: index(saved),
-          wanted: Runner.memory().devices
+          wanted: Runner.memory().devices,
+          history: History.for_device(device, range)
         )
     end
   end
@@ -58,6 +62,16 @@ defmodule HuismusWeb.DeviceLive do
   defp device_form(params, errors \\ []), do: to_form(params, as: :device, errors: errors)
 
   @impl true
+  def handle_event("history_range", %{"range" => range}, socket) when range in ["day", "week"] do
+    range_atom = if range == "week", do: :week, else: :day
+
+    {:noreply,
+     assign(socket,
+       history_range: range_atom,
+       history: History.for_device(socket.assigns.device, range_atom)
+     )}
+  end
+
   def handle_event("change", %{"device" => params}, socket),
     do: {:noreply, assign(socket, form: device_form(params))}
 
@@ -138,6 +152,7 @@ defmodule HuismusWeb.DeviceLive do
         </p>
         <p :if={@device.capabilities == [] and Home.reachable?(@device)}>{gettext("Connected")}</p>
       </section>
+      <.history_section device={@device} history={@history} range={@history_range} />
       <.form for={@form} id="device-form" phx-change="change" phx-submit="save" class="space-y-2">
         <.input
           field={@form[:name]}

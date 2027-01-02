@@ -40,7 +40,7 @@ defaults; an integration lists its own kinds in its manifest (section 4).
 | `yes`, `no` | What true and false of a `:boolean` mean in words, such as "Smoke" and "No smoke" | `nil` |
 | `settable` | Whether capabilities of this kind can be set, unless the capability says otherwise | `false` |
 | `latching` | An alarm that rules count as on until its device reports that it is off, also while the device is gone | `false` |
-| `state_class` | `:measurement`, `:total` or `:total_increasing`, for history later | `nil` |
+| `state_class` | `:measurement`, `:total` or `:total_increasing`, for bounded 5-minute history rollups (section 7) | `nil` |
 | `category` | `:default`, `:config` (a device setting) or `:diagnostic` (shown less prominently) | `:default` |
 | `sensitive` | Never log, broadcast or store the value in the clear **(not built yet)** | `false` |
 | `ui` | `:sensor`, `:alarm`, `:slider`, `:toggle` or `:select` | `:sensor` |
@@ -402,9 +402,13 @@ Each decision with the reason for it. They were made on 2026-12-19.
 - **An optional measurement time per report**: buffered values from sleepy
   devices and catch-up after a reconnect get the right time, and an older
   value never replaces a newer one.
-- **`state_class` on a kind**: history needs to know whether a number is a
-  measurement or a total that counts up, and adding it later would mean
-  reinterpreting stored history.
+- **Bounded 5-minute history rollups (`history_buckets`)**: numeric
+  capabilities with a `state_class` are rolled up into 5-minute UTC Unix-second
+  buckets (`min`, `max`, `sum`, `count`, `first`, `first_at`, `last`,
+  `last_at`) inside a `WITHOUT ROWID` SQLite table keyed by
+  `(device_id, capability_key, bucket)` with automatic 7-day retention pruning.
+  Device pages render inline SVG sparklines (measurements) and hourly/daily
+  delta bar charts (`:total` / `:total_increasing`).
 - **`category` on a kind**: device settings are neither measurements nor
   controls.
 - **A command is a map of values, checked as a whole**: values that must

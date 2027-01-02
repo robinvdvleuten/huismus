@@ -104,4 +104,52 @@ defmodule HuismusWeb.DeviceLiveTest do
     assert {:error, {:live_redirect, %{to: "/"}}} = live(conn, ~p"/devices/nope")
     assert {:error, {:live_redirect, %{to: "/"}}} = live(conn, ~p"/areas/0")
   end
+
+  test "shows sparklines and switches between 24h and 7d when history exists", %{conn: conn} do
+    uid = "hist-#{System.unique_integer([:positive])}"
+
+    Home.announce(@entry, %{
+      uid: uid,
+      name: "Meter",
+      capabilities: [
+        %{key: "temperature", kind: "temperature"},
+        %{key: "energy", kind: "energy"}
+      ]
+    })
+
+    device_id = id(uid)
+
+    {:ok, view, _html} = live(conn, ~p"/devices/#{device_id}")
+    refute has_element?(view, "#device-history")
+
+    now = DateTime.utc_now() |> DateTime.truncate(:second)
+    :ok = Huismus.History.record_sample(device_id, "temperature", 19.0, DateTime.add(now, -3600))
+    :ok = Huismus.History.record_sample(device_id, "temperature", 22.5, now)
+
+    :ok =
+      Huismus.History.record_sample(
+        device_id,
+        "temperature",
+        15.0,
+        DateTime.add(now, -3 * 86_400)
+      )
+
+    :ok = Huismus.History.record_sample(device_id, "energy", 10.0, DateTime.add(now, -3600))
+    :ok = Huismus.History.record_sample(device_id, "energy", 12.5, now)
+
+    {:ok, view, _html} = live(conn, ~p"/devices/#{device_id}")
+    assert has_element?(view, "#device-history")
+    assert has_element?(view, "#history-temperature")
+    assert has_element?(view, "#sparkline-temperature")
+    assert has_element?(view, "#history-summary-temperature", "19.0 °C – 22.5 °C")
+    assert has_element?(view, "#history-energy")
+    assert has_element?(view, "#sparkline-energy")
+    assert has_element?(view, "#history-summary-energy", "Total 2.50 kWh")
+
+    view |> element("#history-range-week") |> render_click()
+    assert has_element?(view, "#history-summary-temperature", "15.0 °C – 22.5 °C")
+
+    view |> element("#history-range-day") |> render_click()
+    assert has_element?(view, "#history-summary-temperature", "19.0 °C – 22.5 °C")
+  end
 end

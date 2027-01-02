@@ -40,6 +40,11 @@ defmodule Huismus.Application do
         else: []
 
     # The tests start their own, with a database of their own.
+    history =
+      if Application.get_env(:huismus, :start_history, true),
+        do: [Huismus.History.Recorder],
+        else: []
+
     rules =
       if Application.get_env(:huismus, :start_rules, true), do: [Huismus.Rules.Runner], else: []
 
@@ -51,7 +56,7 @@ defmodule Huismus.Application do
         supervisor(Huismus.Mqtt.Broker.Supervisor, [], strategy: :one_for_one),
         supervisor(Huismus.Integration.Supervisor, bridge, strategy: :one_for_one),
         Huismus.Integration.Manager
-      ] ++ rules
+      ] ++ history ++ rules
 
     supervisor(Huismus.Home.Supervisor, children, strategy: :rest_for_one)
   end

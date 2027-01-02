@@ -20,8 +20,9 @@ without that integration and the bridge.
 
 The home page starts with what needs attention, such as smoke, a low battery or a device
 that cannot be reached, and then shows the devices by area. The page of a device has
-everything it reports, and gives it a name of your own and an area, such as a bathroom or
-the garden; other apps keep their own names.
+everything it reports, inline SVG sparklines with 24-hour and 7-day views for numeric
+sensors (stored as bounded 5-minute rollups for 7 days in SQLite), and gives it a name
+of your own and an area, such as a bathroom or the garden; other apps keep their own names.
 The [Rules](#rules) page sets devices by itself, such as the fan when the bathroom is
 humid; the Integrations page shows each integration's status, such as pairing for Matter
 and whether the Itho add-on is connected.
