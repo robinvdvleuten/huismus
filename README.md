@@ -72,6 +72,8 @@ docker compose up -d
 
 - `SECRET_KEY_BASE` signs the page's cookies; make one with `mix phx.gen.secret`.
 - `PHX_HOST` is the name or address you open the page at; the page refuses another one.
+- `HUISMUS_PASSWORD` enables an optional password login for the web UI; leave it out to keep
+  the page open on your local network.
 - `MQTT_USERNAME` and `MQTT_PASSWORD` are for the Itho add-on; leave both out without one.
 - `data` holds Huismus's database, with its Matter keys. The container runs as `nobody`,
   which must be able to write there. [Back it up](#backing-up).

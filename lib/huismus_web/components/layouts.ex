@@ -61,6 +61,15 @@ defmodule HuismusWeb.Layouts do
         >
           {name}
         </.link>
+        <.link
+          :if={HuismusWeb.Auth.enabled?()}
+          href={~p"/logout"}
+          method="delete"
+          id="sign-out"
+          class="border-b-2 border-transparent py-3 text-base-content/70 hover:text-base-content"
+        >
+          {gettext("Sign out")}
+        </.link>
       </nav>
     </header>
 
@@ -73,6 +82,25 @@ defmodule HuismusWeb.Layouts do
     <footer class="flex justify-center px-4 py-6">
       <.theme_toggle />
     </footer>
+
+    <.flash_group flash={@flash} />
+    """
+  end
+
+  @doc "Minimal centered layout for the login page."
+  attr :flash, :map, required: true
+  slot :inner_block, required: true
+
+  def auth(assigns) do
+    ~H"""
+    <main class="flex min-h-screen flex-col items-center justify-center px-4 py-12">
+      <div class="w-full max-w-sm rounded-box border border-base-300 bg-base-100 p-6 shadow-sm">
+        {render_slot(@inner_block)}
+      </div>
+      <div class="mt-8">
+        <.theme_toggle />
+      </div>
+    </main>
 
     <.flash_group flash={@flash} />
     """

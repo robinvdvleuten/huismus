@@ -1,6 +1,8 @@
 defmodule HuismusWeb.Router do
   use HuismusWeb, :router
 
+  import HuismusWeb.Auth, only: [require_auth: 2]
+
   pipeline :browser do
     plug :accepts, ["html"]
     plug :fetch_session
@@ -17,13 +19,23 @@ defmodule HuismusWeb.Router do
   scope "/", HuismusWeb do
     pipe_through :browser
 
-    live "/", HomeLive
-    live "/devices/:id", DeviceLive
-    live "/areas/:id", AreaLive
-    live "/rules", RulesLive
-    live "/rules/new", RuleLive
-    live "/rules/:id", RuleLive
-    live "/integrations", IntegrationsLive
+    get "/login", SessionController, :new
+    post "/login", SessionController, :create
+    delete "/logout", SessionController, :delete
+  end
+
+  scope "/", HuismusWeb do
+    pipe_through [:browser, :require_auth]
+
+    live_session :authenticated, on_mount: [{HuismusWeb.Auth, :require_auth}] do
+      live "/", HomeLive
+      live "/devices/:id", DeviceLive
+      live "/areas/:id", AreaLive
+      live "/rules", RulesLive
+      live "/rules/new", RuleLive
+      live "/rules/:id", RuleLive
+      live "/integrations", IntegrationsLive
+    end
   end
 
   # Other scopes may use custom stacks.

@@ -87,6 +87,12 @@ case {System.get_env("HUISMUS_LATITUDE", ""), System.get_env("HUISMUS_LONGITUDE"
     raise "set both HUISMUS_LATITUDE and HUISMUS_LONGITUDE, or neither"
 end
 
+if config_env() != :test do
+  if password = System.get_env("HUISMUS_PASSWORD") do
+    if password != "", do: config(:huismus, password: password)
+  end
+end
+
 if config_env() == :dev do
   # Reload browser tabs when matching files change.
   config :huismus, HuismusWeb.Endpoint,
