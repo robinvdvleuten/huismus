@@ -66,6 +66,7 @@ its boundary; the page converts only for display.
 | `:lux` | lux | lx |
 | `:watt` | watts | W |
 | `:kwh` | kilowatt-hours | kWh |
+| `:m3` | cubic metres | m³ |
 
 Every percentage is a `:ratio`, for measurements and controls alike:
 humidity 74.04 % is `0.7404`, a curtain that is fully open is `1`. A device
@@ -94,6 +95,7 @@ and the integration rounds to the nearest step when it sends a command.
 | `thermostat_mode` | enum | — | `off`, `heat`, `cool`, `auto` | yes | default | select |
 | `power` | number | watt | — | no | default | sensor |
 | `energy` | number | kwh | ≥ 0 | no | default | sensor |
+| `gas` | number | m3 | ≥ 0 | no | default | sensor |
 | `button` | event | — | `press`, `double_press`, `long_press`, `release` | no | default | sensor |
 
 A new core kind is added when a device needs it.
@@ -116,8 +118,10 @@ An integration announces a device as a map:
 
 A capability has a `key`, unique within the device, and a `kind`. The
 convention is to use the kind id as key; a second capability of the same
-kind gets its own key, such as `outdoor_temperature`. A capability may
-narrow its kind with `settable`, `min`, `max`, `step` and `values`.
+kind gets its own key, such as `outdoor_temperature`. A capability may narrow its kind with `settable`, `min`, `max`, `step` and
+`values`, and may include an optional `name` (`announced_name`) when a device
+exposes multiple capabilities of the same kind (for example consumed and
+produced power on a P1 smart meter).
 
 There are two ids:
 
@@ -341,7 +345,7 @@ written to disk.
 - Multiple entities with the same device identifier are merged into one device;
   duplicate capability kinds get deterministic suffixes.
 - Supported components: `sensor` (`temperature`, `humidity`, `battery`,
-  `illuminance`, `power`, `energy`), `binary_sensor` (`smoke`, `problem`,
+  `illuminance`, `power`, `energy`, `gas`), `binary_sensor` (`smoke`, `problem`,
   `tamper`, `occupancy`, `motion`, `presence`, `door`, `window`, `opening`,
   `garage_door`, `moisture`), `switch`, `light` (both `json` and `default`
   schemas), `cover`, `fan`, `climate`, and `event` (`button`).

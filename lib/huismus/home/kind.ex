@@ -211,6 +211,16 @@ defmodule Huismus.Home.Kind do
       ui: :sensor
     },
     %{
+      id: "gas",
+      name: "Gas",
+      type: :number,
+      unit: :m3,
+      decimals: 3,
+      min: 0,
+      state_class: :total_increasing,
+      ui: :sensor
+    },
+    %{
       id: "button",
       name: "Button",
       type: :event,

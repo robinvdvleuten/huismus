@@ -344,4 +344,75 @@ defmodule Huismus.Mqtt.DiscoveryTest do
              "b" => {"online", 2}
            }) == true
   end
+
+  test "maps gas sensor units and preserves announced names on duplicate kinds" do
+    for {unit, raw, expected} <- [
+          {"m³", "1234.567", 1234.567},
+          {"m3", "10.5", 10.5},
+          {"L", "2500", 2.5},
+          {"ft³", "100", 2.8317}
+        ] do
+      {:ok, entity} =
+        Discovery.parse_config(
+          %{component: "sensor", node_id: "p1", object_id: "gas"},
+          JSON.encode!(%{
+            "device_class" => "gas",
+            "unit_of_measurement" => unit,
+            "state_topic" => "p1/gas"
+          })
+        )
+
+      {_ann, key_map} = Discovery.build_device([entity])
+      assert Discovery.extract_report(key_map, "p1/gas", raw) == %{"gas" => expected}
+    end
+
+    # SlimmeLezer Mini multi-sensor device: multiple power & energy sensors + gas
+    dev = %{
+      "ids" => ["slimmelezer_mini"],
+      "name" => "SlimmeLezer Mini",
+      "cns" => [["mac", "AA:BB"]]
+    }
+
+    configs = [
+      {"power_delivered", "Power Consumed", "power", "kW", "sl/sensor/power_delivered/state"},
+      {"power_returned", "Power Produced", "power", "W", "sl/sensor/power_returned/state"},
+      {"energy_t1", "Energy Consumed T1", "energy", "kWh", "sl/sensor/energy_t1/state"},
+      {"energy_t2", "Energy Consumed T2", "energy", "kWh", "sl/sensor/energy_t2/state"},
+      {"gas", "Gas Consumed", "gas", "m³", "sl/sensor/gas/state"}
+    ]
+
+    entities =
+      for {obj, name, class, unit, topic} <- configs do
+        {:ok, entity} =
+          Discovery.parse_config(
+            %{component: "sensor", node_id: "slimmelezer-mini", object_id: obj},
+            JSON.encode!(%{
+              "name" => name,
+              "dev_cla" => class,
+              "unit_of_meas" => unit,
+              "stat_t" => topic,
+              "dev" => dev
+            })
+          )
+
+        entity
+      end
+
+    {ann, key_map} = Discovery.build_device(entities)
+    assert ann.uid == "slimmelezer_mini"
+    assert ann.name == "SlimmeLezer Mini"
+
+    by_key = Map.new(ann.capabilities, &{&1.key, &1})
+    assert by_key["power_power_delivered"].name == "Power Consumed"
+    assert by_key["power_power_returned"].name == "Power Produced"
+    assert by_key["energy_energy_t1"].name == "Energy Consumed T1"
+    assert by_key["energy_energy_t2"].name == "Energy Consumed T2"
+    refute Map.has_key?(by_key["gas"], :name)
+
+    assert Discovery.extract_report(key_map, "sl/sensor/power_delivered/state", "1.25") ==
+             %{"power_power_delivered" => 1250.0}
+
+    assert Discovery.extract_report(key_map, "sl/sensor/gas/state", "3456.789") ==
+             %{"gas" => 3456.789}
+  end
 end

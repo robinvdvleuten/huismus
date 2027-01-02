@@ -146,4 +146,72 @@ defmodule Huismus.MqttTest do
     assert Enum.any?(Home.devices(), &(&1.uid == "58:2A:BD:CO:EX:01"))
     assert Enum.any?(Home.devices(), &(&1.uid == "btn_1"))
   end
+
+  test "discovers SlimmeLezer Mini P1 sensors with labels and records history series" do
+    {:ok, client} = connect(client_id: "slimmelezer-test")
+    disconnect_on_exit(client)
+
+    dev = %{"identifiers" => ["slimmelezer_test"], "name" => "SlimmeLezer Mini"}
+
+    sensors = [
+      {"power_delivered", "Power Consumed", "power", "W", "sl/sensor/power_delivered/state"},
+      {"power_returned", "Power Produced", "power", "W", "sl/sensor/power_returned/state"},
+      {"energy_t1", "Energy Consumed T1", "energy", "kWh", "sl/sensor/energy_t1/state"},
+      {"energy_t2", "Energy Consumed T2", "energy", "kWh", "sl/sensor/energy_t2/state"},
+      {"gas", "Gas Consumed", "gas", "m³", "sl/sensor/gas/state"}
+    ]
+
+    for {obj, name, class, unit, topic} <- sensors do
+      :ok =
+        MqttX.Client.publish(
+          client,
+          "homeassistant/sensor/slimmelezer-mini/#{obj}/config",
+          JSON.encode!(%{
+            "name" => name,
+            "device_class" => class,
+            "unit_of_measurement" => unit,
+            "state_topic" => topic,
+            "device" => dev
+          })
+        )
+    end
+
+    assert_receive {:device_updated, id}, 1_000
+    assert_receive {:availability_changed, %{device_id: ^id, available: true}}, 1_000
+
+    :ok = MqttX.Client.publish(client, "sl/sensor/power_delivered/state", "420")
+    :ok = MqttX.Client.publish(client, "sl/sensor/energy_t1/state", "100.5")
+    :ok = MqttX.Client.publish(client, "sl/sensor/gas/state", "50.125")
+
+    assert_receive {:state_changed, %{device_id: ^id, key: "power_power_delivered", new: 420.0}},
+                   1_000
+
+    assert_receive {:state_changed, %{device_id: ^id, key: "energy_energy_t1", new: 100.5}}, 1_000
+    assert_receive {:state_changed, %{device_id: ^id, key: "gas", new: 50.125}}, 1_000
+
+    meter = device("slimmelezer_test")
+    caps = Map.new(meter.capabilities, &{&1.key, &1})
+    assert HuismusWeb.Capability.label(caps["power_power_delivered"]) == "Power Consumed"
+    assert HuismusWeb.Capability.label(caps["power_power_returned"]) == "Power Produced"
+    assert HuismusWeb.Capability.label(caps["gas"]) == "Gas"
+
+    assert HuismusWeb.Capability.capability_text(caps["power_power_delivered"], 420.0) ==
+             "Power Consumed 420.0 W"
+
+    assert HuismusWeb.Capability.capability_text(caps["gas"], 50.125) == "Gas 50.125 m³"
+
+    now = DateTime.utc_now() |> DateTime.truncate(:second)
+    :ok = Huismus.History.record_sample(id, "power_power_delivered", 420.0, now)
+    :ok = Huismus.History.record_sample(id, "energy_energy_t1", 100.5, DateTime.add(now, -3600))
+    :ok = Huismus.History.record_sample(id, "energy_energy_t1", 101.25, now)
+    :ok = Huismus.History.record_sample(id, "gas", 50.125, DateTime.add(now, -3600))
+    :ok = Huismus.History.record_sample(id, "gas", 50.625, now)
+
+    history = Huismus.History.for_device(meter, :day, now: now)
+    assert history["power_power_delivered"].state_class == :measurement
+    assert history["energy_energy_t1"].state_class == :total_increasing
+    assert_in_delta history["energy_energy_t1"].total, 0.75, 0.001
+    assert history["gas"].state_class == :total_increasing
+    assert_in_delta history["gas"].total, 0.5, 0.001
+  end
 end

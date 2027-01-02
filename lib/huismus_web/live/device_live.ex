@@ -225,13 +225,14 @@ defmodule HuismusWeb.DeviceLive do
           >
             <% cap_params = get_in(@form.params, ["capabilities", cap.key]) || %{} %>
             <div class="min-w-44 flex-1">
+              <% default_label = cap[:announced_name] || Capability.name(cap.kind) %>
               <.input
                 id={"cap-name-#{cap.key}"}
                 name={"device[capabilities][#{cap.key}][name]"}
                 type="text"
-                label={Capability.name(cap.kind)}
+                label={default_label}
                 value={Map.get(cap_params, "name", cap.own_name || "")}
-                placeholder={Capability.name(cap.kind)}
+                placeholder={default_label}
                 maxlength="100"
                 autocomplete="off"
               />

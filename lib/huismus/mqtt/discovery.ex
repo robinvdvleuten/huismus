@@ -61,6 +61,7 @@ defmodule Huismus.Mqtt.Discovery do
 
   @device_abbreviations %{
     "ids" => "identifiers",
+    "cns" => "connections",
     "mf" => "manufacturer",
     "mdl" => "model",
     "via" => "via_device"
@@ -188,6 +189,12 @@ defmodule Huismus.Mqtt.Discovery do
 
         key = unique_key(base_key, acc)
         cap = Map.put(spec.capability, :key, key)
+
+        cap =
+          if kind_counts[spec.kind] > 1 and entity.entity_name != nil,
+            do: Map.put(cap, :name, entity.entity_name),
+            else: cap
+
         {cap, Map.put(acc, key, %{entity: entity, spec: spec})}
       end)
 
@@ -393,6 +400,7 @@ defmodule Huismus.Mqtt.Discovery do
            object_id: meta.object_id,
            device_uid: device_uid,
            device_name: device_name,
+           entity_name: non_empty_string(config["name"]),
            via: via,
            availability: availability,
            availability_mode: mode,
@@ -423,6 +431,9 @@ defmodule Huismus.Mqtt.Discovery do
 
       "energy" ->
         [sensor_cap("energy", topic, template, {:energy, unit})]
+
+      "gas" ->
+        [sensor_cap("gas", topic, template, {:gas, unit})]
 
       _ ->
         []
@@ -978,6 +989,13 @@ defmodule Huismus.Mqtt.Discovery do
   defp convert_sensor({:power, _}, value), do: Float.round(value / 1, 2)
   defp convert_sensor({:energy, "Wh"}, value), do: Float.round(value / 1000, 4)
   defp convert_sensor({:energy, _}, value), do: Float.round(value / 1, 4)
+
+  defp convert_sensor({:gas, unit}, value) when unit in ["L", "l"],
+    do: Float.round(value / 1000, 4)
+
+  defp convert_sensor({:gas, "ft³"}, value), do: Float.round(value * 0.0283168, 4)
+  defp convert_sensor({:gas, _}, value), do: Float.round(value / 1, 4)
+
   defp convert_sensor(:as_is, value), do: value
 
   defp convert_color_temp(:kelvin, value), do: round(value)

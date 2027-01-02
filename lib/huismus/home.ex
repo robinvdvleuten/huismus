@@ -447,7 +447,19 @@ defmodule Huismus.Home do
         []
 
       kind ->
-        [%{key: capability.key, kind: kind}]
+        announced_name =
+          case capability[:name] do
+            str when is_binary(str) ->
+              case String.trim(str) do
+                "" -> nil
+                trimmed -> trimmed
+              end
+
+            _ ->
+              nil
+          end
+
+        [%{key: capability.key, kind: kind, announced_name: announced_name}]
     end
   end
 

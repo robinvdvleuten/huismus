@@ -45,30 +45,43 @@ defmodule HuismusWeb.Capability do
 
   def name(kind), do: Gettext.gettext(HuismusWeb.Gettext, kind.name)
 
-  @doc "The user's custom name for a capability, or its kind's translated name."
+  @doc "The user's custom name for a capability, its announced name, or its kind's translated name."
   def label(%{own_name: own_name}) when is_binary(own_name) and own_name != "", do: own_name
+
+  def label(%{announced_name: announced_name})
+      when is_binary(announced_name) and announced_name != "",
+      do: announced_name
+
   def label(%{kind: kind}), do: name(kind)
 
   @doc """
   Formats a capability and its value, preferring the user's custom capability
-  name when one is set.
+  name (or the integration's announced name) when one is set.
   """
   def capability_text(capability, value, show \\ &format/2)
 
-  def capability_text(%{own_name: own_name, kind: _kind}, nil, _show)
-      when is_binary(own_name) and own_name != "",
-      do: gettext("%{name} unknown", name: own_name)
+  def capability_text(%{kind: kind} = capability, value, show) do
+    custom_name =
+      non_empty(Map.get(capability, :own_name)) || non_empty(Map.get(capability, :announced_name))
 
-  def capability_text(%{own_name: own_name, kind: kind}, value, show)
-      when is_binary(own_name) and own_name != "" do
-    cond do
-      kind.type == :boolean -> "#{own_name} #{words(kind, value)}"
-      kind.type in [:enum, :event] -> "#{own_name} #{value_label(kind, value)}"
-      true -> "#{own_name} #{show.(kind, value)}"
+    case {custom_name, value} do
+      {nil, _} ->
+        text(kind, value, show)
+
+      {name, nil} ->
+        gettext("%{name} unknown", name: name)
+
+      {name, value} ->
+        cond do
+          kind.type == :boolean -> "#{name} #{words(kind, value)}"
+          kind.type in [:enum, :event] -> "#{name} #{value_label(kind, value)}"
+          true -> "#{name} #{show.(kind, value)}"
+        end
     end
   end
 
-  def capability_text(%{kind: kind}, value, show), do: text(kind, value, show)
+  defp non_empty(str) when is_binary(str) and str != "", do: str
+  defp non_empty(_other), do: nil
 
   @doc """
   A capability and its value in words, as it stands on its own: "Humidity
@@ -157,6 +170,7 @@ defmodule HuismusWeb.Capability do
   def unit(%{unit: :lux}), do: "lx"
   def unit(%{unit: :watt}), do: "W"
   def unit(%{unit: :kwh}), do: "kWh"
+  def unit(%{unit: :m3}), do: "m³"
   def unit(_kind), do: nil
 
   defp value_label(%{id: "thermostat_mode"}, "off"), do: gettext("Off")
@@ -214,6 +228,7 @@ defmodule HuismusWeb.Capability do
       gettext_noop("Thermostat mode"),
       gettext_noop("Power"),
       gettext_noop("Energy"),
+      gettext_noop("Gas"),
       gettext_noop("Button")
     ]
   end
