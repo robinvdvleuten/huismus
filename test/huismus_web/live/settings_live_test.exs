@@ -54,4 +54,50 @@ defmodule HuismusWeb.SettingsLiveTest do
     refute has_element?(view, "#sun-times-preview")
     assert Clock.location() == nil
   end
+
+  test "populates coordinates and time zone from place autosuggest and live manual edits", %{
+    conn: conn
+  } do
+    Application.delete_env(:huismus, :location)
+    {:ok, view, _html} = live(conn, ~p"/settings")
+
+    assert has_element?(view, "#place-search")
+    assert has_element?(view, "#location-search[role='combobox']")
+    assert has_element?(view, "#location-suggestions[role='listbox']")
+    refute has_element?(view, "#sun-times-preview")
+
+    # Picking a place fills the form and previews sun times before saving.
+    render_hook(view, "pick_location", %{
+      "latitude" => 52.36764,
+      "longitude" => 4.90412,
+      "time_zone" => "Europe/Berlin"
+    })
+
+    assert has_element?(view, "#settings-time-zone[value='Europe/Berlin']")
+    assert has_element?(view, "#settings-latitude[value='52.3676']")
+    assert has_element?(view, "#settings-longitude[value='4.9041']")
+    assert has_element?(view, "#sun-times-preview", "sunrise")
+
+    # Invalid or blank time_zone keeps the current time zone.
+    render_hook(view, "pick_location", %{
+      "latitude" => 52.0907,
+      "longitude" => 5.1214,
+      "time_zone" => "Invalid/Zone"
+    })
+
+    assert has_element?(view, "#settings-time-zone[value='Europe/Berlin']")
+    assert has_element?(view, "#settings-latitude[value='52.0907']")
+    assert has_element?(view, "#settings-longitude[value='5.1214']")
+
+    view |> form("#settings-form") |> render_submit()
+    assert Clock.time_zone() == "Europe/Berlin"
+    assert Clock.location() == {52.0907, 5.1214}
+
+    # Manual phx-change updates the sun-times preview live.
+    view
+    |> form("#settings-form", settings: %{latitude: "", longitude: ""})
+    |> render_change()
+
+    refute has_element?(view, "#sun-times-preview")
+  end
 end
