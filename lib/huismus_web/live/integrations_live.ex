@@ -9,6 +9,7 @@ defmodule HuismusWeb.IntegrationsLive do
 
   @sections %{
     "itho" => HuismusWeb.IthoLive,
+    "mqtt" => HuismusWeb.MqttLive,
     "matter" => HuismusWeb.MatterLive
   }
 

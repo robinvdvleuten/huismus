@@ -1,21 +1,22 @@
 defmodule Huismus.Itho do
   @moduledoc """
   The integration for an Itho ventilation unit with the NRG.Watch add-on,
-  which publishes to Huismus's MQTT broker.
+  which publishes to Huismus's shared MQTT broker.
 
-  Each entry runs its own state process and MQTT broker, registered under
-  `Huismus.Integration.Registry` by `entry_id`. It announces the unit to
-  `Huismus.Home` from `itho/deviceinfo`, reports the fan speed last set from
-  `itho/state` and the rest from `itho/ithostatus`, and takes its availability
-  from `itho/lwt`. Whether the add-on is online and when it last published are
-  broadcast as `{:itho, itho}`, for its section of the integrations page.
+  Each entry runs its own state process, registered under
+  `Huismus.Integration.Registry` by `entry_id`, and listens for `itho/*`
+  messages via `Huismus.Mqtt.Broker`. It announces the unit to `Huismus.Home`
+  from `itho/deviceinfo`, reports the fan speed last set from `itho/state` and
+  the rest from `itho/ithostatus`, and takes its availability from `itho/lwt`.
+  Whether the add-on is online and when it last published are broadcast as
+  `{:itho, itho}`, for its section of the integrations page.
   """
   @behaviour Huismus.Integration
 
   require Logger
 
   alias Huismus.{Home, Integration}
-  alias Huismus.Itho.Broker
+  alias Huismus.Mqtt.Broker
 
   @default_entry "itho"
   # The add-on sets the speed on a scale of 0 to 255.
@@ -69,7 +70,7 @@ defmodule Huismus.Itho do
   ]
 
   @impl Huismus.Integration
-  def configured?, do: Application.get_env(:huismus, :mqtt_username) != nil
+  def configured?, do: Broker.configured?()
 
   @impl Huismus.Integration
   def manifest do
@@ -85,7 +86,7 @@ defmodule Huismus.Itho do
   def command(entry \\ @default_entry, _uid, %{"fan_speed" => speed}),
     do: send_command(entry, %{"speed" => round(speed * @speed_steps)})
 
-  @doc "Starts what the integration remembers of the add-on, and the broker."
+  @doc "Starts what the integration remembers of the add-on."
   @impl Huismus.Integration
   def child_spec(opts \\ []) do
     entry = Keyword.get(opts, :entry, @default_entry)
@@ -96,14 +97,10 @@ defmodule Huismus.Itho do
       start: {Agent, :start_link, [fn -> init(entry, home) end, [name: via(entry)]]}
     }
 
-    broker = {Broker, Keyword.put_new(opts, :entry, entry)}
-
-    # The add-on says it is online only when it connects, so what is remembered
-    # of it and its connection start again together.
     %{
       id: {__MODULE__, entry},
       type: :supervisor,
-      start: {Supervisor, :start_link, [[state, broker], [strategy: :one_for_all]]}
+      start: {Supervisor, :start_link, [[state], [strategy: :one_for_all]]}
     }
   end
 
@@ -122,6 +119,12 @@ defmodule Huismus.Itho do
     Home.register_entry(entry, __MODULE__, home)
     # After a crash Home still has the unit as it was before.
     Home.disconnected(entry, home)
+
+    Broker.register(fn
+      {:publish, "itho/" <> _ = topic, payload, _opts} -> record(entry, topic, payload)
+      _other -> :ok
+    end)
+
     %{entry: entry, home: home, uid: nil, online: nil, speed: nil, last_seen: nil}
   end
 
@@ -152,9 +155,10 @@ defmodule Huismus.Itho do
   defp pubsub_topic(entry), do: "itho:#{entry}"
 
   defp send_command(entry, command) do
+    _ = entry
     payload = JSON.encode!(command)
 
-    case MqttX.Server.deliver(Broker.server_name(entry), "itho/cmd", payload, %{qos: 0}) do
+    case Broker.publish("itho/cmd", payload, %{qos: 0}) do
       {:ok, 0} ->
         {:error, :unavailable}
 

@@ -32,7 +32,7 @@ defmodule Huismus.Integration do
               :ok | {:error, term()}
 
   @doc "The integrations configured to run."
-  def all, do: Enum.filter([Huismus.Itho, Huismus.Matter], & &1.configured?())
+  def all, do: Enum.filter([Huismus.Itho, Huismus.Mqtt, Huismus.Matter], & &1.configured?())
 
   @doc "The configured entry specs `{module, opts}` started at boot."
   def entries do

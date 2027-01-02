@@ -43,12 +43,22 @@ defmodule Huismus.Application do
     rules =
       if Application.get_env(:huismus, :start_rules, true), do: [Huismus.Rules.Runner], else: []
 
-    children = [
-      {Registry, keys: :unique, name: Huismus.Integration.Registry},
-      Huismus.Home,
-      supervisor(Huismus.Integration.Supervisor, integrations ++ bridge, strategy: :one_for_one)
-      | rules
-    ]
+    broker =
+      if Huismus.Mqtt.Broker.configured?(), do: [Huismus.Mqtt.Broker], else: []
+
+    children =
+      [
+        {Registry, keys: :unique, name: Huismus.Integration.Registry},
+        {Registry, keys: :duplicate, name: Huismus.Mqtt.Registry},
+        Huismus.Home
+      ] ++
+        broker ++
+        [
+          supervisor(Huismus.Integration.Supervisor, integrations ++ bridge,
+            strategy: :one_for_one
+          )
+        ] ++
+        rules
 
     supervisor(Huismus.Home.Supervisor, children, strategy: :rest_for_one)
   end

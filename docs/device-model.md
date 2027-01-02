@@ -318,6 +318,29 @@ capability without a value shows as an empty slider. The unit can run otherwise:
 mode keeps its minimum, which `ventilation_setpoint` shows. A `fan_speed`
 command is sent as `{"speed": 0–255}` to `itho/cmd`.
 
+### 5.3 MQTT Discovery (`Huismus.Mqtt`)
+
+Any client speaking Home Assistant MQTT Discovery (such as Zigbee2MQTT,
+Tasmota, Shelly or ESPHome) can connect to the shared embedded broker
+(`Huismus.Mqtt.Broker`). Discovery state lives in memory only; nothing is
+written to disk.
+
+- Discovery topics: `<prefix>/<component>/[<node_id>/]<object_id>/config`
+  (default prefix `homeassistant`). An empty payload removes the entity.
+- Birth message: publishes `online` to `<prefix>/status` on startup and when
+  a client subscribes to it.
+- uid: first string in `device.identifiers`, falling back to `device.connections`,
+  `unique_id`, or `<component>_<object_id>`.
+- Multiple entities with the same device identifier are merged into one device;
+  duplicate capability kinds get deterministic suffixes.
+- Supported components: `sensor` (`temperature`, `humidity`, `battery`,
+  `illuminance`, `power`, `energy`), `binary_sensor` (`smoke`, `problem`,
+  `tamper`, `occupancy`, `motion`, `presence`, `door`, `window`, `opening`,
+  `garage_door`, `moisture`), `switch`, `light` (both `json` and `default`
+  schemas), `cover`, `fan`, `climate`, and `event` (`button`).
+- `value_template`: supports `{{ value }}` and `{{ value_json.<path> }}` with
+  optional simple trailing filters; unsupported Jinja expressions are skipped.
+
 ## 6. Example: what an Aqara hub becomes
 
 As an Aqara Hub M3 reported its devices, written as JSON:

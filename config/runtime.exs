@@ -20,8 +20,9 @@ if System.get_env("PHX_SERVER") do
   config :huismus, HuismusWeb.Endpoint, server: true
 end
 
-# The MQTT broker the Itho add-on connects to, see README.md. Without a login
-# for it, Huismus runs without the Itho.
+# The shared MQTT broker used by the Itho add-on and MQTT Discovery
+# (Zigbee2MQTT, Tasmota, Shelly, ESPHome), see README.md. Without a login
+# for it, Huismus runs without MQTT integrations.
 if config_env() == :test do
   config :huismus, mqtt_port: 18_830, mqtt_username: "itho", mqtt_password: "test"
 else

@@ -12,6 +12,8 @@ Works now, through two integrations:
 - **Itho**: an Itho Daalderop ventilation unit with the NRG.Watch add-on, which connects
   to Huismus's own MQTT broker. Huismus shows its fan speed, temperature, humidity, fan
   rpm and filter state, and sets the fan speed with a slider.
+- **MQTT Discovery**: devices connected to the same embedded MQTT broker using the Home
+  Assistant MQTT Discovery format (such as Zigbee2MQTT, Tasmota, Shelly or ESPHome).
 
 Huismus also shows the Itho to Apple Home, as a Matter bridge. Without an Itho, it runs
 without that integration and the bridge.
