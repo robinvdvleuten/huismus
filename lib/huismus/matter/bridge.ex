@@ -1,7 +1,8 @@
 defmodule Huismus.Matter.Bridge do
   @moduledoc """
   Huismus as a Matter bridge, so a controller such as Apple Home reaches
-  devices Huismus has from elsewhere, starting with the Itho.
+  non-Matter devices in `Huismus.Home` (fans, lights, plugs/switches, covers,
+  thermostats, and sensors).
 
   Runs `Huismus.Matter.Bridge.Device` and the MatterEx node that answers for
   it. MatterEx keeps its commissioning state under one global name, so one
@@ -18,8 +19,6 @@ defmodule Huismus.Matter.Bridge do
   alias Huismus.Matter.Bridge.Device
   alias Huismus.Matter.Storage
 
-  @fan 0x002B
-  @bridged_node 0x0013
   @setup "huismus/setup"
 
   @doc """
@@ -115,12 +114,12 @@ defmodule Huismus.Matter.Bridge do
         mdns ++
         [
           %{id: :node, start: {__MODULE__, :start_node, [node_opts, setup.unique_id]}},
-          Huismus.Matter.Bridge.Fan
+          Huismus.Matter.Bridge.Sync
         ]
 
     # The node is linked to the device's reporting registry, so it stops with
     # the device; it describes the restarted device before it starts again.
-    # The fan comes last, so when it stops the controllers keep their sessions.
+    # Sync comes last, so when it stops the controllers keep their sessions.
     Supervisor.init(children, strategy: :rest_for_one)
   end
 
@@ -128,20 +127,6 @@ defmodule Huismus.Matter.Bridge do
   def start_node(node_opts, unique_id) do
     # MatterEx's default is the same for every install.
     :ok = Device.update_attribute(:root, :basic_information, :unique_id, unique_id)
-
-    # MatterEx gives an endpoint one device type and lists parts on the root
-    # only, so the Aggregator's part and the bridged device type come here.
-    itho = Device.__endpoint_id__(:itho)
-    :ok = Device.update_attribute(:aggregator, :descriptor, :parts_list, [itho])
-
-    :ok =
-      Device.update_attribute(:itho, :descriptor, :device_type_list, [
-        %{0 => {:uint, @fan}, 1 => {:uint, 2}},
-        %{0 => {:uint, @bridged_node}, 1 => {:uint, 2}}
-      ])
-
-    # Off, Low, Medium and High; the Itho has no auto mode Huismus can set.
-    :ok = Device.update_attribute(:itho, :fan_control, :fan_mode_sequence, 0)
 
     # Until a controller pairs; the node then announces each fabric instead.
     if service = node_opts[:commissioning_service],

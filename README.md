@@ -105,9 +105,10 @@ side only; remove Huismus in the hub's app afterwards.
 
 ## Adding Huismus to Apple Home
 
-With an Itho, Huismus is also a Matter bridge, which shows it to Apple Home or another
-Matter app as a fan. It listens on port 5540 and announces itself with mDNS on the home
-network.
+Huismus is also a Matter bridge, which dynamically exposes non-Matter devices
+(such as the Itho fan and MQTT-discovered lights, plugs, covers, thermostats,
+and sensors) to Apple Home or another Matter app. It listens on port 5540 and
+announces itself with mDNS on the home network.
 
 1. In the Home app, add an accessory, choose More options, and enter the setup code under
    Matter on the Integrations page.

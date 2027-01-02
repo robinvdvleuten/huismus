@@ -171,8 +171,11 @@ When the user removes an entry, the core marks its devices removed with `Home.re
 An integration is a module with the `Huismus.Integration` behaviour. The
 application starts each configured entry as a child with its `entry` id,
 registering it in `Huismus.Integration.Registry` and with `Huismus.Home`.
-The Matter bridge runs independently of any specific integration and bridges
-fan devices from `Huismus.Home`. When the core restarts it has forgotten
+The Matter bridge (`Huismus.Matter.Bridge`) runs independently of any
+specific integration and dynamically bridges non-Matter devices from
+`Huismus.Home` (fans, lights, plugs/switches, covers, thermostats, and sensors)
+as endpoints behind an Aggregator. Devices with `entry == "matter"` are never
+bridged to avoid loops. Endpoint assignments live in memory only. When the core restarts it has forgotten
 every device, so the application restarts the integrations with it.
 
 ```elixir
