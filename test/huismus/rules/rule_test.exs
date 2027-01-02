@@ -67,7 +67,9 @@ defmodule Huismus.Rules.RuleTest do
 
     assert Rule.parse(rule(@humid, %{"until" => "morning"})) == {:error, {:unknown, "until"}}
     assert Rule.parse(rule(@humid, %{"version" => 2})) == {:error, {:unknown, {"while", 2}}}
-    assert Rule.parse(rule(@humid, %{"kind" => "when"})) == {:error, {:unknown, {"when", 1}}}
+
+    assert Rule.parse(rule(@humid, %{"kind" => "schedule"})) ==
+             {:error, {:unknown, {"schedule", 1}}}
   end
 
   test "refuses conditions that are not complete" do

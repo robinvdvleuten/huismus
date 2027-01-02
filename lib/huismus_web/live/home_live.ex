@@ -31,8 +31,7 @@ defmodule HuismusWeb.HomeLive do
 
     needed =
       for {_id, rule} <- Rules.running(saved),
-          line <- rule.lines,
-          of <- Rule.reads(line.if),
+          of <- Rule.all_reads(rule),
           do: of
 
     # In each area the hubs come first, then the devices behind them.

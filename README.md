@@ -149,6 +149,9 @@ can set several devices:
 
 - Each device follows the first line that holds and sets it, from the top rule down. So with
   smoke and a humid bathroom the fan stops. "Move up" changes the order.
+- Button rules ("When a button is pressed") run once on each matching event (`press`,
+  `double_press`, `long_press`, `release`), with optional guard conditions and a `toggle`
+  action for boolean switches.
 - An "otherwise" counts for a device when no line of any rule sets it. Without one, the device
   is left as it is.
 - Huismus sets a device when another line takes over, not all the time. What you change by

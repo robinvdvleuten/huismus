@@ -1,6 +1,7 @@
 defmodule Huismus.Rules.Rule do
   @moduledoc ~S"""
-  A rule that keeps devices as wanted while conditions hold.
+  A rule that either keeps devices as wanted while conditions hold (`"while"`),
+  or triggers actions once when a discrete event occurs (`"when"`).
 
       {
         "version": 1,
@@ -13,6 +14,14 @@ defmodule Huismus.Rules.Rule do
           }
         ],
         "otherwise": {"d1": {"fan_speed": 0.2}}
+      }
+
+      {
+        "version": 1,
+        "kind": "when",
+        "on": {"of": ["d4", "button"], "event": "press"},
+        "if": {"between": {"from": "18:00", "to": "23:00"}},
+        "do": {"d5": {"on": {"toggle": true}}}
       }
 
   Each device follows the first line that holds and sets it, of all rules
@@ -39,8 +48,7 @@ defmodule Huismus.Rules.Rule do
   error as a whole, never a rule without that part.
   """
 
-  @enforce_keys [:lines, :otherwise]
-  defstruct @enforce_keys
+  defstruct kind: :while, lines: [], otherwise: %{}, on: nil, if: nil, do: %{}
 
   @doc "Reads a rule from decoded JSON."
   def parse(%{"version" => 1, "kind" => "while"} = rule) do
@@ -48,7 +56,16 @@ defmodule Huismus.Rules.Rule do
          {:ok, lines} <- lines(rule["lines"]),
          :ok <- unique_ids(lines),
          {:ok, otherwise} <- otherwise(rule) do
-      {:ok, %__MODULE__{lines: lines, otherwise: otherwise}}
+      {:ok, %__MODULE__{kind: :while, lines: lines, otherwise: otherwise}}
+    end
+  end
+
+  def parse(%{"version" => 1, "kind" => "when"} = rule) do
+    with :ok <- only(rule, ~w(version kind on if do)),
+         {:ok, on} <- trigger(rule["on"]),
+         {:ok, guard} <- optional_condition(rule),
+         {:ok, actions} <- actions(rule["do"]) do
+      {:ok, %__MODULE__{kind: :when, on: on, if: guard, do: actions}}
     end
   end
 
@@ -56,12 +73,26 @@ defmodule Huismus.Rules.Rule do
   def parse(_rule), do: {:error, {:invalid, "rule"}}
 
   @doc "The devices a rule sets, in the order in which it names them."
-  def devices(%__MODULE__{} = rule) do
+  def devices(%__MODULE__{kind: :while} = rule) do
     Enum.map(rule.lines, & &1.set)
     |> Enum.concat([rule.otherwise])
     |> Enum.flat_map(&(&1 |> Map.keys() |> Enum.sort()))
     |> Enum.uniq()
   end
+
+  def devices(%__MODULE__{kind: :when, do: actions}),
+    do: actions |> Map.keys() |> Enum.sort()
+
+  @doc "All capabilities read by a rule's conditions or guard."
+  def all_reads(%__MODULE__{kind: :while} = rule),
+    do: Enum.flat_map(rule.lines, &reads(&1.if))
+
+  def all_reads(%__MODULE__{kind: :when, if: nil}), do: []
+  def all_reads(%__MODULE__{kind: :when, if: guard}), do: reads(guard)
+
+  @doc "The trigger device id for a `when` rule, or `nil` for a `while` rule."
+  def trigger_device(%__MODULE__{kind: :when, on: {{device_id, _key}, _event}}), do: device_id
+  def trigger_device(%__MODULE__{}), do: nil
 
   @days ~w(mon tue wed thu fri sat sun)
 
@@ -151,6 +182,51 @@ defmodule Huismus.Rules.Rule do
 
     if valid?, do: :ok, else: {:error, {:invalid, name}}
   end
+
+  defp trigger(%{"of" => of, "event" => event} = on)
+       when map_size(on) == 2 and is_binary(event) do
+    with {:ok, of} <- capability(of), do: {:ok, {of, event}}
+  end
+
+  defp trigger(_on), do: {:error, {:invalid, "on"}}
+
+  defp optional_condition(%{"if" => guard}), do: condition(guard)
+  defp optional_condition(_rule), do: {:ok, nil}
+
+  defp actions(map) when is_map(map) and map != %{} do
+    result =
+      Enum.reduce_while(map, {:ok, %{}}, fn
+        {device, values}, {:ok, acc}
+        when is_binary(device) and is_map(values) and values != %{} ->
+          case parse_device_actions(values) do
+            {:ok, parsed} -> {:cont, {:ok, Map.put(acc, device, parsed)}}
+            error -> {:halt, error}
+          end
+
+        _other, _acc ->
+          {:halt, {:error, {:invalid, "do"}}}
+      end)
+
+    result
+  end
+
+  defp actions(_map), do: {:error, {:invalid, "do"}}
+
+  defp parse_device_actions(values) do
+    Enum.reduce_while(values, {:ok, %{}}, fn {key, value}, {:ok, acc} ->
+      case parse_action_value(value) do
+        {:ok, parsed} -> {:cont, {:ok, Map.put(acc, key, parsed)}}
+        :error -> {:halt, {:error, {:invalid, "do"}}}
+      end
+    end)
+  end
+
+  defp parse_action_value(%{"toggle" => true} = map) when map_size(map) == 1, do: {:ok, :toggle}
+
+  defp parse_action_value(value) when is_number(value) or is_binary(value) or is_boolean(value),
+    do: {:ok, value}
+
+  defp parse_action_value(_other), do: :error
 
   defp unique_ids(lines) do
     if Enum.uniq_by(lines, & &1.id) == lines, do: :ok, else: {:error, {:invalid, "id"}}

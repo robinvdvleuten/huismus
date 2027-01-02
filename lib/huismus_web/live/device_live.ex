@@ -191,7 +191,8 @@ defmodule HuismusWeb.DeviceLive do
   defp uses(rules, device_id) do
     for {id, %{rule: rule, number: number}} <- Enum.sort_by(rules, &elem(&1, 1).number),
         device_id in Rule.devices(rule) or
-          Enum.any?(rule.lines, &List.keymember?(Rule.reads(&1.if), device_id, 0)),
+          device_id == Rule.trigger_device(rule) or
+          Enum.any?(Rule.all_reads(rule), &(elem(&1, 0) == device_id)),
         do: {id, number}
   end
 end

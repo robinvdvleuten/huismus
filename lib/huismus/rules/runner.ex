@@ -92,7 +92,8 @@ defmodule Huismus.Rules.Runner do
       saved: [],
       rules: [],
       memory: Engine.restarted(Rules.memory()),
-      deliveries: %{}
+      deliveries: %{},
+      when_tasks: %{}
     }
 
     state = state |> load() |> publish_snapshot()
@@ -120,11 +121,32 @@ defmodule Huismus.Rules.Runner do
 
   def handle_info({ref, answer}, state) when is_reference(ref) do
     Process.demonitor(ref, [:flush])
-    {:noreply, answered(state, ref, answer)}
+
+    case Map.pop(state.when_tasks, ref) do
+      {nil, _rest} ->
+        {:noreply, answered(state, ref, answer)}
+
+      {decision_id, rest} ->
+        Rules.finish_decision(decision_id, if(answer == :ok, do: "set", else: "refused"))
+        {:noreply, %{state | when_tasks: rest}}
+    end
   end
 
-  def handle_info({:DOWN, ref, :process, _pid, reason}, state),
-    do: {:noreply, answered(state, ref, {:error, reason})}
+  def handle_info({:DOWN, ref, :process, _pid, reason}, state) do
+    case Map.pop(state.when_tasks, ref) do
+      {nil, _rest} ->
+        {:noreply, answered(state, ref, {:error, reason})}
+
+      {decision_id, rest} ->
+        Rules.finish_decision(decision_id, "refused")
+        {:noreply, %{state | when_tasks: rest}}
+    end
+  end
+
+  def handle_info({:state_changed, %{device_id: id, key: key, new: value, at: at}}, state) do
+    state = trigger_when(state, id, key, value, at)
+    {:noreply, run(state)}
+  end
 
   def handle_info(_home_event, state), do: {:noreply, run(state)}
 
@@ -157,6 +179,76 @@ defmodule Huismus.Rules.Runner do
       |> Enum.reverse()
 
     %{state | saved: saved, rules: rules}
+  end
+
+  defp trigger_when(state, id, key, value, at) do
+    matching =
+      for {rule_id, %Rule{kind: :when, on: {{^id, ^key}, ^value}} = rule} <- state.rules,
+          do: {rule_id, rule}
+
+    if matching == [] do
+      state
+    else
+      devices = Map.new(Home.devices(), &{&1.id, &1})
+      world = Rules.world(Map.values(devices))
+      known = Engine.known(world, state.memory).values
+
+      Enum.reduce(matching, state, fn {rule_id, rule}, acc ->
+        if rule.if == nil or Engine.holds_now?(rule.if, world, acc.memory) == true do
+          values =
+            rule
+            |> Rule.all_reads()
+            |> Enum.reduce(%{id => %{key => value}}, fn {d_id, d_key} = of, v_acc ->
+              put_in(v_acc, [Access.key(d_id, %{}), d_key], known[of])
+            end)
+
+          run_when_actions(acc, rule_id, rule, devices, values, at)
+        else
+          acc
+        end
+      end)
+    end
+  end
+
+  defp run_when_actions(state, rule_id, rule, devices, values, at) do
+    Enum.reduce(rule.do, state, fn {target_id, actions}, acc ->
+      device = devices[target_id]
+      resolved = resolve_actions(actions, device)
+
+      if Home.reachable?(device) do
+        Logger.info("when rule #{rule_id} sets #{device.name} to #{inspect(resolved)}")
+
+        decision =
+          Rules.record_decision(Decision.new_when(target_id, rule_id, resolved, values, at))
+
+        task = Task.Supervisor.async_nolink(acc.tasks, Home, :command, [target_id, resolved])
+        %{acc | when_tasks: Map.put(acc.when_tasks, task.ref, decision.id)}
+      else
+        Rules.record_decision(
+          Decision.new_when(target_id, rule_id, resolved, values, at, "refused")
+        )
+
+        acc
+      end
+    end)
+  end
+
+  defp resolve_actions(actions, device) do
+    Map.new(actions, fn
+      {key, :toggle} ->
+        current =
+          with %{} <- device,
+               %{state: %{value: value}} <- Enum.find(device.capabilities, &(&1.key == key)) do
+            value
+          else
+            _ -> nil
+          end
+
+        {key, current != true}
+
+      pair ->
+        pair
+    end)
   end
 
   defp run(state), do: run(state, state.memory)

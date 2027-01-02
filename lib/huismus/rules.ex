@@ -80,6 +80,38 @@ defmodule Huismus.Rules do
     broadcast(:rules_ran)
   end
 
+  @doc "Records a single decision (e.g. from a `when` rule) and trims history per device."
+  def record_decision(%Decision{} = decision) do
+    saved =
+      Repo.insert!(decision)
+
+    of_device = from(d in Decision, where: d.device_id == ^decision.device_id)
+    kept = from d in of_device, order_by: [desc: d.id], limit: @kept_decisions, select: d.id
+    Repo.delete_all(from(d in of_device, where: d.id not in subquery(kept)))
+
+    broadcast(:rules_ran)
+    saved
+  rescue
+    error in [Exqlite.Error, DBConnection.ConnectionError] ->
+      Logger.error("what the rules did could not be written: #{Exception.message(error)}")
+      decision
+  end
+
+  @doc "Updates the result of a previously recorded decision."
+  def finish_decision(nil, _result), do: :ok
+
+  def finish_decision(decision_id, result) do
+    Repo.update_all(
+      from(d in Decision, where: d.id == ^decision_id),
+      set: [result: result]
+    )
+
+    broadcast(:rules_ran)
+  rescue
+    error in [Exqlite.Error, DBConnection.ConnectionError] ->
+      Logger.error("what the rules did could not be written: #{Exception.message(error)}")
+  end
+
   # The memory together with what came of it, so that neither is without the
   # other. Without the database, such as on a full disk, the rules go on; only
   # a restart would then find them as they were before.

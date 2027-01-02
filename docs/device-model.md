@@ -417,8 +417,9 @@ Each decision with the reason for it. They were made on 2026-12-19.
 - **Integrations behind a message-shaped contract with a manifest**: they
   can later run out of process without the contract changing.
 - **Kind type `:event`**, for button presses and doorbells: it fires an
-  event on every report, also the same value twice, and keeps the last one
-  for display.
+  event on every report, also the same value twice, keeps the last one for
+  display, and drives event-triggered `"when"` rules (with optional guards and
+  `toggle` actions for boolean switches).
 
 ### Decided, not built yet
 

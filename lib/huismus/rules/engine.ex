@@ -50,23 +50,26 @@ defmodule Huismus.Rules.Engine do
   that count as on, see `known/2`.
   """
   def decide(rules, memory, world) do
-    alarms = alarms(rules, memory.alarms, world)
+    while_rules = while_only(rules)
+    alarms = alarms(while_rules, memory.alarms, world)
     world = known(world, %{alarms: alarms})
 
     lines =
-      for {rule_id, rule} <- rules, line <- rule.lines, into: %{} do
+      for {rule_id, rule} <- while_rules, line <- rule.lines, into: %{} do
         id = {rule_id, line.id}
         {id, follow(line, memory.lines[id], world)}
       end
 
     devices =
-      for {_rule_id, rule} <- rules,
+      for {_rule_id, rule} <- while_rules,
           device <- Rule.devices(rule),
           into: %{},
-          do: {device, wanted(memory.devices[device], winner(device, rules, lines))}
+          do: {device, wanted(memory.devices[device], winner(device, while_rules, lines))}
 
     %{lines: lines, devices: devices, alarms: alarms}
   end
+
+  defp while_only(rules), do: Enum.filter(rules, fn {_id, rule} -> rule.kind == :while end)
 
   defp alarms(rules, before, world) do
     read = for {_rule_id, rule} <- rules, line <- rule.lines, of <- Rule.reads(line.if), do: of
@@ -86,13 +89,15 @@ defmodule Huismus.Rules.Engine do
   below it from their turn.
   """
   def turns(rules, device) do
+    while_rules = while_only(rules)
+
     lines =
-      for {rule_id, rule} <- rules,
+      for {rule_id, rule} <- while_rules,
           line <- rule.lines,
           do: {{rule_id, line.id}, line.if, line.set[device]}
 
     otherwise =
-      for {rule_id, rule} <- rules,
+      for {rule_id, rule} <- while_rules,
           do: {{rule_id, :otherwise}, :otherwise, rule.otherwise[device]}
 
     for {_by, _condition, set} = turn when set != nil <- lines ++ otherwise, do: turn
@@ -130,6 +135,35 @@ defmodule Huismus.Rules.Engine do
 
       condition ->
         [outcome(condition, [], seen, world)]
+    end
+  end
+
+  @doc """
+  Evaluates a guard condition instantaneously (no hysteresis or `lasts` state).
+  Returns `true`, `false`, or `:unknown`.
+  """
+  def holds_now?(condition, world, memory \\ new()) do
+    world = known(world, memory)
+    {holds, _seen} = eval(condition, [], %{}, world)
+    holds
+  end
+
+  @doc """
+  Explains a standalone guard condition (for a `when` rule) against `world`
+  and `memory`, using the same outcome shape as `explain/4`.
+  """
+  def explain_condition(nil, _memory, _world), do: []
+
+  def explain_condition(condition, memory, world) do
+    world = known(world, memory)
+
+    case condition do
+      {name, conditions} when name in [:all, :any] ->
+        for {item, index} <- Enum.with_index(conditions),
+            do: outcome(item, [index], %{}, world)
+
+      single ->
+        [outcome(single, [], %{}, world)]
     end
   end
 

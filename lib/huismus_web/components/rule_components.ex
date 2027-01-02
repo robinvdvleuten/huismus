@@ -35,44 +35,84 @@ defmodule HuismusWeb.RuleComponents do
     assigns = assign(assigns, :named, match?([_, _ | _], Rule.devices(assigns.rule)))
 
     ~H"""
-    <ol id={@id} class="space-y-3 text-sm">
-      <li
-        :for={{line, number} <- Enum.with_index(@rule.lines, 1)}
-        id={"#{@id}-#{line.id}"}
-        class={["border-l-4 pl-3", line_class(@memory, {@rule_id, line.id})]}
-      >
-        <p :if={text = line_heading(line.if, number, @rule.lines)} class="text-base-content/70">
-          {text}
+    <%= if @rule.kind == :when do %>
+      <div id={@id} class="space-y-2 border-l-4 border-base-300 pl-3 text-sm">
+        <p class="font-medium">
+          {trigger_text(@rule.on, @capabilities)}
         </p>
-        <ul class="space-y-1">
-          <li :for={why <- Engine.explain(@rule_id, line, @memory, @world)} class="flex gap-2">
+        <ul :if={@rule.if != nil} class="space-y-1">
+          <li
+            :for={why <- Engine.explain_condition(@rule.if, @memory, @world)}
+            class="flex gap-2"
+          >
             <.holds :if={@on} holds={why.holds} />
             <span>
               {condition_text(why.if, @capabilities)}
               <span class="whitespace-nowrap text-base-content/70">
-                ({now_text(why.if, @known, @capabilities)}{since_text(why)})
+                ({now_text(why.if, @known, @capabilities)})
               </span>
             </span>
           </li>
         </ul>
-        <.warning :for={alarm <- lost_alarms(line, @memory, @world)}>
-          {gettext("%{alarm} is not known now. It stays on until the device reports that it is off.",
-            alarm: capability_text(alarm, @capabilities)
-          )}
-        </.warning>
-        <.warning :if={note = unknown_note(@memory.lines[{@rule_id, line.id}])}>{note}</.warning>
-        <.settings set={line.set} by={{@rule_id, line.id}} {settings_assigns(assigns)} />
-      </li>
-      <li
-        :if={@rule.otherwise != %{}}
-        id={"#{@id}-otherwise"}
-        class={["border-l-4 pl-3", line_class(@memory, {@rule_id, :otherwise})]}
-      >
-        <p class="text-base-content/70">{gettext("Otherwise")}</p>
-        <.settings set={@rule.otherwise} by={{@rule_id, :otherwise}} {settings_assigns(assigns)} />
-      </li>
-    </ol>
+        <ul class="mt-1 space-y-1">
+          <li :for={{device, values} <- by_name(@rule.do, @capabilities)}>
+            <strong>
+              {if @named,
+                do: set_text(device, values, @capabilities),
+                else: values_text(device, values, @capabilities)}
+            </strong>
+          </li>
+        </ul>
+      </div>
+    <% else %>
+      <ol id={@id} class="space-y-3 text-sm">
+        <li
+          :for={{line, number} <- Enum.with_index(@rule.lines, 1)}
+          id={"#{@id}-#{line.id}"}
+          class={["border-l-4 pl-3", line_class(@memory, {@rule_id, line.id})]}
+        >
+          <p :if={text = line_heading(line.if, number, @rule.lines)} class="text-base-content/70">
+            {text}
+          </p>
+          <ul class="space-y-1">
+            <li :for={why <- Engine.explain(@rule_id, line, @memory, @world)} class="flex gap-2">
+              <.holds :if={@on} holds={why.holds} />
+              <span>
+                {condition_text(why.if, @capabilities)}
+                <span class="whitespace-nowrap text-base-content/70">
+                  ({now_text(why.if, @known, @capabilities)}{since_text(why)})
+                </span>
+              </span>
+            </li>
+          </ul>
+          <.warning :for={alarm <- lost_alarms(line, @memory, @world)}>
+            {gettext(
+              "%{alarm} is not known now. It stays on until the device reports that it is off.",
+              alarm: capability_text(alarm, @capabilities)
+            )}
+          </.warning>
+          <.warning :if={note = unknown_note(@memory.lines[{@rule_id, line.id}])}>{note}</.warning>
+          <.settings set={line.set} by={{@rule_id, line.id}} {settings_assigns(assigns)} />
+        </li>
+        <li
+          :if={@rule.otherwise != %{}}
+          id={"#{@id}-otherwise"}
+          class={["border-l-4 pl-3", line_class(@memory, {@rule_id, :otherwise})]}
+        >
+          <p class="text-base-content/70">{gettext("Otherwise")}</p>
+          <.settings set={@rule.otherwise} by={{@rule_id, :otherwise}} {settings_assigns(assigns)} />
+        </li>
+      </ol>
+    <% end %>
     """
+  end
+
+  @doc "Formats a `when` rule trigger as human-readable text."
+  def trigger_text({of, event}, capabilities) do
+    gettext("When %{what} is %{event}",
+      what: capability_text(of, capabilities),
+      event: value_text(of, event, capabilities)
+    )
   end
 
   defp settings_assigns(assigns), do: Map.take(assigns, [:named, :rules, :memory, :capabilities])
@@ -249,6 +289,7 @@ defmodule HuismusWeb.RuleComponents do
   end
 
   defp line_text(:otherwise, _item), do: gettext("otherwise")
+  defp line_text("when", _item), do: gettext("when triggered")
 
   defp line_text(id, item) do
     case item && Enum.find_index(item.rule.lines, &(&1.id == id)) do
@@ -282,9 +323,11 @@ defmodule HuismusWeb.RuleComponents do
   @doc "What is set without its device, such as \"Fan speed 80 %\"."
   def values_text(device, values, capabilities) do
     Enum.map_join(values, ", ", fn {key, value} ->
-      case capabilities[{device, key}] do
-        nil -> inspect(value)
-        capability -> Capability.text(capability.kind, value, &Capability.exact/2)
+      case {capabilities[{device, key}], value} do
+        {nil, :toggle} -> gettext("toggle")
+        {nil, value} -> inspect(value)
+        {capability, :toggle} -> "#{Capability.name(capability.kind)}: #{gettext("toggle")}"
+        {capability, value} -> Capability.text(capability.kind, value, &Capability.exact/2)
       end
     end)
   end

@@ -432,6 +432,88 @@ defmodule Huismus.Rules.RunnerTest do
     await_wanted(context, 0.6)
   end
 
+  defmodule FakeSwitch do
+    @behaviour Huismus.Integration
+    def configured?, do: true
+    def manifest, do: %{id: "when-runner-test", name: "When Test", kinds: []}
+    def child_spec(_opts), do: %{id: __MODULE__, start: {Agent, :start_link, [fn -> :ok end]}}
+
+    def command(_entry, uid, values) do
+      if pid = Process.get(:when_test_pid) || :persistent_term.get({__MODULE__, :pid}, nil) do
+        send(pid, {:switch_cmd, uid, values})
+      end
+
+      :ok
+    end
+  end
+
+  test "triggers when rule on repeated button presses, toggles boolean, and honors guard" do
+    entry = "when-runner-test"
+    :persistent_term.put({FakeSwitch, :pid}, self())
+
+    on_exit(fn ->
+      :persistent_term.erase({FakeSwitch, :pid})
+      Home.remove_entry(entry)
+    end)
+
+    Home.register_entry(entry, FakeSwitch)
+
+    Home.announce(entry, %{
+      uid: "btn",
+      name: "Button",
+      capabilities: [%{key: "button", kind: "button"}]
+    })
+
+    Home.announce(entry, %{uid: "lamp", name: "Lamp", capabilities: [%{key: "on", kind: "on"}]})
+
+    Home.announce(entry, %{
+      uid: "mode",
+      name: "Mode",
+      capabilities: [%{key: "occupancy", kind: "occupancy"}]
+    })
+
+    Home.available(entry, "btn", true)
+    Home.available(entry, "lamp", true)
+    Home.available(entry, "mode", true)
+
+    btn = Enum.find(Home.devices(), &(&1.entry == entry and &1.uid == "btn")).id
+    lamp = Enum.find(Home.devices(), &(&1.entry == entry and &1.uid == "lamp")).id
+    mode = Enum.find(Home.devices(), &(&1.entry == entry and &1.uid == "mode")).id
+
+    {:ok, saved} =
+      Rules.save(%{
+        "version" => 1,
+        "kind" => "when",
+        "on" => %{"of" => [btn, "button"], "event" => "press"},
+        "if" => %{"is" => %{"of" => [mode, "occupancy"], "value" => true}},
+        "do" => %{lamp => %{"on" => %{"toggle" => true}}}
+      })
+
+    start()
+
+    # Guard false: button press does nothing.
+    Home.report(entry, "mode", %{"occupancy" => false})
+    Home.report(entry, "btn", %{"button" => "press"})
+    _ = :sys.get_state(Runner)
+    refute_receive {:switch_cmd, _, _}, 50
+
+    # Guard true and lamp state unknown (nil): toggles to true.
+    Home.report(entry, "mode", %{"occupancy" => true})
+    Home.report(entry, "btn", %{"button" => "press"})
+    assert_receive {:switch_cmd, "lamp", %{"on" => true}}, 1_000
+
+    # Lamp reports true; repeated "press" toggles to false.
+    Home.report(entry, "lamp", %{"on" => true})
+    Home.report(entry, "btn", %{"button" => "press"})
+    assert_receive {:switch_cmd, "lamp", %{"on" => false}}, 1_000
+
+    # Decisions recorded with rule_id and line "when".
+    _ = :sys.get_state(Runner)
+    decisions = Rules.decisions(lamp)
+    assert length(decisions) == 2
+    assert Enum.all?(decisions, &(&1.rule_id == saved.id and &1.line == "when"))
+  end
+
   defp await_wanted(context, speed) do
     wanted = Rules.memory().devices[context.itho].set
 

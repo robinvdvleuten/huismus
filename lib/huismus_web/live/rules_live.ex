@@ -216,12 +216,14 @@ defmodule HuismusWeb.RulesLive do
 
   defp resumable?(_wanted, _device), do: false
 
-  defp statuses(rule_id, rule, assigns) do
+  defp statuses(rule_id, %Rule{kind: :while} = rule, assigns) do
     for id <- Rule.devices(rule),
         %{by: {^rule_id, _line}} = now <- [assigns.now.devices[id]],
         text = status(id, assigns.wanted[id], now, assigns.devices[id], assigns),
         do: {id, text}
   end
+
+  defp statuses(_rule_id, %Rule{kind: :when}, _assigns), do: []
 
   defp status(id, wanted, now, device, assigns) do
     value = values_text(id, now.set, assigns.capabilities)

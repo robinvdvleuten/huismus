@@ -71,6 +71,21 @@ defmodule HuismusWeb.RuleLive do
   def handle_event("delete_condition", %{"line" => line, "condition" => condition}, socket),
     do: {:noreply, change(socket, &RuleDraft.delete_condition(&1, line, condition))}
 
+  def handle_event("set_kind", %{"kind" => kind}, socket) when kind in ["while", "when"],
+    do: {:noreply, change(socket, &RuleDraft.set_kind(&1, kind))}
+
+  def handle_event("add_guard", _params, socket),
+    do: {:noreply, change(socket, &RuleDraft.add_guard/1)}
+
+  def handle_event("delete_guard", %{"condition" => guard}, socket),
+    do: {:noreply, change(socket, &RuleDraft.delete_guard(&1, guard))}
+
+  def handle_event("add_action", _params, socket),
+    do: {:noreply, change(socket, &RuleDraft.add_action/1)}
+
+  def handle_event("delete_action", %{"setting" => action}, socket),
+    do: {:noreply, change(socket, &RuleDraft.delete_action(&1, action))}
+
   def handle_event("save", %{"rule" => params}, socket) do
     socket = change(socket, &RuleDraft.apply_params(&1, params))
 
@@ -103,6 +118,7 @@ defmodule HuismusWeb.RuleLive do
 
     assign(socket,
       capabilities: capabilities,
+      has_events?: Enum.any?(capabilities, fn {_of, c} -> c.kind.type == :event end),
       known: Engine.known(world, Runner.memory()),
       preview: preview(socket.assigns, capabilities, world)
     )
@@ -130,18 +146,23 @@ defmodule HuismusWeb.RuleLive do
     memory = Runner.memory()
     now = Engine.decide(Rules.running(changed), memory, world)
     rules = index(changed)
+    item = rules[saved.id]
+
+    whys =
+      if item.rule.kind == :while do
+        for line <- item.rule.lines,
+            into: %{},
+            do: {line.id, Engine.explain(saved.id, line, now, world)}
+      else
+        %{guards: Engine.explain_condition(item.rule.if, now, world)}
+      end
 
     %{
       rule_id: saved.id,
       rules: rules,
       before: Engine.decide(Rules.running(list), memory, world),
       now: now,
-      whys:
-        for(
-          line <- rules[saved.id].rule.lines,
-          into: %{},
-          do: {line.id, Engine.explain(saved.id, line, now, world)}
-        )
+      whys: whys
     }
   end
 
@@ -186,6 +207,9 @@ defmodule HuismusWeb.RuleLive do
     do: gettext("Set HUISMUS_LATITUDE and HUISMUS_LONGITUDE to use sunrise or sunset.")
 
   defp error_text(:not_a_state), do: gettext("A button press is a moment, not a state.")
+  defp error_text(:not_an_event), do: gettext("Choose a button or event capability.")
+  defp error_text(:not_toggleable), do: gettext("Only a boolean switch can be toggled.")
+  defp error_text(:not_in_when), do: gettext("A duration cannot be used in a button rule.")
   defp error_text(reason), do: gettext("Not possible: %{reason}", reason: inspect(reason))
 
   defp error_at({nil, text, _reason}), do: text
@@ -206,115 +230,244 @@ defmodule HuismusWeb.RuleLive do
         phx-submit="save"
         class="space-y-6 [&_.fieldset]:mb-0 [&_.fieldset]:p-0 [&_:is(input,select,button)]:scroll-mb-40"
       >
-        <p class="text-sm text-base-content/70">
-          {gettext("Each device follows the first line that holds.")}
-        </p>
-        <.inputs_for :let={line_f} field={@form[:lines]}>
-          <% line = line_f.data %>
-          <fieldset
-            id={"line-#{line.id}"}
-            class="space-y-2 rounded-box border border-base-300 p-4"
+        <div
+          :if={@id == nil and @has_events?}
+          id="rule-kind-switcher"
+          class="flex flex-wrap gap-2"
+          role="group"
+          aria-label={gettext("Rule type")}
+        >
+          <button
+            id="rule-kind-while"
+            type="button"
+            phx-click="set_kind"
+            phx-value-kind="while"
+            aria-pressed={to_string(@draft.kind == "while")}
+            class={[
+              "btn btn-sm",
+              if(@draft.kind == "while", do: "btn-primary btn-soft", else: "btn-ghost")
+            ]}
           >
-            <input type="hidden" name={line_f[:id].name} value={line.id} />
-            <legend class="px-1 text-sm font-semibold">
-              {gettext("Line %{number}", number: line_f.index + 1)}
-            </legend>
-            <div class="text-sm font-semibold">
-              <span :if={length(line.conditions) < 2}>{gettext("While")}</span>
+            {gettext("While a condition holds")}
+          </button>
+          <button
+            id="rule-kind-when"
+            type="button"
+            phx-click="set_kind"
+            phx-value-kind="when"
+            aria-pressed={to_string(@draft.kind == "when")}
+            class={[
+              "btn btn-sm",
+              if(@draft.kind == "when", do: "btn-primary btn-soft", else: "btn-ghost")
+            ]}
+          >
+            {gettext("When a button is pressed")}
+          </button>
+        </div>
+        <input type="hidden" name={@form[:kind].name} value={@draft.kind} />
+
+        <%= if @draft.kind == "when" do %>
+          <fieldset id="when-trigger" class="space-y-2 rounded-box border border-base-300 p-4">
+            <legend class="px-1 text-sm font-semibold">{gettext("When")}</legend>
+            <div class="grid gap-2 sm:grid-cols-2">
               <.input
-                :if={length(line.conditions) > 1}
-                field={line_f[:match]}
-                id={"line-#{line.id}-match"}
+                field={@form[:on_of]}
+                id="when-on-of"
                 type="select"
-                class="select"
-                options={[
-                  {gettext("While all of these hold"), "all"},
-                  {gettext("While one of these holds"), "any"}
-                ]}
-                aria-label={gettext("How many must hold")}
+                class={long_select()}
+                prompt={gettext("Choose a button")}
+                options={event_options(@capabilities)}
+                aria-label={gettext("Trigger button")}
+                required
+              />
+              <% trigger_cap = RuleDraft.chosen(@draft.on_of, @capabilities) %>
+              <.input
+                :if={trigger_cap && trigger_cap.kind.type == :event}
+                field={@form[:on_event]}
+                id="when-on-event"
+                type="select"
+                class="select w-full appearance-none"
+                prompt={gettext("Choose an event")}
+                options={event_value_options(trigger_cap.kind)}
+                aria-label={gettext("Trigger event")}
+                required
               />
             </div>
-            <.inputs_for :let={cond_f} field={line_f[:conditions]}>
+          </fieldset>
+
+          <fieldset id="when-guards" class="space-y-2 rounded-box border border-base-300 p-4">
+            <legend class="px-1 text-sm font-semibold">{gettext("Only if")}</legend>
+            <p class="text-sm text-base-content/70">
+              {if @draft.guards == [],
+                do: gettext("Optional: leave empty to run every time."),
+                else: gettext("The button runs this rule only while these hold.")}
+            </p>
+            <.input
+              :if={length(@draft.guards) > 1}
+              field={@form[:guard_match]}
+              id="when-guard-match"
+              type="select"
+              class="select"
+              options={[
+                {gettext("All of these hold"), "all"},
+                {gettext("One of these holds"), "any"}
+              ]}
+              aria-label={gettext("How many must hold")}
+            />
+            <.inputs_for :let={cond_f} field={@form[:guards]}>
               <.condition
-                line={line}
+                line={%{id: "guards", conditions: @draft.guards, settings: []}}
                 form={cond_f}
-                why={why(@preview, line.id, cond_f.index)}
+                why={guard_why(@preview, cond_f.index)}
                 world={@known}
                 capabilities={@capabilities}
+                allow_lasts={false}
+                delete_event="delete_guard"
+                can_delete={true}
               />
             </.inputs_for>
             <button
+              id="add-guard"
               type="button"
               class="btn btn-sm"
-              phx-click="add_condition"
-              phx-value-line={line.id}
+              phx-click="add_guard"
             >
               {gettext("Add condition")}
             </button>
-            <p class="pt-2 text-sm font-semibold">{gettext("Set")}</p>
-            <.inputs_for :let={setting_f} field={line_f[:settings]}>
+          </fieldset>
+
+          <fieldset id="when-actions" class="space-y-2 rounded-box border border-base-300 p-4">
+            <legend class="px-1 text-sm font-semibold">{gettext("Do")}</legend>
+            <.inputs_for :let={setting_f} field={@form[:actions]}>
               <.setting
                 form={setting_f}
-                line={line.id}
-                only={length(line.settings) == 1}
+                only={length(@draft.actions) == 1}
+                preview={@preview}
+                capabilities={@capabilities}
+                allow_toggle={true}
+                delete_event="delete_action"
+              />
+            </.inputs_for>
+            <button
+              id="add-action"
+              type="button"
+              class="btn btn-sm"
+              phx-click="add_action"
+            >
+              {gettext("Add device")}
+            </button>
+          </fieldset>
+        <% else %>
+          <p class="text-sm text-base-content/70">
+            {gettext("Each device follows the first line that holds.")}
+          </p>
+          <.inputs_for :let={line_f} field={@form[:lines]}>
+            <% line = line_f.data %>
+            <fieldset
+              id={"line-#{line.id}"}
+              class="space-y-2 rounded-box border border-base-300 p-4"
+            >
+              <input type="hidden" name={line_f[:id].name} value={line.id} />
+              <legend class="px-1 text-sm font-semibold">
+                {gettext("Line %{number}", number: line_f.index + 1)}
+              </legend>
+              <div class="text-sm font-semibold">
+                <span :if={length(line.conditions) < 2}>{gettext("While")}</span>
+                <.input
+                  :if={length(line.conditions) > 1}
+                  field={line_f[:match]}
+                  id={"line-#{line.id}-match"}
+                  type="select"
+                  class="select"
+                  options={[
+                    {gettext("While all of these hold"), "all"},
+                    {gettext("While one of these holds"), "any"}
+                  ]}
+                  aria-label={gettext("How many must hold")}
+                />
+              </div>
+              <.inputs_for :let={cond_f} field={line_f[:conditions]}>
+                <.condition
+                  line={line}
+                  form={cond_f}
+                  why={why(@preview, line.id, cond_f.index)}
+                  world={@known}
+                  capabilities={@capabilities}
+                />
+              </.inputs_for>
+              <button
+                type="button"
+                class="btn btn-sm"
+                phx-click="add_condition"
+                phx-value-line={line.id}
+              >
+                {gettext("Add condition")}
+              </button>
+              <p class="pt-2 text-sm font-semibold">{gettext("Set")}</p>
+              <.inputs_for :let={setting_f} field={line_f[:settings]}>
+                <.setting
+                  form={setting_f}
+                  line={line.id}
+                  only={length(line.settings) == 1}
+                  preview={@preview}
+                  capabilities={@capabilities}
+                />
+              </.inputs_for>
+              <button
+                type="button"
+                class="btn btn-sm"
+                phx-click="add_setting"
+                phx-value-line={line.id}
+              >
+                {gettext("Add device")}
+              </button>
+              <.warning :if={error = line_error(@preview, line.id)}>{error}</.warning>
+              <div
+                :if={length(@draft.lines) > 1}
+                class="flex flex-wrap justify-end gap-2 border-t border-base-300 pt-2"
+              >
+                <button
+                  :if={line_f.index > 0}
+                  type="button"
+                  class="btn btn-sm btn-ghost"
+                  phx-click="raise_line"
+                  phx-value-line={line.id}
+                >
+                  {gettext("Move up")}
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-sm btn-ghost"
+                  phx-click="delete_line"
+                  phx-value-line={line.id}
+                >
+                  {gettext("Delete line")}
+                </button>
+              </div>
+            </fieldset>
+          </.inputs_for>
+          <button type="button" class="btn btn-soft" phx-click="add_line">{gettext("Add line")}</button>
+          <fieldset id="otherwise" class="space-y-2 rounded-box border border-base-300 p-4">
+            <legend class="px-1 text-sm font-semibold">{gettext("Otherwise")}</legend>
+            <p class="text-sm text-base-content/70">
+              {if @draft.otherwise == [],
+                do: gettext("When no line holds, every device is left as it is."),
+                else: gettext("Counts for a device when no line of any rule sets it.")}
+            </p>
+            <.inputs_for :let={setting_f} field={@form[:otherwise]}>
+              <.setting
+                form={setting_f}
+                only={false}
                 preview={@preview}
                 capabilities={@capabilities}
               />
             </.inputs_for>
-            <button
-              type="button"
-              class="btn btn-sm"
-              phx-click="add_setting"
-              phx-value-line={line.id}
-            >
+            <button type="button" class="btn btn-sm" phx-click="add_setting">
               {gettext("Add device")}
             </button>
-            <.warning :if={error = line_error(@preview, line.id)}>{error}</.warning>
-            <div
-              :if={length(@draft.lines) > 1}
-              class="flex flex-wrap justify-end gap-2 border-t border-base-300 pt-2"
-            >
-              <button
-                :if={line_f.index > 0}
-                type="button"
-                class="btn btn-sm btn-ghost"
-                phx-click="raise_line"
-                phx-value-line={line.id}
-              >
-                {gettext("Move up")}
-              </button>
-              <button
-                type="button"
-                class="btn btn-sm btn-ghost"
-                phx-click="delete_line"
-                phx-value-line={line.id}
-              >
-                {gettext("Delete line")}
-              </button>
-            </div>
+            <.warning :if={error = otherwise_error(@preview)}>{error}</.warning>
           </fieldset>
-        </.inputs_for>
-        <button type="button" class="btn btn-soft" phx-click="add_line">{gettext("Add line")}</button>
-        <fieldset id="otherwise" class="space-y-2 rounded-box border border-base-300 p-4">
-          <legend class="px-1 text-sm font-semibold">{gettext("Otherwise")}</legend>
-          <p class="text-sm text-base-content/70">
-            {if @draft.otherwise == [],
-              do: gettext("When no line holds, every device is left as it is."),
-              else: gettext("Counts for a device when no line of any rule sets it.")}
-          </p>
-          <.inputs_for :let={setting_f} field={@form[:otherwise]}>
-            <.setting
-              form={setting_f}
-              only={false}
-              preview={@preview}
-              capabilities={@capabilities}
-            />
-          </.inputs_for>
-          <button type="button" class="btn btn-sm" phx-click="add_setting">
-            {gettext("Add device")}
-          </button>
-          <.warning :if={error = otherwise_error(@preview)}>{error}</.warning>
-        </fieldset>
+        <% end %>
         <div class="sticky bottom-0 z-10 -mx-4 space-y-2 border-t border-base-300 bg-base-100 px-4 py-3 text-sm sm:mx-0 sm:px-0">
           <div id="rule-preview" aria-live="polite">
             <p :if={error = primary_error(@preview)} id="rule-error" role={@failed && "alert"}>
@@ -378,26 +531,39 @@ defmodule HuismusWeb.RuleLive do
 
   defp otherwise_error(_preview), do: nil
 
+  defp guard_why(%{whys: %{guards: guards}}, index), do: Enum.at(guards, index)
+  defp guard_why(_preview, _index), do: nil
+
   defp preview_texts(%{rule_id: rule_id, rules: rules} = preview, capabilities) do
-    sets =
-      for {device, %{by: by, set: set}} <- preview.now.devices,
-          set != nil and not match?(%{by: ^by, set: ^set}, preview.before.devices[device]),
-          do: gettext("Saving sets %{what}.", what: set_text(device, set, capabilities))
+    item = rules[rule_id]
 
-    # Else it looks as if the rule does not work.
-    others =
-      for device <- Rule.devices(rules[rule_id].rule),
-          %{by: {other, _line} = by} when other != rule_id <- [preview.now.devices[device]] do
-        gettext("%{device} now follows %{line}.",
-          device: device_text(device, capabilities),
-          line: by_text(by, rule_id, rules)
-        )
+    if item.rule.kind == :when do
+      if item.on do
+        [trigger_text(item.rule.on, capabilities) <> "."]
+      else
+        [gettext("This rule is off.")]
       end
+    else
+      sets =
+        for {device, %{by: by, set: set}} <- preview.now.devices,
+            set != nil and not match?(%{by: ^by, set: ^set}, preview.before.devices[device]),
+            do: gettext("Saving sets %{what}.", what: set_text(device, set, capabilities))
 
-    cond do
-      not rules[rule_id].on -> [gettext("This rule is off.")]
-      sets == [] -> [gettext("Saving changes nothing now.") | others]
-      true -> sets ++ others
+      # Else it looks as if the rule does not work.
+      others =
+        for device <- Rule.devices(item.rule),
+            %{by: {other, _line} = by} when other != rule_id <- [preview.now.devices[device]] do
+          gettext("%{device} now follows %{line}.",
+            device: device_text(device, capabilities),
+            line: by_text(by, rule_id, rules)
+          )
+        end
+
+      cond do
+        not item.on -> [gettext("This rule is off.")]
+        sets == [] -> [gettext("Saving changes nothing now.") | others]
+        true -> sets ++ others
+      end
     end
   end
 
@@ -406,6 +572,8 @@ defmodule HuismusWeb.RuleLive do
   attr :only, :boolean, required: true
   attr :preview, :map, required: true
   attr :capabilities, :map, required: true
+  attr :allow_toggle, :boolean, default: false
+  attr :delete_event, :string, default: "delete_setting"
 
   defp setting(assigns) do
     setting = assigns.form.data
@@ -439,9 +607,10 @@ defmodule HuismusWeb.RuleLive do
           field={@form[:value]}
           kind={@kind}
           label={gettext("Set to")}
+          allow_toggle={@allow_toggle}
         />
         <.turn
-          :if={@kind && @preview[:rules]}
+          :if={@kind && !@allow_toggle && @preview[:rules]}
           device={elem(RuleDraft.of(@setting.of), 0)}
           by={{@preview.rule_id, @line || :otherwise}}
           rules={@preview.rules}
@@ -451,7 +620,7 @@ defmodule HuismusWeb.RuleLive do
           :if={!@only}
           type="button"
           class="btn btn-sm btn-ghost ml-auto"
-          phx-click="delete_setting"
+          phx-click={@delete_event}
           phx-value-line={@line}
           phx-value-setting={@setting.id}
           aria-label={gettext("Delete device")}
@@ -468,6 +637,9 @@ defmodule HuismusWeb.RuleLive do
   attr :why, :map, required: true, doc: "whether it holds now, or nil"
   attr :world, :map, required: true
   attr :capabilities, :map, required: true
+  attr :allow_lasts, :boolean, default: true
+  attr :delete_event, :string, default: "delete_condition"
+  attr :can_delete, :boolean, default: nil
 
   defp condition(assigns) do
     %{form: form, capabilities: capabilities} = assigns
@@ -500,10 +672,10 @@ defmodule HuismusWeb.RuleLive do
           />
         </div>
         <button
-          :if={length(@line.conditions) > 1}
+          :if={if is_nil(@can_delete), do: length(@line.conditions) > 1, else: @can_delete}
           type="button"
           class="btn btn-sm btn-ghost"
-          phx-click="delete_condition"
+          phx-click={@delete_event}
           phx-value-line={@line.id}
           phx-value-condition={@condition.id}
           aria-label={gettext("Delete condition")}
@@ -610,15 +782,15 @@ defmodule HuismusWeb.RuleLive do
           capabilities={@capabilities}
         />
         <details
-          :if={@kind}
+          :if={@kind && (@allow_lasts || @others != [])}
           id={"#{@id}-more"}
           class="open:w-full"
-          open={@other != "" or @condition.minutes not in ["", "0"]}
+          open={@other != "" or (@allow_lasts and @condition.minutes not in ["", "0"])}
           phx-mounted={JS.ignore_attributes("open")}
         >
           <summary class="cursor-pointer py-1">{gettext("More options")}</summary>
           <div class="space-y-2 pt-1">
-            <div class="flex flex-wrap items-center gap-2">
+            <div :if={@allow_lasts} class="flex flex-wrap items-center gap-2">
               <span>{gettext("for at least")}</span>
               <%!-- Any step, as the browser cannot point at an error in what is closed. --%>
               <.input
@@ -655,6 +827,7 @@ defmodule HuismusWeb.RuleLive do
   attr :field, Phoenix.HTML.FormField, required: true
   attr :kind, :map, required: true
   attr :label, :string, required: true
+  attr :allow_toggle, :boolean, default: false
 
   defp value(%{kind: %{type: :number}} = assigns) do
     ~H"""
@@ -684,17 +857,24 @@ defmodule HuismusWeb.RuleLive do
       type="select"
       class="select w-auto"
       prompt={gettext("Choose")}
-      options={value_options(@kind)}
+      options={value_options(@kind, @allow_toggle)}
       aria-label={@label}
       required
     />
     """
   end
 
-  defp value_options(%{type: :boolean} = kind),
+  defp value_options(%{type: :boolean} = kind, true) do
+    [
+      {gettext("Toggle"), "toggle"}
+      | for(value <- [true, false], do: {Capability.words(kind, value), to_string(value)})
+    ]
+  end
+
+  defp value_options(%{type: :boolean} = kind, _allow_toggle),
     do: for(value <- [true, false], do: {Capability.words(kind, value), to_string(value)})
 
-  defp value_options(%{type: :enum, values: values} = kind),
+  defp value_options(%{type: :enum, values: values} = kind, _allow_toggle),
     do: for(value <- values, do: {Capability.words(kind, value), value})
 
   attr :id, :string, required: true
@@ -800,6 +980,27 @@ defmodule HuismusWeb.RuleLive do
   # Without the look of its own that daisyUI gives a select in Chrome, as a long
   # name then runs through the arrow.
   defp long_select, do: "w-full select appearance-none"
+
+  defp event_options(capabilities) do
+    options =
+      for {of, capability} <- capabilities,
+          capability.kind.type == :event,
+          do: {capability.area, {capability.option, RuleDraft.option(of)}}
+
+    {without, within} =
+      options |> Enum.sort() |> Enum.group_by(&elem(&1, 0), &elem(&1, 1)) |> Map.pop(nil, [])
+
+    cond do
+      within == %{} -> without
+      without == [] -> Enum.sort(within)
+      true -> Enum.sort(within) ++ [{gettext("No area"), without}]
+    end
+  end
+
+  defp event_value_options(%{values: values} = kind) when is_list(values),
+    do: for(value <- values, do: {Capability.words(kind, value), value})
+
+  defp event_value_options(_kind), do: []
 
   # By area. Texts are left out, as nothing says what they can be.
   defp options(capabilities, fits?) do

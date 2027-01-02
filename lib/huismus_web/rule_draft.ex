@@ -17,22 +17,36 @@ defmodule HuismusWeb.RuleDraft do
 
   @primary_key false
   embedded_schema do
+    field :kind, :string, default: "while"
     embeds_many :lines, Line, on_replace: :delete
     embeds_many :otherwise, Setting, on_replace: :delete
+    field :on_of, :string, default: ""
+    field :on_event, :string, default: ""
+    field :guard_match, :string, default: "all"
+    embeds_many :guards, Condition, on_replace: :delete
+    embeds_many :actions, Setting, on_replace: :delete
   end
 
   def new do
     %__MODULE__{
+      kind: "while",
       lines: [Line.new(id(), [Setting.new(id())], [Condition.new(id())])],
-      otherwise: []
+      otherwise: [],
+      on_of: "",
+      on_event: "",
+      guard_match: "all",
+      guards: [],
+      actions: [Setting.new(id())]
     }
   end
 
   def changeset(%__MODULE__{} = draft, params \\ %{}) do
     draft
-    |> cast(params, [])
+    |> cast(params, [:kind, :on_of, :on_event, :guard_match], empty_values: [])
     |> cast_embed(:lines, with: &Line.changeset/2)
     |> cast_embed(:otherwise, with: &Setting.changeset/2)
+    |> cast_embed(:guards, with: &Condition.changeset/2)
+    |> cast_embed(:actions, with: &Setting.changeset/2)
   end
 
   @doc "Applies form params to `draft` through its Ecto changeset."
@@ -91,6 +105,22 @@ defmodule HuismusWeb.RuleDraft do
   def delete_condition(%__MODULE__{} = draft, line_id, condition_id),
     do: update_line(draft, line_id, &%{&1 | conditions: without(&1.conditions, condition_id)})
 
+  @doc "Switches the draft between `\"while\"` and `\"when\"` rule types."
+  def set_kind(%__MODULE__{} = draft, kind) when kind in ["while", "when"],
+    do: %{draft | kind: kind}
+
+  def add_guard(%__MODULE__{} = draft),
+    do: %{draft | guards: draft.guards ++ [Condition.new(id())]}
+
+  def delete_guard(%__MODULE__{} = draft, guard_id),
+    do: %{draft | guards: without(draft.guards, guard_id)}
+
+  def add_action(%__MODULE__{} = draft),
+    do: %{draft | actions: draft.actions ++ [Setting.new(id())]}
+
+  def delete_action(%__MODULE__{} = draft, action_id),
+    do: %{draft | actions: without(draft.actions, action_id)}
+
   defp without(items, target_id), do: Enum.reject(items, &(&1.id == target_id))
 
   defp update_line(%__MODULE__{} = draft, line_id, fun) do
@@ -132,11 +162,53 @@ defmodule HuismusWeb.RuleDraft do
   Converts `draft` to rule JSON, or returns `{:error, [{path, reason}]}` using
   the same path format as `Huismus.Rules.Check`.
   """
+  def to_json(%__MODULE__{kind: "when"} = draft, capabilities) do
+    with {:ok, on} <- trigger_to_json(draft, capabilities),
+         {:ok, guard} <- guards_to_json(draft.guards, draft.guard_match, capabilities),
+         {:ok, actions} <-
+           settings_to_json(draft.actions, [:do], capabilities, allow_toggle: true) do
+      json = %{"version" => 1, "kind" => "when", "on" => on, "do" => actions}
+      {:ok, if(guard, do: Map.put(json, "if", guard), else: json)}
+    end
+  end
+
   def to_json(%__MODULE__{} = draft, capabilities) do
     with {:ok, lines} <- lines_to_json(draft.lines, capabilities),
          {:ok, otherwise} <- settings_to_json(draft.otherwise, [:otherwise], capabilities) do
       json = %{"version" => 1, "kind" => "while", "lines" => lines}
       {:ok, if(otherwise == %{}, do: json, else: Map.put(json, "otherwise", otherwise))}
+    end
+  end
+
+  defp trigger_to_json(draft, capabilities) do
+    case chosen(draft.on_of, capabilities) do
+      %{kind: %{type: :event} = kind} ->
+        if draft.on_event in (kind.values || []) do
+          {:ok, %{"of" => pair(draft.on_of), "event" => draft.on_event}}
+        else
+          {:error, [{[:on], :incomplete}]}
+        end
+
+      %{kind: _other} ->
+        {:error, [{[:on], :not_an_event}]}
+
+      nil ->
+        {:error, [{[:on], :incomplete}]}
+    end
+  end
+
+  defp guards_to_json([], _match, _capabilities), do: {:ok, nil}
+
+  defp guards_to_json(guards, match, capabilities) do
+    with {:ok, parsed} <-
+           each(guards, fn guard ->
+             if guard.minutes not in [nil, "", "0"] do
+               {:error, [{[:if], :not_in_when}]}
+             else
+               simple_to_json(guard, [:if], capabilities)
+             end
+           end) do
+      join(match, parsed, [:if])
     end
   end
 
@@ -152,19 +224,24 @@ defmodule HuismusWeb.RuleDraft do
     end)
   end
 
-  defp settings_to_json(settings, path, capabilities) do
-    with {:ok, pairs} <- each(settings, &setting_to_json(&1, path, capabilities)) do
+  defp settings_to_json(settings, path, capabilities, opts \\ []) do
+    allow_toggle? = Keyword.get(opts, :allow_toggle, false)
+
+    with {:ok, pairs} <- each(settings, &setting_to_json(&1, path, capabilities, allow_toggle?)) do
       if Enum.uniq_by(pairs, &elem(&1, 0)) == pairs,
         do: {:ok, Enum.reduce(pairs, %{}, &put_setting/2)},
         else: {:error, [{path, :twice}]}
     end
   end
 
-  defp setting_to_json(%Setting{} = setting, path, capabilities) do
+  defp setting_to_json(%Setting{} = setting, path, capabilities, allow_toggle?) do
     with %{kind: kind} <- chosen(setting.of, capabilities) || {:error, [{path, :incomplete}]},
-         {:ok, value} <- read(kind, setting.value, path),
+         {:ok, value} <- read_setting(kind, setting.value, path, allow_toggle?),
          do: {:ok, {of(setting.of), value}}
   end
+
+  defp read_setting(%{type: :boolean}, "toggle", _path, true), do: {:ok, %{"toggle" => true}}
+  defp read_setting(kind, text, path, _allow_toggle?), do: read(kind, text, path)
 
   defp put_setting({{device, key}, value}, set),
     do: Map.update(set, device, %{key => value}, &Map.put(&1, key, value))
@@ -274,12 +351,49 @@ defmodule HuismusWeb.RuleDraft do
   The draft of a `Huismus.Rules.Rule`, or `:error` when the form cannot show
   it. What belongs to a device that is gone is empty, to choose another.
   """
+  def from_rule(%Rule{kind: :when} = rule, capabilities) do
+    if rule.if == nil or flat?(rule.if) do
+      {on_of, on_event} =
+        case rule.on do
+          {of, event} ->
+            if capabilities[of], do: {option(of), event}, else: {"", ""}
+
+          _ ->
+            {"", ""}
+        end
+
+      {guard_match, guards} =
+        case rule.if do
+          nil -> {"all", []}
+          {name, conds} when name in [:all, :any] -> {to_string(name), conds}
+          single -> {"all", [single]}
+        end
+
+      {:ok,
+       %__MODULE__{
+         kind: "when",
+         on_of: on_of,
+         on_event: on_event,
+         guard_match: guard_match,
+         guards: Enum.map(guards, &Condition.new(id(), from(&1, capabilities))),
+         actions: from_set(rule.do, capabilities),
+         lines: [Line.new(id(), [Setting.new(id())], [Condition.new(id())])],
+         otherwise: []
+       }}
+    else
+      :error
+    end
+  end
+
   def from_rule(rule, capabilities) do
     if Enum.all?(rule.lines, &flat?(&1.if)) do
       {:ok,
        %__MODULE__{
+         kind: "while",
          lines: Enum.map(rule.lines, &from_line(&1, capabilities)),
-         otherwise: from_set(rule.otherwise, capabilities)
+         otherwise: from_set(rule.otherwise, capabilities),
+         actions: [Setting.new(id())],
+         guards: []
        }}
     else
       :error
@@ -288,9 +402,12 @@ defmodule HuismusWeb.RuleDraft do
 
   defp from_set(set, capabilities) do
     for {device, values} <- set, {key, value} <- values, of = {device, key} do
-      if capabilities[of],
-        do: Setting.new(id(), option(of), input(of, value, capabilities)),
-        else: Setting.new(id())
+      if capabilities[of] do
+        text = if value == :toggle, do: "toggle", else: input(of, value, capabilities)
+        Setting.new(id(), option(of), text)
+      else
+        Setting.new(id())
+      end
     end
     |> Enum.sort_by(&(capabilities[of(&1.of)] || %{device: ""}).device)
   end

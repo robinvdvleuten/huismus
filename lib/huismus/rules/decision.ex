@@ -52,6 +52,19 @@ defmodule Huismus.Rules.Decision do
     }
   end
 
+  @doc "Builds a decision record for a triggered `when` rule action."
+  def new_when(device_id, rule_id, set, values, at, result \\ nil) do
+    %__MODULE__{
+      device_id: device_id,
+      at: DateTime.truncate(at, :second),
+      rule_id: rule_id,
+      line: "when",
+      set: set,
+      values: values,
+      result: result
+    }
+  end
+
   @doc "What decided, as `Huismus.Rules.Engine` names it."
   def by(%__MODULE__{rule_id: nil}), do: nil
   def by(%__MODULE__{} = decision), do: {decision.rule_id, decision.line || :otherwise}

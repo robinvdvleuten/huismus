@@ -479,4 +479,67 @@ defmodule HuismusWeb.RulesLiveTest do
     put.(%{}, %{})
     assert has_element?(view, "#rule-preview", "it could keep switching")
   end
+
+  test "creates, shows, edits, and links a when button rule with toggle action", context do
+    Home.announce(@entry, %{
+      uid: "WallButton",
+      name: "WallButton",
+      capabilities: [%{key: "button", kind: "button"}]
+    })
+
+    Home.announce(@entry, %{
+      uid: "HallLamp",
+      name: "HallLamp",
+      capabilities: [%{key: "on", kind: "on"}]
+    })
+
+    Home.available(@entry, "WallButton", true)
+    Home.available(@entry, "HallLamp", true)
+    btn = id("WallButton")
+    lamp = id("HallLamp")
+
+    {:ok, view, _html} = live(context.conn, ~p"/rules/new")
+    assert has_element?(view, "#rule-kind-switcher")
+    view |> element("#rule-kind-when") |> render_click()
+
+    view
+    |> form("#rule-form", rule: %{"on_of" => "#{btn}/button"})
+    |> render_change()
+
+    view
+    |> form("#rule-form", rule: %{"on_event" => "press"})
+    |> render_change()
+
+    view
+    |> form("#rule-form", rule: %{"actions" => %{"0" => %{"of" => "#{lamp}/on"}}})
+    |> render_change()
+
+    view
+    |> form("#rule-form", rule: %{"actions" => %{"0" => %{"value" => "toggle"}}})
+    |> render_change()
+
+    assert has_element?(view, "#rule-preview", "When WallButton · Button is Pressed.")
+
+    {:ok, rules_view, _html} =
+      view
+      |> form("#rule-form", rule: %{})
+      |> render_submit()
+      |> follow_redirect(context.conn)
+
+    [saved] = Rules.list()
+    assert has_element?(rules_view, "#rule-#{saved.id}", "When WallButton · Button is Pressed")
+    assert has_element?(rules_view, "#rule-#{saved.id}", "Switch: toggle")
+
+    # DeviceLive shows "Used by" on both the trigger button and target lamp.
+    {:ok, btn_view, _html} = live(context.conn, ~p"/devices/#{btn}")
+    assert has_element?(btn_view, "#device-rules a[href='/rules#rule-#{saved.id}']", "rule 1")
+
+    {:ok, lamp_view, _html} = live(context.conn, ~p"/devices/#{lamp}")
+    assert has_element?(lamp_view, "#device-rules a[href='/rules#rule-#{saved.id}']", "rule 1")
+
+    # Edit round-trip preserves the trigger and toggle action.
+    {:ok, edit_view, _html} = live(context.conn, ~p"/rules/#{saved.id}")
+    assert has_element?(edit_view, "#when-trigger")
+    assert has_element?(edit_view, "#rule-preview", "When WallButton · Button is Pressed.")
+  end
 end

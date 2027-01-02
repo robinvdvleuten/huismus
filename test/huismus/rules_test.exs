@@ -227,4 +227,58 @@ defmodule Huismus.RulesTest do
     Application.put_env(:huismus, :location, {52.3676, 4.9041})
     assert {:ok, _} = Rules.save(sun_rule)
   end
+
+  test "parses and checks event-triggered when rules and toggle actions", %{fan: fan} do
+    Home.announce(@entry, %{
+      uid: "btn-lamp",
+      name: "BtnLamp",
+      capabilities: [
+        %{key: "button", kind: "button"},
+        %{key: "on", kind: "on"},
+        %{key: "humidity", kind: "humidity"}
+      ]
+    })
+
+    dev = id("BtnLamp")
+
+    valid_when = %{
+      "version" => 1,
+      "kind" => "when",
+      "on" => %{"of" => [dev, "button"], "event" => "press"},
+      "if" => %{"between" => %{"from" => "18:00", "to" => "23:00"}},
+      "do" => %{dev => %{"on" => %{"toggle" => true}}, fan => %{"fan_speed" => 0.5}}
+    }
+
+    assert {:ok, parsed} = Rules.Rule.parse(valid_when)
+    assert parsed.kind == :when
+    assert parsed.on == {{dev, "button"}, "press"}
+    assert parsed.do == %{dev => %{"on" => :toggle}, fan => %{"fan_speed" => 0.5}}
+    assert Rules.Rule.devices(parsed) == Enum.sort([dev, fan])
+    assert Rules.Rule.trigger_device(parsed) == dev
+    assert {:ok, _} = Rules.save(valid_when)
+
+    # Toggle is rejected in while rules.
+    assert {:error, [{[:rule], {:invalid, "set"}}]} =
+             Rules.save(
+               rule(dev, "on", %{"toggle" => true}, %{
+                 "between" => %{"from" => "08:00", "to" => "10:00"}
+               })
+             )
+
+    # Non-event trigger rejected.
+    bad_trigger = Map.put(valid_when, "on", %{"of" => [dev, "humidity"], "event" => "press"})
+    assert {:error, [{[:on], :not_an_event}]} = Rules.save(bad_trigger)
+
+    # Toggle on non-boolean rejected.
+    bad_toggle = Map.put(valid_when, "do", %{fan => %{"fan_speed" => %{"toggle" => true}}})
+    assert {:error, [{[:do, {^fan, "fan_speed"}], :not_toggleable}]} = Rules.save(bad_toggle)
+
+    # Duration guard (`lasts`) rejected in when rules.
+    lasts_guard =
+      Map.put(valid_when, "if", %{
+        "lasts" => %{"minutes" => 5, "if" => %{"is" => %{"of" => [dev, "on"], "value" => true}}}
+      })
+
+    assert {:error, [{[:if], :not_in_when}]} = Rules.save(lasts_guard)
+  end
 end

@@ -14,12 +14,8 @@ defmodule Huismus.Rules.Check do
   alias Huismus.Rules.Rule
 
   @doc "Whether `rule` can be saved next to `others`."
-  def check(%Rule{} = rule, devices, others) do
-    kinds =
-      for device <- devices,
-          capability <- device.capabilities,
-          into: %{},
-          do: {{device.id, capability.key}, capability.kind}
+  def check(%Rule{kind: :while} = rule, devices, others) do
+    kinds = kinds_map(devices)
 
     errors =
       check_lines(rule.lines, kinds) ++
@@ -31,6 +27,76 @@ defmodule Huismus.Rules.Check do
       errors -> {:error, errors}
     end
   end
+
+  def check(%Rule{kind: :when} = rule, devices, _others) do
+    kinds = kinds_map(devices)
+
+    errors =
+      check_trigger(rule.on, kinds) ++
+        check_guard(rule.if, kinds) ++
+        check_actions(rule.do, [:do], kinds)
+
+    case errors do
+      [] -> :ok
+      errors -> {:error, errors}
+    end
+  end
+
+  defp kinds_map(devices) do
+    for device <- devices,
+        capability <- device.capabilities,
+        into: %{},
+        do: {{device.id, capability.key}, capability.kind}
+  end
+
+  defp check_trigger({of, event}, kinds) do
+    case kind(of, kinds) do
+      {:ok, %{type: :event} = kind} ->
+        case Kind.check(kind, event) do
+          :ok -> []
+          {:error, reason} -> [{[:on], reason}]
+        end
+
+      {:ok, _kind} ->
+        [{[:on], :not_an_event}]
+
+      {:error, reason} ->
+        [{[:on], reason}]
+    end
+  end
+
+  defp check_guard(nil, _kinds), do: []
+
+  defp check_guard(condition, kinds) do
+    check_condition(condition, [:if], kinds) ++ check_no_lasts(condition, [:if])
+  end
+
+  defp check_no_lasts({:lasts, _minutes, _cond}, path), do: [{path, :not_in_when}]
+
+  defp check_no_lasts({name, conditions}, path) when name in [:all, :any] do
+    conditions
+    |> Enum.with_index()
+    |> Enum.flat_map(fn {cond_item, index} -> check_no_lasts(cond_item, path ++ [index]) end)
+  end
+
+  defp check_no_lasts(_condition, _path), do: []
+
+  defp check_actions(actions, base_path, kinds) do
+    for {of, value} <- settings(actions),
+        {:error, reason} <- [check_action(of, value, kinds)],
+        do: {base_path ++ [of], reason}
+  end
+
+  defp check_action(of, :toggle, kinds) do
+    case kind(of, kinds) do
+      {:ok, %{settable: false}} -> {:error, :not_settable}
+      {:ok, %{type: :boolean}} -> :ok
+      {:ok, _kind} -> {:error, :not_toggleable}
+      error -> error
+    end
+  end
+
+  defp check_action(of, value, kinds), do: check_setting(of, value, kinds)
 
   defp check_lines(lines, kinds) do
     Enum.flat_map(lines, fn line ->
@@ -137,7 +203,10 @@ defmodule Huismus.Rules.Check do
   # could switch forever.
   defp check_circles(rule, others) do
     leads_to =
-      for r <- [rule | others], line <- r.lines, read <- Rule.reads(line.if) do
+      for r <- [rule | others],
+          r.kind == :while,
+          line <- r.lines,
+          read <- Rule.reads(line.if) do
         {read, for({of, _value} <- settings(line.set), do: of)}
       end
       |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
