@@ -27,7 +27,8 @@ defmodule HuismusWeb.Router do
   scope "/", HuismusWeb do
     pipe_through [:browser, :require_auth]
 
-    live_session :authenticated, on_mount: [{HuismusWeb.Auth, :require_auth}] do
+    live_session :authenticated,
+      on_mount: [{HuismusWeb.Auth, :require_auth}, {HuismusWeb.AlarmNav, :default}] do
       live "/", HomeLive
       live "/devices/:id", DeviceLive
       live "/areas/:id", AreaLive

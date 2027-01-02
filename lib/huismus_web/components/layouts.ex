@@ -34,6 +34,10 @@ defmodule HuismusWeb.Layouts do
 
   attr :wide, :boolean, default: false, doc: "whether the page has columns"
 
+  attr :active_alarms, :list,
+    default: [],
+    doc: "active safety alarms shown in a banner below the header"
+
   attr :current_scope, :map,
     default: nil,
     doc: "the current [scope](https://phoenix.hexdocs.pm/scopes.html)"
@@ -72,6 +76,30 @@ defmodule HuismusWeb.Layouts do
         </.link>
       </nav>
     </header>
+
+    <section
+      :if={@active_alarms != []}
+      id="global-alarms"
+      role="alert"
+      aria-live="assertive"
+      class="px-4 pt-2 sm:px-6 lg:px-8"
+    >
+      <ul class="mx-auto max-w-6xl space-y-2">
+        <li :for={item <- @active_alarms} id={"global-alarm-#{item.device.id}"}>
+          <.link
+            navigate={~p"/devices/#{item.device.id}"}
+            class="flex items-center gap-3 rounded-box border border-error bg-error p-3 text-sm text-error-content"
+          >
+            <.icon name="hero-bell-alert" class="size-5 flex-none" />
+            <span class="flex-1">
+              <span class="font-semibold">{HuismusWeb.Capability.place_name(item.device)}</span>
+              <span class="opacity-90">· {Enum.join(item.texts, " · ")}</span>
+            </span>
+            <.icon name="hero-chevron-right-mini" class="size-5 flex-none opacity-80" />
+          </.link>
+        </li>
+      </ul>
+    </section>
 
     <main class="px-4 py-6 sm:px-6 lg:px-8">
       <div class={["mx-auto space-y-6", if(@wide, do: "max-w-6xl", else: "max-w-2xl")]}>

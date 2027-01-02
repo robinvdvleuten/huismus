@@ -86,7 +86,7 @@ defmodule HuismusWeb.DeviceLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} page={:devices}>
+    <Layouts.app flash={@flash} page={:devices} active_alarms={@active_alarms}>
       <.header>
         {@page_title}
         <:subtitle>

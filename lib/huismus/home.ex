@@ -36,7 +36,13 @@ defmodule Huismus.Home do
 
   def subscribe do
     %{topic: topic} = tables!(__MODULE__)
-    Phoenix.PubSub.subscribe(Huismus.PubSub, topic)
+
+    if Process.get({__MODULE__, :subscribed, topic}) do
+      :ok
+    else
+      Process.put({__MODULE__, :subscribed, topic}, true)
+      Phoenix.PubSub.subscribe(Huismus.PubSub, topic)
+    end
   end
 
   @doc "Subscribes to events for a single device (and area changes)."

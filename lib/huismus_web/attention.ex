@@ -26,6 +26,11 @@ defmodule HuismusWeb.Attention do
     Enum.sort_by(items, &{&1.level, Capability.place_name(&1.device)})
   end
 
+  @doc "Active safety alarms (such as smoke or water leak) across `devices`."
+  def active_alarms(devices) do
+    devices |> list([]) |> Enum.filter(&(&1.level == :alarm))
+  end
+
   defp item(device, lost, needed) do
     alarms = Enum.filter(device.capabilities, &alarm?/1)
     behind? = {device.entry, device.via} in lost

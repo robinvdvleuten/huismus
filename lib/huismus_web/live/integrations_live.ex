@@ -25,9 +25,12 @@ defmodule HuismusWeb.IntegrationsLive do
   end
 
   @impl true
+  def handle_info(_event, socket), do: {:noreply, socket}
+
+  @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} page={:integrations}>
+    <Layouts.app flash={@flash} page={:integrations} active_alarms={@active_alarms}>
       <.header>{@page_title}</.header>
       <section :for={integration <- @integrations} class="space-y-3 pb-6">
         <h2 class="font-semibold">{integration.name}</h2>

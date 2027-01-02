@@ -43,9 +43,12 @@ defmodule HuismusWeb.AreaLive do
   end
 
   @impl true
+  def handle_info(_event, socket), do: {:noreply, socket}
+
+  @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} page={:devices}>
+    <Layouts.app flash={@flash} page={:devices} active_alarms={@active_alarms}>
       <.header>{@page_title}</.header>
       <.form for={@form} id="area-form" phx-change="change" phx-submit="save" class="space-y-2">
         <.input

@@ -197,7 +197,7 @@ defmodule HuismusWeb.RuleLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} page={:rules}>
+    <Layouts.app flash={@flash} page={:rules} active_alarms={@active_alarms}>
       <.header>{@page_title}</.header>
       <.form
         for={@form}

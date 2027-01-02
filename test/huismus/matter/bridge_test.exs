@@ -405,6 +405,87 @@ defmodule Huismus.Matter.BridgeTest do
     Session.close(session)
   end
 
+  test "bridges MQTT smoke and water leak alarms over CASE with live trigger and clear" do
+    start_supervised!({Bridge, port: 0, tcp: false})
+    {:ok, client} = connect(client_id: "mqtt-alarm-bridge-e2e")
+    disconnect_on_exit(client)
+
+    configs = [
+      {"homeassistant/binary_sensor/hall_smoke/config",
+       %{
+         "device_class" => "smoke",
+         "state_topic" => "z2m/smoke",
+         "device" => %{"identifiers" => ["hall_smoke"], "name" => "Hall Smoke"}
+       }},
+      {"homeassistant/binary_sensor/hall_smoke_problem/config",
+       %{
+         "device_class" => "problem",
+         "state_topic" => "z2m/smoke_problem",
+         "device" => %{"identifiers" => ["hall_smoke"], "name" => "Hall Smoke"}
+       }},
+      {"homeassistant/binary_sensor/sink_leak/config",
+       %{
+         "device_class" => "moisture",
+         "state_topic" => "z2m/leak",
+         "device" => %{"identifiers" => ["sink_leak"], "name" => "Sink Leak"}
+       }}
+    ]
+
+    for {topic, cfg} <- configs,
+        do: :ok = MqttX.Client.publish(client, topic, JSON.encode!(cfg))
+
+    eps =
+      eventually(fn ->
+        by_uid = Map.new(Home.devices(), &{&1.uid, &1.id})
+        smoke_ep = Bridge.Sync.endpoint_for(by_uid["hall_smoke"])
+        leak_ep = Bridge.Sync.endpoint_for(by_uid["sink_leak"])
+        assert smoke_ep != nil
+        assert leak_ep != nil
+        %{"smoke" => smoke_ep, "leak" => leak_ep}
+      end)
+
+    # Trigger smoke and water leak alarms.
+    :ok = MqttX.Client.publish(client, "z2m/smoke", "ON")
+    :ok = MqttX.Client.publish(client, "z2m/smoke_problem", "OFF")
+    :ok = MqttX.Client.publish(client, "z2m/leak", "ON")
+
+    eventually(fn ->
+      assert BridgeDevice.read_attribute(eps["smoke"], :smoke_co_alarm, :expressed_state) ==
+               {:ok, 1}
+
+      assert BridgeDevice.read_attribute(eps["leak"], :boolean_state, :state_value) == {:ok, true}
+    end)
+
+    {fabric, node_id} = pair()
+    {:ok, session} = CASE.establish({127, 0, 0, 1}, Bridge.port(), fabric, node_id)
+    {:ok, values, _sub} = Interaction.subscribe(session, Device.paths(), 1, 60)
+
+    assert [%{0 => 0x0043}, %{0 => 0x0013}] = values[{eps["leak"], 0x001D, 0}]
+    discovered = Map.new(Device.devices(values, "bridge"), &{&1.uid, &1})
+    assert discovered["hall_smoke"].values == %{"smoke" => true, "problem" => false}
+    assert discovered["sink_leak"].values == %{"water_leak" => true}
+
+    # Clear both alarms and verify problem state surfaces on SmokeCOAlarm.
+    :ok = MqttX.Client.publish(client, "z2m/smoke", "OFF")
+    :ok = MqttX.Client.publish(client, "z2m/smoke_problem", "ON")
+    :ok = MqttX.Client.publish(client, "z2m/leak", "OFF")
+
+    eventually(fn ->
+      assert BridgeDevice.read_attribute(eps["smoke"], :smoke_co_alarm, :expressed_state) ==
+               {:ok, 5}
+
+      assert BridgeDevice.read_attribute(eps["leak"], :boolean_state, :state_value) ==
+               {:ok, false}
+    end)
+
+    {:ok, cleared_values, _sub2} = Interaction.subscribe(session, Device.paths(), 1, 60)
+    cleared = Map.new(Device.devices(cleared_values, "bridge"), &{&1.uid, &1})
+    assert cleared["hall_smoke"].values == %{"smoke" => false, "problem" => true}
+    assert cleared["sink_leak"].values == %{"water_leak" => false}
+
+    Session.close(session)
+  end
+
   defp status(addon, setpoint) do
     :ok =
       MqttX.Client.publish(addon, "itho/ithostatus", ~s|{"Ventilation setpoint (%)":#{setpoint}}|)
