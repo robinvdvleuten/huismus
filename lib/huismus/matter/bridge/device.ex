@@ -175,6 +175,7 @@ defmodule Huismus.Matter.Bridge.Device do
     else
       @table
       |> :ets.tab2list()
+      |> Enum.filter(fn {_ep, entry} -> Map.get(entry, :active, true) end)
       |> Enum.map(&elem(&1, 0))
       |> Enum.sort()
     end
@@ -228,7 +229,8 @@ defmodule Huismus.Matter.Bridge.Device do
         clusters: cluster_map,
         cluster_ids: cluster_ids,
         cluster_names: cluster_names,
-        sup: sup_pid
+        sup: sup_pid,
+        active: true
       }
 
       :ets.insert(@table, {ep_id, entry})
@@ -243,13 +245,36 @@ defmodule Huismus.Matter.Bridge.Device do
       nil ->
         :ok
 
-      %{sup: sup_pid} ->
-        :ets.delete(@table, ep_id)
+      %{sup: sup_pid} = entry ->
+        # Hide the endpoint from __endpoint_ids__/0 first, then wait for any
+        # in-flight subscription poll on Bridge.Node to finish while cluster
+        # lookups for ep_id still resolve, before deleting ETS and stopping it.
+        :ets.insert(@table, {ep_id, %{entry | active: false}})
         refresh_parts_lists()
+        drain_node()
+        :ets.delete(@table, ep_id)
 
         case DynamicSupervisor.terminate_child(@endpoints_sup, sup_pid) do
           :ok -> :ok
           {:error, :not_found} -> :ok
+        end
+    end
+  end
+
+  defp drain_node do
+    case Process.whereis(Huismus.Matter.Bridge.Node) do
+      nil ->
+        :ok
+
+      pid when pid == self() ->
+        :ok
+
+      pid ->
+        try do
+          _ = :sys.get_state(pid, 5_000)
+          :ok
+        catch
+          :exit, _reason -> :ok
         end
     end
   end

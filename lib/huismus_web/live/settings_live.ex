@@ -163,6 +163,24 @@ defmodule HuismusWeb.SettingsLive do
             </div>
           </.form>
         </section>
+
+        <section
+          id="backup-section"
+          class="space-y-3 rounded-box border border-base-300 p-4"
+        >
+          <h2 class="font-semibold">{gettext("Backup")}</h2>
+          <p class="text-sm text-base-content/70">
+            {gettext(
+              "Download a consistent copy of Huismus's SQLite database (Matter fabric and bridge keys, device names and areas, rules, integration settings, and sensor history). Keep it private."
+            )}
+          </p>
+          <form id="backup-form" action={~p"/settings/backup"} method="post">
+            <input type="hidden" name="_csrf_token" value={Plug.CSRFProtection.get_csrf_token()} />
+            <.button id="download-backup" variant="primary">
+              {gettext("Download backup")}
+            </.button>
+          </form>
+        </section>
       </div>
     </Layouts.app>
     """

@@ -486,6 +486,45 @@ defmodule Huismus.Matter.BridgeTest do
     Session.close(session)
   end
 
+  test "removes dynamic endpoints without crashing Bridge.Node during active subscriptions" do
+    start_supervised!({Bridge, port: 0})
+    {fabric, node_id} = pair()
+    {:ok, session} = CASE.establish({127, 0, 0, 1}, Bridge.port(), fabric, node_id)
+    {:ok, _values, _sub} = Interaction.subscribe(session, Device.paths(), 1, 60)
+
+    node_pid = Process.whereis(Huismus.Matter.Bridge.Node)
+    assert is_pid(node_pid)
+
+    stop_spam = Task.async(fn -> spam_attr_changes(node_pid, 200) end)
+
+    for i <- 1..15 do
+      ep = 50 + i
+
+      :ok =
+        BridgeDevice.add_endpoint(
+          ep,
+          [%{0 => {:uint, 0x0100}, 1 => {:uint, 1}}],
+          [MatterEx.Cluster.OnOff],
+          %{}
+        )
+
+      send(node_pid, {:attribute_changed, ep, 0x0006})
+      :ok = BridgeDevice.remove_endpoint(ep)
+      refute ep in BridgeDevice.dynamic_endpoints()
+    end
+
+    Task.await(stop_spam, 5_000)
+    assert Process.whereis(Huismus.Matter.Bridge.Node) == node_pid
+    Session.close(session)
+  end
+
+  defp spam_attr_changes(_node_pid, 0), do: :ok
+
+  defp spam_attr_changes(node_pid, remaining) do
+    send(node_pid, {:attribute_changed, 51, 0x0006})
+    spam_attr_changes(node_pid, remaining - 1)
+  end
+
   defp status(addon, setpoint) do
     :ok =
       MqttX.Client.publish(addon, "itho/ithostatus", ~s|{"Ventilation setpoint (%)":#{setpoint}}|)

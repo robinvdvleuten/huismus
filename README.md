@@ -174,10 +174,11 @@ Everything Huismus keeps is in one SQLite database, `huismus.db` in its data dir
 `~/Library/Application Support/huismus` on macOS in development. It holds private keys and
 is readable by its owner only.
 
-Stop Huismus, copy the folder, and start it again: a copy made while it runs can miss the
-latest changes. With the database, Huismus on another machine is the same controller and
-the same bridge, and needs no new pairing. Without it, remove Huismus in the hub's app and
-in the Home app, and pair both again.
+You can download a consistent snapshot straight from **Settings → Backup** while Huismus is
+running (kept private with `0600` permissions), or stop Huismus, copy the folder, and start it
+again: a copy made while it runs without `VACUUM INTO` can miss the latest changes. With the
+database, Huismus on another machine is the same controller and the same bridge, and needs no new
+pairing. Without it, remove Huismus in the hub's app and in the Home app, and pair both again.
 
 Versions before the database kept these keys in `fabric` and `bridge` in the same folder.
 Huismus takes them over the first time it starts with a database, and leaves them there.

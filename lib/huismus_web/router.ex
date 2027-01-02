@@ -27,6 +27,8 @@ defmodule HuismusWeb.Router do
   scope "/", HuismusWeb do
     pipe_through [:browser, :require_auth]
 
+    post "/settings/backup", BackupController, :create
+
     live_session :authenticated,
       on_mount: [{HuismusWeb.Auth, :require_auth}, {HuismusWeb.AlarmNav, :default}] do
       live "/", HomeLive
