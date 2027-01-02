@@ -120,9 +120,19 @@ defmodule Huismus.Mqtt.Broker do
   def handle_subscribe(topics, state) do
     flattened = Enum.map(topics, &Topic.flatten(&1.topic))
     Logger.info("subscribed: #{Enum.join(flattened, ", ")}")
-    dispatch({:subscribe, flattened, state.client_id})
+    # Defer dispatch until after MqttX records the subscription and sends SUBACK,
+    # so handlers (e.g. MQTT birth messages) can deliver to the subscriber immediately.
+    send(self(), {:dispatch_subscribe, flattened, state.client_id})
     {:ok, Enum.map(topics, & &1.qos), state}
   end
+
+  @impl true
+  def handle_info({:dispatch_subscribe, flattened, client_id}, state) do
+    dispatch({:subscribe, flattened, client_id})
+    {:ok, state}
+  end
+
+  def handle_info(_message, state), do: {:ok, state}
 
   @impl true
   def handle_disconnect(reason, state) do
