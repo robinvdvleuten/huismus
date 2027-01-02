@@ -90,7 +90,15 @@ defmodule Huismus.Rules.Check do
     end
   end
 
-  defp check_condition({:between, _from, _to}, _path, _kinds), do: []
+  defp check_condition({:between, from, to}, path, _kinds) do
+    sun? = match?({:sun, _, _}, from) or match?({:sun, _, _}, to)
+
+    if sun? and Huismus.Clock.location() == nil,
+      do: [{path, :no_location}],
+      else: []
+  end
+
+  defp check_condition({:days, _days}, _path, _kinds), do: []
 
   defp check_condition({:lasts, _minutes, condition}, path, kinds),
     do: check_condition(condition, path, kinds)

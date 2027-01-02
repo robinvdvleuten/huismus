@@ -176,10 +176,27 @@ defmodule Huismus.Rules.Engine do
   end
 
   defp eval({:between, from, to}, _place, seen, world) do
-    started = Time.compare(world.time, from) != :lt
-    ended = Time.compare(world.time, to) != :lt
-    over_midnight = Time.compare(from, to) == :gt
-    {if(over_midnight, do: started or not ended, else: started and not ended), seen}
+    case {resolve_bound(from, world), resolve_bound(to, world)} do
+      {nil, _} ->
+        {:unknown, seen}
+
+      {_, nil} ->
+        {:unknown, seen}
+
+      {same, same} ->
+        {false, seen}
+
+      {from, to} ->
+        started = Time.compare(world.time, from) != :lt
+        ended = Time.compare(world.time, to) != :lt
+        over_midnight = Time.compare(from, to) == :gt
+        {if(over_midnight, do: started or not ended, else: started and not ended), seen}
+    end
+  end
+
+  defp eval({:days, days}, _place, seen, world) do
+    date = Map.get_lazy(world, :date, fn -> DateTime.to_date(world.at) end)
+    {day_key(date) in days, seen}
   end
 
   defp eval({:lasts, minutes, condition}, place, seen, world) do
@@ -248,5 +265,26 @@ defmodule Huismus.Rules.Engine do
 
   defp over(of, than, world) do
     with value when is_number(value) <- world.values[of], do: value - than, else: (_ -> nil)
+  end
+
+  defp resolve_bound(%Time{} = time, _world), do: time
+
+  defp resolve_bound({:sun, event, offset}, world) do
+    case world[:sun] && world.sun[event] do
+      %Time{} = time -> Huismus.Sun.shift_time(time, offset)
+      _ -> nil
+    end
+  end
+
+  defp day_key(date) do
+    case Date.day_of_week(date) do
+      1 -> "mon"
+      2 -> "tue"
+      3 -> "wed"
+      4 -> "thu"
+      5 -> "fri"
+      6 -> "sat"
+      7 -> "sun"
+    end
   end
 end

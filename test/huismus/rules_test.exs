@@ -205,4 +205,26 @@ defmodule Huismus.RulesTest do
     assert {:ok, _} = Rules.save(rule(multi, "thermostat_mode", "off", leak))
     assert {:ok, _} = Rules.save(rule(multi, "target_temperature", 18.0, leak))
   end
+
+  test "requires configured location for sun bounds", %{fan: fan} do
+    previous = Application.get_env(:huismus, :location)
+
+    on_exit(fn ->
+      if previous,
+        do: Application.put_env(:huismus, :location, previous),
+        else: Application.delete_env(:huismus, :location)
+    end)
+
+    Application.delete_env(:huismus, :location)
+
+    sun_rule =
+      rule(fan, "fan_speed", 0.5, %{
+        "between" => %{"from" => %{"sun" => "sunset", "offset" => 0}, "to" => "23:00"}
+      })
+
+    assert Rules.save(sun_rule) == {:error, [{[:line, "a", :if], :no_location}]}
+
+    Application.put_env(:huismus, :location, {52.3676, 4.9041})
+    assert {:ok, _} = Rules.save(sun_rule)
+  end
 end

@@ -11,6 +11,7 @@ defmodule HuismusWeb.RuleDraft do
 
   import Ecto.Changeset
 
+  alias Huismus.Rules.Rule
   alias HuismusWeb.{Capability, Clock}
   alias HuismusWeb.RuleDraft.{Condition, Line, Setting}
 
@@ -178,8 +179,9 @@ defmodule HuismusWeb.RuleDraft do
          do: lasts(json, condition.minutes, path)
   end
 
-  # The form does not ask it of a time.
+  # The form does not ask it of a time or days.
   defp lasts(%{"between" => _} = json, _minutes, _path), do: {:ok, json}
+  defp lasts(%{"days" => _} = json, _minutes, _path), do: {:ok, json}
   defp lasts(json, "", _path), do: {:ok, json}
 
   defp lasts(json, minutes, path) do
@@ -190,10 +192,18 @@ defmodule HuismusWeb.RuleDraft do
     end
   end
 
-  defp simple_to_json(%Condition{of: "time", from: from, to: to}, path, _capabilities) do
-    if from != "" and to != "",
-      do: {:ok, %{"between" => %{"from" => from, "to" => to}}},
-      else: {:error, [{path, :incomplete}]}
+  defp simple_to_json(%Condition{of: "time"} = condition, path, _capabilities) do
+    with {:ok, from} <- bound_to_json(condition.from_kind, condition.from, condition.from_offset),
+         {:ok, to} <- bound_to_json(condition.to_kind, condition.to, condition.to_offset) do
+      {:ok, %{"between" => %{"from" => from, "to" => to}}}
+    else
+      _ -> {:error, [{path, :incomplete}]}
+    end
+  end
+
+  defp simple_to_json(%Condition{of: "days", days: days}, path, _capabilities) do
+    selected = Enum.filter(Rule.day_keys(), &(&1 in (days || [])))
+    if selected != [], do: {:ok, %{"days" => selected}}, else: {:error, [{path, :incomplete}]}
   end
 
   defp simple_to_json(%Condition{} = condition, path, capabilities) do
@@ -203,6 +213,20 @@ defmodule HuismusWeb.RuleDraft do
       nil -> {:error, [{path, :incomplete}]}
     end
   end
+
+  defp bound_to_json("clock", time, _offset) when is_binary(time) and time != "",
+    do: {:ok, time}
+
+  defp bound_to_json(sun, _time, offset_text) when sun in ["sunrise", "sunset"] do
+    offset_text = if offset_text in [nil, ""], do: "0", else: offset_text
+
+    case Integer.parse(offset_text) do
+      {offset, ""} when offset in -720..720 -> {:ok, %{"sun" => sun, "offset" => offset}}
+      _ -> :error
+    end
+  end
+
+  defp bound_to_json(_kind, _time, _offset), do: :error
 
   defp is_condition(condition, kind, path) do
     with {:ok, value} <- read(kind, condition.value, path),
@@ -275,6 +299,7 @@ defmodule HuismusWeb.RuleDraft do
   defp flat?(condition), do: single?(condition)
 
   defp single?({:lasts, _minutes, {name, _, _}}) when name in [:lasts, :between], do: false
+  defp single?({:lasts, _minutes, {:days, _}}), do: false
   defp single?({:lasts, _minutes, condition}), do: single?(condition)
   defp single?({name, _conditions}) when name in [:all, :any], do: false
   defp single?(_condition), do: true
@@ -297,8 +322,14 @@ defmodule HuismusWeb.RuleDraft do
   defp from({:lasts, minutes, condition}, capabilities),
     do: Map.put(from(condition, capabilities), :minutes, to_string(minutes))
 
-  defp from({:between, from, to}, _capabilities),
-    do: %{of: "time", from: Clock.format_time(from), to: Clock.format_time(to)}
+  defp from({:between, from, to}, _capabilities) do
+    Map.merge(
+      %{of: "time"},
+      Map.merge(from_bound(from, :from), from_bound(to, :to))
+    )
+  end
+
+  defp from({:days, days}, _capabilities), do: %{of: "days", days: days}
 
   defp from({:is, of, value}, capabilities) do
     if capabilities[of],
@@ -322,6 +353,15 @@ defmodule HuismusWeb.RuleDraft do
       %{}
     end
   end
+
+  defp from_bound(%Time{} = time, :from), do: %{from_kind: "clock", from: Clock.format_time(time)}
+  defp from_bound(%Time{} = time, :to), do: %{to_kind: "clock", to: Clock.format_time(time)}
+
+  defp from_bound({:sun, event, offset}, :from),
+    do: %{from_kind: Atom.to_string(event), from_offset: to_string(offset)}
+
+  defp from_bound({:sun, event, offset}, :to),
+    do: %{to_kind: Atom.to_string(event), to_offset: to_string(offset)}
 
   defp input(of, value, capabilities) do
     if capability = capabilities[of],

@@ -29,7 +29,9 @@ defmodule Huismus.Rules.Rule do
       with a number `plus` added. Once it holds, it does until the value is
       `margin` past the threshold on the other side.
     * `is`: `of` has this `value`, a boolean or a string.
-    * `between`: the clock is `from` "23:00" until `to` "07:00".
+    * `between`: the clock is `from` `"23:00"` until `to` `"07:00"`, or a sun
+      bound `%{"sun" => "sunrise" | "sunset", "offset" => -720..720}`.
+    * `days`: today is one of `["mon", "tue", "wed", "thu", "fri", "sat", "sun"]`.
     * `lasts`: the condition in `if` has held for `minutes`.
     * `all` and `any` of a list of conditions.
 
@@ -61,6 +63,11 @@ defmodule Huismus.Rules.Rule do
     |> Enum.uniq()
   end
 
+  @days ~w(mon tue wed thu fri sat sun)
+
+  @doc "The canonical ordered list of weekday keys."
+  def day_keys, do: @days
+
   @doc "The capabilities a condition reads, as `{device_id, key}`."
   def reads({name, of, {than, _plus}, _margin}) when name in [:above, :below],
     do: [of, than]
@@ -68,6 +75,7 @@ defmodule Huismus.Rules.Rule do
   def reads({name, of, _than, _margin}) when name in [:above, :below], do: [of]
   def reads({:is, of, _value}), do: [of]
   def reads({:between, _from, _to}), do: []
+  def reads({:days, _days}), do: []
   def reads({:lasts, _minutes, condition}), do: reads(condition)
 
   def reads({name, conditions}) when name in [:all, :any],
@@ -96,17 +104,24 @@ defmodule Huismus.Rules.Rule do
   def condition_to_json({:between, from, to}) do
     %{
       "between" => %{
-        "from" => Calendar.strftime(from, "%H:%M"),
-        "to" => Calendar.strftime(to, "%H:%M")
+        "from" => bound_to_json(from),
+        "to" => bound_to_json(to)
       }
     }
   end
+
+  def condition_to_json({:days, days}), do: %{"days" => days}
 
   def condition_to_json({:lasts, minutes, condition}),
     do: %{"lasts" => %{"minutes" => minutes, "if" => condition_to_json(condition)}}
 
   def condition_to_json({name, conditions}) when name in [:all, :any],
     do: %{Atom.to_string(name) => Enum.map(conditions, &condition_to_json/1)}
+
+  defp bound_to_json(%Time{} = time), do: Calendar.strftime(time, "%H:%M")
+
+  defp bound_to_json({:sun, event, offset}),
+    do: %{"sun" => Atom.to_string(event), "offset" => offset}
 
   defp lines([_ | _] = lines), do: each(lines, &line/1)
   defp lines(_lines), do: {:error, {:invalid, "lines"}}
@@ -160,13 +175,22 @@ defmodule Huismus.Rules.Rule do
        when map_size(arg) == 2 and (is_boolean(value) or is_binary(value)),
        do: with({:ok, of} <- capability(of), do: {:ok, {:is, of, value}})
 
-  defp condition("between", %{"from" => from, "to" => to} = arg)
-       when map_size(arg) == 2 and is_binary(from) and is_binary(to) and from != to do
-    with {:ok, from} <- Time.from_iso8601(from <> ":00"),
-         {:ok, to} <- Time.from_iso8601(to <> ":00") do
+  defp condition("between", %{"from" => from, "to" => to} = arg) when map_size(arg) == 2 do
+    with {:ok, from} <- time_bound(from),
+         {:ok, to} <- time_bound(to),
+         true <- from != to do
       {:ok, {:between, from, to}}
     else
       _ -> {:error, {:invalid, "between"}}
+    end
+  end
+
+  defp condition("days", [_ | _] = days) do
+    if Enum.all?(days, &(&1 in @days)) and Enum.uniq(days) == days do
+      ordered = Enum.filter(@days, &(&1 in days))
+      {:ok, {:days, ordered}}
+    else
+      {:error, {:invalid, "days"}}
     end
   end
 
@@ -181,10 +205,30 @@ defmodule Huismus.Rules.Rule do
   defp condition("any", [_ | _] = conditions),
     do: with({:ok, conditions} <- each(conditions, &condition/1), do: {:ok, {:any, conditions}})
 
-  defp condition(name, _arg) when name in ~w(above below is between lasts all any),
+  defp condition(name, _arg) when name in ~w(above below is between days lasts all any),
     do: {:error, {:invalid, name}}
 
   defp condition(name, _arg), do: {:error, {:unknown, name}}
+
+  defp time_bound(text) when is_binary(text) do
+    case Time.from_iso8601(text <> ":00") do
+      {:ok, time} -> {:ok, time}
+      _ -> :error
+    end
+  end
+
+  defp time_bound(%{"sun" => event} = map) when event in ["sunrise", "sunset"] do
+    offset = Map.get(map, "offset", 0)
+    allowed? = Enum.all?(Map.keys(map), &(&1 in ["sun", "offset"]))
+
+    if allowed? and is_integer(offset) and offset in -720..720 do
+      {:ok, {:sun, String.to_existing_atom(event), offset}}
+    else
+      :error
+    end
+  end
+
+  defp time_bound(_other), do: :error
 
   defp than(number) when is_number(number), do: {:ok, number}
 

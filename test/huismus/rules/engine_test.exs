@@ -585,4 +585,49 @@ defmodule Huismus.Rules.EngineTest do
              %{if: {:is, {"gone", "smoke"}, true}, holds: :unknown, since: nil}
            ]
   end
+
+  test "evaluates sun bounds and days of week conditions" do
+    # 2026-12-22 is a Tuesday.
+    make_world = fn time, sun ->
+      %{values: %{}, alarms: [], at: @midnight, time: time, date: ~D[2026-12-22], sun: sun}
+    end
+
+    sun_rule =
+      rule([{"a", {:between, {:sun, :sunset, -30}, {:sun, :sunrise, 15}}, 0.8}], 0.2)
+
+    sun = %{sunrise: ~T[08:45:00], sunset: ~T[16:30:00]}
+
+    assert Engine.decide([{1, sun_rule}], Engine.new(), make_world.(~T[16:00:00], sun)).devices[
+             "fan"
+           ].by == {1, "a"}
+
+    assert Engine.decide([{1, sun_rule}], Engine.new(), make_world.(~T[12:00:00], sun)).devices[
+             "fan"
+           ].by == {1, :otherwise}
+
+    assert Engine.decide([{1, sun_rule}], Engine.new(), make_world.(~T[08:59:00], sun)).devices[
+             "fan"
+           ].by == {1, "a"}
+
+    assert Engine.decide([{1, sun_rule}], Engine.new(), make_world.(~T[09:00:00], sun)).devices[
+             "fan"
+           ].by == {1, :otherwise}
+
+    # Missing sun (polar day/night or unconfigured) is :unknown.
+    polar = make_world.(~T[12:00:00], %{sunrise: nil, sunset: nil})
+    memory = Engine.decide([{1, sun_rule}], Engine.new(), polar)
+    assert [%{holds: :unknown}] = Engine.explain(1, hd(sun_rule.lines), memory, polar)
+
+    # Days condition: 2026-12-22 is Tuesday.
+    tue_rule = rule([{"a", {:days, ["mon", "tue"]}, 0.8}], 0.2)
+    weekend_rule = rule([{"a", {:days, ["sat", "sun"]}, 0.8}], 0.2)
+
+    assert Engine.decide([{1, tue_rule}], Engine.new(), make_world.(~T[12:00:00], nil)).devices[
+             "fan"
+           ].by == {1, "a"}
+
+    assert Engine.decide([{1, weekend_rule}], Engine.new(), make_world.(~T[12:00:00], nil)).devices[
+             "fan"
+           ].by == {1, :otherwise}
+  end
 end

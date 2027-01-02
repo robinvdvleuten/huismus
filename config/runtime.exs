@@ -69,6 +69,24 @@ if tz = System.get_env("TZ") do
   if tz != "", do: config(:huismus, time_zone: tz)
 end
 
+# Optional coordinates for sunrise/sunset rule conditions.
+case {System.get_env("HUISMUS_LATITUDE", ""), System.get_env("HUISMUS_LONGITUDE", "")} do
+  {"", ""} ->
+    :ok
+
+  {lat_str, lon_str} when lat_str != "" and lon_str != "" ->
+    with {lat, ""} when lat >= -90 and lat <= 90 <- Float.parse(lat_str),
+         {lon, ""} when lon >= -180 and lon <= 180 <- Float.parse(lon_str) do
+      config :huismus, location: {lat, lon}
+    else
+      _ ->
+        raise "HUISMUS_LATITUDE (-90..90) and HUISMUS_LONGITUDE (-180..180) must be valid numbers"
+    end
+
+  _one_of_them ->
+    raise "set both HUISMUS_LATITUDE and HUISMUS_LONGITUDE, or neither"
+end
+
 if config_env() == :dev do
   # Reload browser tabs when matching files change.
   config :huismus, HuismusWeb.Endpoint,

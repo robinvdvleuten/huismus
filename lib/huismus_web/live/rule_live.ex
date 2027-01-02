@@ -179,7 +179,12 @@ defmodule HuismusWeb.RuleLive do
   end
 
   defp error_text({:invalid, "between"}), do: gettext("The two times are the same.")
+  defp error_text({:invalid, "days"}), do: gettext("Choose at least one day.")
   defp error_text({:invalid, "lines"}), do: gettext("Add a line.")
+
+  defp error_text(:no_location),
+    do: gettext("Set HUISMUS_LATITUDE and HUISMUS_LONGITUDE to use sunrise or sunset.")
+
   defp error_text(:not_a_state), do: gettext("A button press is a moment, not a state.")
   defp error_text(reason), do: gettext("Not possible: %{reason}", reason: inspect(reason))
 
@@ -506,27 +511,49 @@ defmodule HuismusWeb.RuleLive do
           <.icon name="hero-x-mark" class="size-4" />
         </button>
       </div>
-      <div :if={@kind || @condition.of == "time"} class="flex flex-wrap items-center gap-2">
+      <div :if={@kind || @condition.of in ["time", "days"]} class="flex flex-wrap items-center gap-2">
         <%= cond do %>
           <% @condition.of == "time" -> %>
             <span>{gettext("is between")}</span>
-            <.input
-              field={@form[:from]}
+            <.time_bound
               id={"#{@id}-from"}
-              type="time"
-              class="input w-32"
-              aria-label={gettext("From")}
-              required
+              kind_field={@form[:from_kind]}
+              time_field={@form[:from]}
+              offset_field={@form[:from_offset]}
+              current_kind={@condition.from_kind}
+              time_label={gettext("From")}
+              kind_label={gettext("From kind")}
+              offset_label={gettext("From offset in minutes")}
             />
             <span>{gettext("and")}</span>
-            <.input
-              field={@form[:to]}
+            <.time_bound
               id={"#{@id}-to"}
-              type="time"
-              class="input w-32"
-              aria-label={gettext("To")}
-              required
+              kind_field={@form[:to_kind]}
+              time_field={@form[:to]}
+              offset_field={@form[:to_offset]}
+              current_kind={@condition.to_kind}
+              time_label={gettext("To")}
+              kind_label={gettext("To kind")}
+              offset_label={gettext("To offset in minutes")}
             />
+          <% @condition.of == "days" -> %>
+            <input type="hidden" name={@form[:days].name <> "[]"} value="" />
+            <div class="flex flex-wrap gap-2" role="group" aria-label={gettext("Days of the week")}>
+              <label
+                :for={{key, label} <- day_options()}
+                class="flex cursor-pointer items-center gap-1.5 rounded-field border border-base-300 px-2.5 py-1 text-xs"
+              >
+                <input
+                  type="checkbox"
+                  id={"#{@id}-day-#{key}"}
+                  name={@form[:days].name <> "[]"}
+                  value={key}
+                  checked={key in (@condition.days || [])}
+                  class="checkbox checkbox-xs"
+                />
+                <span>{label}</span>
+              </label>
+            </div>
           <% @kind.type == :number -> %>
             <.input
               field={@form[:compare]}
@@ -570,8 +597,14 @@ defmodule HuismusWeb.RuleLive do
       </div>
       <div class="flex flex-wrap items-center justify-between gap-x-4">
         <.now
-          :if={@kind || @condition.of == "time"}
-          of={if @kind, do: RuleDraft.of(@condition.of), else: "time"}
+          :if={@kind || @condition.of in ["time", "days"]}
+          of={
+            cond do
+              @kind -> RuleDraft.of(@condition.of)
+              @condition.of == "days" -> "days"
+              true -> "time"
+            end
+          }
           why={@why}
           world={@world}
           capabilities={@capabilities}
@@ -664,10 +697,91 @@ defmodule HuismusWeb.RuleLive do
   defp value_options(%{type: :enum, values: values} = kind),
     do: for(value <- values, do: {Capability.words(kind, value), value})
 
+  attr :id, :string, required: true
+  attr :kind_field, Phoenix.HTML.FormField, required: true
+  attr :time_field, Phoenix.HTML.FormField, required: true
+  attr :offset_field, Phoenix.HTML.FormField, required: true
+  attr :current_kind, :string, required: true
+  attr :time_label, :string, required: true
+  attr :kind_label, :string, required: true
+  attr :offset_label, :string, required: true
+
+  defp time_bound(assigns) do
+    sun_available? =
+      Huismus.Clock.location() != nil or assigns.current_kind in ["sunrise", "sunset"]
+
+    options =
+      if sun_available?,
+        do: [
+          {gettext("Time"), "clock"},
+          {gettext("Sunrise"), "sunrise"},
+          {gettext("Sunset"), "sunset"}
+        ],
+        else: [{gettext("Time"), "clock"}]
+
+    assigns = assign(assigns, options: options, sun_available?: sun_available?)
+
+    ~H"""
+    <span class="flex flex-wrap items-center gap-1.5">
+      <.input
+        :if={@sun_available?}
+        field={@kind_field}
+        id={"#{@id}-kind"}
+        type="select"
+        class="select w-auto"
+        options={@options}
+        aria-label={@kind_label}
+      />
+      <input :if={!@sun_available?} type="hidden" name={@kind_field.name} value="clock" />
+      <.input
+        :if={@current_kind == "clock"}
+        field={@time_field}
+        id={@id}
+        type="time"
+        class="input w-32"
+        aria-label={@time_label}
+        required
+      />
+      <span :if={@current_kind in ["sunrise", "sunset"]} class="flex items-center gap-1">
+        <span>+</span>
+        <.input
+          field={@offset_field}
+          id={"#{@id}-offset"}
+          type="number"
+          class="input w-20"
+          min="-720"
+          max="720"
+          step="1"
+          aria-label={@offset_label}
+          phx-debounce="300"
+        />
+        <span>{gettext("min")}</span>
+      </span>
+    </span>
+    """
+  end
+
+  defp day_options do
+    [
+      {"mon", gettext("Mon")},
+      {"tue", gettext("Tue")},
+      {"wed", gettext("Wed")},
+      {"thu", gettext("Thu")},
+      {"fri", gettext("Fri")},
+      {"sat", gettext("Sat")},
+      {"sun", gettext("Sun")}
+    ]
+  end
+
   defp condition_options(capabilities, line) do
     set = Enum.map(line.settings, & &1.of)
     of_devices = Map.reject(capabilities, fn {of, _} -> RuleDraft.option(of) in set end)
-    [{gettext("The time"), "time"} | options(of_devices, fn _capability -> true end)]
+
+    [
+      {gettext("The time"), "time"},
+      {gettext("Days of the week"), "days"}
+      | options(of_devices, fn _capability -> true end)
+    ]
   end
 
   defp other_options(of, %{kind: kind}, capabilities) do

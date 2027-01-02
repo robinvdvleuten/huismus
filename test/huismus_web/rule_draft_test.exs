@@ -200,4 +200,28 @@ defmodule HuismusWeb.RuleDraftTest do
     nested = %{"all" => [%{"any" => [%{"above" => above(0.7)}]}]}
     assert draft(json([line("a", nested, 0.8)])) == :error
   end
+
+  test "round-trips sun bounds and days of week" do
+    json =
+      json([
+        line(
+          "a",
+          %{
+            "all" => [
+              %{
+                "between" => %{
+                  "from" => %{"sun" => "sunset", "offset" => -30},
+                  "to" => "23:30"
+                }
+              },
+              %{"days" => ["mon", "tue", "fri"]}
+            ]
+          },
+          0.5
+        )
+      ])
+
+    assert {:ok, d} = draft(json)
+    assert RuleDraft.to_json(d, @capabilities) == {:ok, json}
+  end
 end

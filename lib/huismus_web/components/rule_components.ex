@@ -165,6 +165,7 @@ defmodule HuismusWeb.RuleComponents do
       case assigns do
         %{why: %{if: condition}} -> condition
         %{of: "time"} -> {:between, nil, nil}
+        %{of: "days"} -> {:days, []}
         %{of: of} -> {:is, of, nil}
       end
 
@@ -335,9 +336,12 @@ defmodule HuismusWeb.RuleComponents do
   defp condition_text({:between, from, to}, _capabilities),
     do:
       gettext("It is between %{from} and %{to}",
-        from: Clock.format_time(from),
-        to: Clock.format_time(to)
+        from: bound_text(from),
+        to: bound_text(to)
       )
+
+  defp condition_text({:days, days}, _capabilities),
+    do: gettext("It is %{days}", days: days_text(days))
 
   defp condition_text({:lasts, minutes, condition}, capabilities) do
     ngettext(
@@ -356,6 +360,39 @@ defmodule HuismusWeb.RuleComponents do
   defp condition_text({:any, conditions}, capabilities),
     do:
       "(" <> Enum.map_join(conditions, gettext(" or "), &condition_text(&1, capabilities)) <> ")"
+
+  defp bound_text(%Time{} = time), do: Clock.format_time(time)
+  defp bound_text({:sun, :sunrise, 0}), do: gettext("sunrise")
+  defp bound_text({:sun, :sunset, 0}), do: gettext("sunset")
+
+  defp bound_text({:sun, :sunrise, offset}) when offset > 0,
+    do: gettext("sunrise + %{minutes} min", minutes: offset)
+
+  defp bound_text({:sun, :sunrise, offset}),
+    do: gettext("sunrise − %{minutes} min", minutes: -offset)
+
+  defp bound_text({:sun, :sunset, offset}) when offset > 0,
+    do: gettext("sunset + %{minutes} min", minutes: offset)
+
+  defp bound_text({:sun, :sunset, offset}),
+    do: gettext("sunset − %{minutes} min", minutes: -offset)
+
+  defp days_text(days) do
+    case days do
+      ~w(mon tue wed thu fri) -> gettext("Mon–Fri")
+      ~w(sat sun) -> gettext("Sat–Sun")
+      ~w(mon tue wed thu fri sat sun) -> gettext("every day")
+      list -> Enum.map_join(list, ", ", &day_label/1)
+    end
+  end
+
+  defp day_label("mon"), do: gettext("Mon")
+  defp day_label("tue"), do: gettext("Tue")
+  defp day_label("wed"), do: gettext("Wed")
+  defp day_label("thu"), do: gettext("Thu")
+  defp day_label("fri"), do: gettext("Fri")
+  defp day_label("sat"), do: gettext("Sat")
+  defp day_label("sun"), do: gettext("Sun")
 
   defp threshold_texts(of, than, to_until, capabilities) do
     [
@@ -379,6 +416,24 @@ defmodule HuismusWeb.RuleComponents do
   end
 
   defp than_text(of, number, capabilities), do: value_text(of, number, capabilities)
+
+  defp now_text({:days, _days}, world, _capabilities) do
+    date = Map.get_lazy(world, :date, fn -> DateTime.to_date(world.at) end)
+
+    label =
+      case Date.day_of_week(date) do
+        1 -> "mon"
+        2 -> "tue"
+        3 -> "wed"
+        4 -> "thu"
+        5 -> "fri"
+        6 -> "sat"
+        7 -> "sun"
+      end
+      |> day_label()
+
+    gettext("now: %{value}", value: label)
+  end
 
   defp now_text(condition, world, capabilities) do
     case Rule.reads(condition) do

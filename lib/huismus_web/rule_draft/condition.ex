@@ -13,7 +13,12 @@ defmodule HuismusWeb.RuleDraft.Condition do
     field :until, :string, default: ""
     field :value, :string, default: ""
     field :from, :string, default: ""
+    field :from_kind, :string, default: "clock"
+    field :from_offset, :string, default: "0"
     field :to, :string, default: ""
+    field :to_kind, :string, default: "clock"
+    field :to_offset, :string, default: "0"
+    field :days, {:array, :string}, default: []
     field :minutes, :string, default: ""
   end
 
@@ -23,7 +28,23 @@ defmodule HuismusWeb.RuleDraft.Condition do
     cast(
       condition,
       params,
-      [:id, :of, :compare, :other, :than, :until, :value, :from, :to, :minutes],
+      [
+        :id,
+        :of,
+        :compare,
+        :other,
+        :than,
+        :until,
+        :value,
+        :from,
+        :from_kind,
+        :from_offset,
+        :to,
+        :to_kind,
+        :to_offset,
+        :days,
+        :minutes
+      ],
       empty_values: []
     )
   end

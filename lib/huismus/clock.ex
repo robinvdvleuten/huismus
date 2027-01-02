@@ -14,6 +14,9 @@ defmodule Huismus.Clock do
   @doc "The configured IANA time zone."
   def time_zone, do: Application.get_env(:huismus, :time_zone, @default_time_zone)
 
+  @doc "The configured `{latitude, longitude}` pair, or `nil` when unset."
+  def location, do: Application.get_env(:huismus, :location)
+
   @doc "Shifts a UTC `DateTime` into `time_zone`."
   def to_local(%DateTime{} = datetime, tz \\ time_zone()) do
     case DateTime.shift_zone(datetime, tz) do
@@ -32,4 +35,8 @@ defmodule Huismus.Clock do
   @doc "The wall-clock `Time` of `datetime` in `time_zone`."
   def local_time(%DateTime{} = datetime, tz \\ time_zone()),
     do: datetime |> to_local(tz) |> DateTime.to_time()
+
+  @doc "The calendar `Date` of `datetime` in `time_zone`."
+  def local_date(%DateTime{} = datetime, tz \\ time_zone()),
+    do: datetime |> to_local(tz) |> DateTime.to_date()
 end

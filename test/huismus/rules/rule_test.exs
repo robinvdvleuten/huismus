@@ -96,4 +96,39 @@ defmodule Huismus.Rules.RuleTest do
     assert Rule.parse(rule(@humid, %{"lines" => []})) == {:error, {:invalid, "lines"}}
     assert Rule.parse(rule(@humid, %{"lines" => nil})) == {:error, {:invalid, "lines"}}
   end
+
+  test "parses and round-trips sun bounds and days conditions" do
+    sun_cond = %{
+      "between" => %{
+        "from" => %{"sun" => "sunset", "offset" => -30},
+        "to" => %{"sun" => "sunrise", "offset" => 15}
+      }
+    }
+
+    assert {:ok, %Rule{lines: [%{if: parsed_sun}]}} = Rule.parse(rule(sun_cond))
+    assert parsed_sun == {:between, {:sun, :sunset, -30}, {:sun, :sunrise, 15}}
+    assert Rule.condition_to_json(parsed_sun) == sun_cond
+
+    # Canonicalizes weekday order.
+    days_cond = %{"days" => ["fri", "mon", "wed"]}
+    assert {:ok, %Rule{lines: [%{if: parsed_days}]}} = Rule.parse(rule(days_cond))
+    assert parsed_days == {:days, ["mon", "wed", "fri"]}
+    assert Rule.reads(parsed_days) == []
+    assert Rule.condition_to_json(parsed_days) == %{"days" => ["mon", "wed", "fri"]}
+
+    # Rejects invalid sun bounds and days.
+    assert Rule.parse(rule(%{"between" => %{"from" => %{"sun" => "noon"}, "to" => "07:00"}})) ==
+             {:error, {:invalid, "between"}}
+
+    assert Rule.parse(
+             rule(%{
+               "between" => %{"from" => %{"sun" => "sunrise", "offset" => 800}, "to" => "07:00"}
+             })
+           ) ==
+             {:error, {:invalid, "between"}}
+
+    assert Rule.parse(rule(%{"days" => []})) == {:error, {:invalid, "days"}}
+    assert Rule.parse(rule(%{"days" => ["mon", "mon"]})) == {:error, {:invalid, "days"}}
+    assert Rule.parse(rule(%{"days" => ["funday"]})) == {:error, {:invalid, "days"}}
+  end
 end

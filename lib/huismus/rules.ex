@@ -179,6 +179,13 @@ defmodule Huismus.Rules do
   def world(devices) do
     at = DateTime.utc_now()
     tz = Clock.time_zone()
+    date = Clock.local_date(at, tz)
+
+    sun =
+      case Clock.location() do
+        {lat, lon} -> Huismus.Sun.times(date, lat, lon, tz)
+        nil -> nil
+      end
 
     known =
       for device <- devices,
@@ -189,7 +196,14 @@ defmodule Huismus.Rules do
     values = for {of, value, _kind} <- known, into: %{}, do: {of, value}
     alarms = for {of, true, %{latching: true}} <- known, do: of
 
-    %{values: values, alarms: alarms, at: at, time: Clock.local_time(at, tz)}
+    %{
+      values: values,
+      alarms: alarms,
+      at: at,
+      time: Clock.local_time(at, tz),
+      date: date,
+      sun: sun
+    }
   end
 
   @doc "The latest decisions about a device, the newest first."
