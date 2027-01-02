@@ -24,7 +24,7 @@ defmodule Huismus.Mqtt do
   @max_recent_topics 1_000
 
   @impl Huismus.Integration
-  def configured?, do: Broker.configured?()
+  def configured?, do: Integration.Entries.enabled?(@default_entry)
 
   @impl Huismus.Integration
   def manifest do
@@ -118,6 +118,7 @@ defmodule Huismus.Mqtt do
   @impl true
   def handle_continue(:birth, state) do
     publish_birth(state.prefix)
+    broadcast(state)
     {:noreply, state}
   end
 
@@ -285,6 +286,7 @@ defmodule Huismus.Mqtt do
   defp status_snapshot(state) do
     %{
       port: Broker.port(),
+      prefix: state.prefix,
       clients: MapSet.size(state.clients),
       devices: map_size(state.devices),
       last_seen: state.last_seen

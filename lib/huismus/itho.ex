@@ -70,7 +70,7 @@ defmodule Huismus.Itho do
   ]
 
   @impl Huismus.Integration
-  def configured?, do: Broker.configured?()
+  def configured?, do: Integration.Entries.enabled?(@default_entry)
 
   @impl Huismus.Integration
   def manifest do

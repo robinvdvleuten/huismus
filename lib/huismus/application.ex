@@ -32,8 +32,6 @@ defmodule Huismus.Application do
   defp home do
     Huismus.Home.ensure_instances_table()
 
-    integrations = Huismus.Integration.entries()
-
     # The Matter bridge exposes bridgeable devices (e.g. fans) from Home to
     # external controllers like Apple Home; the tests start their own, off the network.
     bridge =
@@ -45,22 +43,15 @@ defmodule Huismus.Application do
     rules =
       if Application.get_env(:huismus, :start_rules, true), do: [Huismus.Rules.Runner], else: []
 
-    broker =
-      if Huismus.Mqtt.Broker.configured?(), do: [Huismus.Mqtt.Broker], else: []
-
     children =
       [
         {Registry, keys: :unique, name: Huismus.Integration.Registry},
         {Registry, keys: :duplicate, name: Huismus.Mqtt.Registry},
-        Huismus.Home
-      ] ++
-        broker ++
-        [
-          supervisor(Huismus.Integration.Supervisor, integrations ++ bridge,
-            strategy: :one_for_one
-          )
-        ] ++
-        rules
+        Huismus.Home,
+        supervisor(Huismus.Mqtt.Broker.Supervisor, [], strategy: :one_for_one),
+        supervisor(Huismus.Integration.Supervisor, bridge, strategy: :one_for_one),
+        Huismus.Integration.Manager
+      ] ++ rules
 
     supervisor(Huismus.Home.Supervisor, children, strategy: :rest_for_one)
   end

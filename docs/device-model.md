@@ -151,6 +151,10 @@ internals, an integration can later run as its own process and send the
 same messages over a socket.
 
 Today an entry is named after its integration, as each integration has one.
+Settings for the shared MQTT broker (`"mqtt_broker"`), MQTT Discovery
+(`"mqtt"`), and Itho (`"itho"`) are stored in the `integration_entries` table
+in SQLite and managed live from `/integrations`, with environment variables
+acting as defaults when no database row exists.
 
 ### 4.1 Integration → core
 

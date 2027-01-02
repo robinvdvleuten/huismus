@@ -49,7 +49,10 @@ mix phx.server
 ```
 
 The page is at <http://localhost:4000>; `PORT` changes that. The broker listens on
-port 1883; `MQTT_PORT` changes that. `.env` stays out of git.
+port 1883; `MQTT_PORT` changes that. `.env` stays out of git. You can also configure
+and toggle the MQTT broker, MQTT Discovery (including its discovery prefix), and Itho
+live on the Integrations page; settings saved there are stored in SQLite and override
+environment variable defaults.
 
 The connection is not encrypted. Use the broker on your home network only. The page has
 no login, so in development it only listens on this computer.

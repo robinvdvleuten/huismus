@@ -20,11 +20,19 @@ defmodule Huismus.Mqtt.Broker do
   @bad_username_or_password 0x86
   @registry Huismus.Mqtt.Registry
 
-  @doc "Whether the broker is configured to run."
-  def configured?, do: Application.get_env(:huismus, :mqtt_username) != nil
+  @doc "Whether the broker is configured and enabled to run."
+  def configured? do
+    broker = Huismus.Integration.Entries.broker()
+    broker.enabled and broker.configured?
+  end
 
   @doc "The TCP port the broker listens on."
-  def port, do: Application.get_env(:huismus, :mqtt_port)
+  def port do
+    case Huismus.Integration.Manager.broker_status() do
+      %{port: port} when is_integer(port) -> port
+      _ -> Huismus.Integration.Entries.broker().port
+    end
+  end
 
   @doc "The registered `MqttX.Server` listener name."
   def server_name, do: __MODULE__
